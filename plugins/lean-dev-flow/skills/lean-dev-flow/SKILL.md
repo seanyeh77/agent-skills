@@ -1,11 +1,17 @@
 ---
 name: "lean-dev-flow"
-description: "Use when building or changing software with Claude Code: before designing a feature or screen, before briefing implementer or reviewer agents, before writing tests or browser checks, and when rework or review rounds keep repeating. Whole flow from understanding the need to the user trying it."
+description: "Use when building or changing software with Claude Code: before designing a feature or screen, before briefing or coordinating implementer and reviewer agents, before writing tests or browser checks, when a session or agent grows long, and when rework or review rounds keep repeating. Whole flow from understanding the need to the user trying it."
 ---
 
 # 精簡開發流程
 
-最大的時間浪費是做錯方向、到使用者試用才發現而重做。其次是代理產出太多（實測一個專案的三個代理任務，約八成時間在模型思考與產出，瀏覽器與容器是小頭；其他專案先量再套）。
+最大的時間浪費是做錯方向、到使用者試用才發現而重做。其次是產出太多、做重複的事、一件一件排隊做。
+
+單一專案實測（66 個代理任務加一個協調者，數字只代表那個專案，其他專案先量再套）：
+
+- 代理的時間約六成在模型產出，瀏覽器檢查約兩成半，測試與建置不到一成。模型時間大致跟產出量成正比。
+- 協調者自己工作、沒有代理在跑的時間，約佔模型或工具在動的總時間三成。
+- 九成五的代理時間只有一個代理在跑。
 
 專案的 `CLAUDE.md` 和使用者的指示優先於本文件。
 
@@ -27,11 +33,13 @@ description: "Use when building or changing software with Claude Code: before de
 - 沒有畫面的：指令範例、輸入輸出範例、資料格式樣本。
 - 假資料要包含出錯情況：傳錯檔、密鑰錯誤、空清單、只剩一筆、斷線。
 - 每個停用或拒絕的操作都要寫明原因和處理方式。
+- 設計文件累積到可以做決定再審一次，不要每改一版就派人審。
 
 ## 3. 切批
 
 - 一批只做一件使用者看得到的事，做完就給他用，不連做好幾段。
 - 進行中想到的新項目排到下一批，不中途加進去。
+- 外部相依（設計系統、函式庫）在一批開始前定好版本。中途出新版排到下一批，一次升到最新，不要每個小版本升一次（實測：同一個相依升了六次，每次都要重新驗證）。
 
 ## 4. 共享狀態
 
@@ -41,14 +49,23 @@ description: "Use when building or changing software with Claude Code: before de
 - 比較內容，不追蹤動作順序。
 - 寫情境表（誰、什麼動作、什麼交錯），實作前變成單元測試。
 
-## 5. 實作
+## 5. 實作與派工
 
 - 在獨立分支或 worktree 做；行為先寫測試。
-- 小改動直接做。派代理時簡報寫明：目標與完成定義、要改的檔案、情境表、要跑的指令、時間預算、回報格式。
+- 小改動直接做。派代理時簡報寫明：目標與完成定義、要改的檔案和段落、情境表、要跑的指令、時間預算、回報格式。已經知道的事實直接寫進簡報，不讓代理重新探索。
+- 互不依賴的工作同時派，例如安全審查和正確性審查、文件更新和瀏覽器檢查、下一批的假畫面和這一批的審查。
+- 一個代理只做一件事，在脈絡變得很大之前結束。超過就會壓縮脈絡，之後重讀同樣的檔案（實測：大型實作代理都長到約 36 萬 token 並壓縮；每輪延遲幾乎不隨脈絡變大，代價主要是用量）。大任務先拆成幾個代理接力，每個交接一份短摘要。
 - 少產出：不重複寫長篇紀錄；文字測試檢查規則，不逐句比對畫面用詞。
+- 會再跑的檢查寫成專案裡的腳本，參數化後重複用，不每次手寫一次性腳本（實測：98 個一次性瀏覽器檢查腳本只有 2 個進了專案；一次性腳本與內嵌腳本約佔代理可見產出四成）。
 - 密鑰不印出、不進版控、不進日誌；公開的地方不放私有資料。
 
-## 6. 驗證
+## 6. 協調者
+
+- 協調者只派工、彙整、決定。不自己大量讀檔，不重跑代理已經跑過的測試和瀏覽器檢查。要代理回報跑了哪些指令和結果，有疑點才抽查一項（實測：協調者重跑測試 68 次、瀏覽器檢查 38 次，脈絡中位數約 26 萬 token，最高近百萬）。
+- 協調的對話變長就開新的，交接一份短摘要：目前分支、已決定的事、下一步。
+- 只在要使用者選擇、或要做不可逆的操作時停下來問。可以退回的小決定自己做，在回報裡列出（實測：約四分之一的使用者訊息只是「要」「好」「繼續」，每次都讓工作停下等人）。
+
+## 7. 驗證
 
 | 層 | 守什麼 | 何時跑 |
 |---|---|---|
@@ -57,9 +74,12 @@ description: "Use when building or changing software with Claude Code: before de
 | 完整環境 smoke | 部署、權限、升級、跨服務流程 | 部署或跨服務改動，或合併前 |
 
 - 起環境一個指令；瀏覽器檢查提交進專案重複使用。
+- 測試本身很快（實測三百多次合計約 23 分鐘），省的是每跑一次多一輪讀結果：改動中先跑相關的檔案，交付前跑全部一次。
+- 瀏覽器腳本設逾時，結束時關掉自己起的伺服器。卡住就查原因，不要等（實測：23 次呼叫各超過兩分鐘，合計 72 分鐘）。
+- 派工前確認工具可用（瀏覽器已安裝、伺服器起得來），不讓每個代理各自撞同一個錯。等背景程序用通知，不用 sleep 輪詢。
 - 只回報實際跑過的結果，沒驗的要明講。
 
-## 7. 審查
+## 8. 審查
 
 | 風險 | 例子 | 做法 |
 |---|---|---|
@@ -69,14 +89,15 @@ description: "Use when building or changing software with Claude Code: before de
 
 - 回報分擋合併、應修、小問題；只有擋合併才再審，且只看修正部分。
 - 不把實作者的結論給審查者。
+- 不同面向的審查同時派，不要一個審完再派下一個（實測：66 個代理中約六成是審查、比對或驗證，其中 14 個是同一份東西的後續輪次）。
 
-## 8. 停損
+## 9. 停損
 
 - 同一類錯誤第二次出現：停止修補，回到設計，提更簡單的做法。
 - 審查最多兩輪，之後由使用者決定。
 - 使用者看不懂：改設計，不是加說明文字。
 
-## 9. 交付
+## 10. 交付
 
 - 先講結論，再給截圖或可操作的步驟。
 - 合併、推送、動到使用者正在跑的系統，先問。
@@ -86,4 +107,4 @@ description: "Use when building or changing software with Claude Code: before de
 
 - 單一專案適用的規則寫在該專案的 `CLAUDE.md`。
 - 通用的：先向使用者說明改什麼和依據，同意後在 `github.com/seanyeh77/agent-skills` 修改本檔，升 `plugin.json` 的 `version`，跑 `claude plugin validate .` 再推送。
-- 這是公開 repo，不寫專案名稱、路徑、客戶或內部資料。
+- 這是公開 repo，不寫專案名稱、路徑、客戶或內部資料。數字標明是單一專案實測或估計。
