@@ -1,0 +1,9 @@
+{
+  "name": "fast-verification",
+  "description": "讓瀏覽器驗證與代理審查不再比寫程式慢：設計時先拿掉複雜度、常駐 e2e、依風險審查、停損規則",
+  "version": "1.0.0",
+  "author": {
+    "name": "Hsiu-An Yeh",
+    "url": "https://github.com/seanyeh77"
+  }
+}

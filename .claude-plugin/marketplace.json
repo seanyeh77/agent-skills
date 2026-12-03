@@ -25,6 +25,11 @@
       "name": "ui-design-system",
       "source": "./plugins/ui-design-system",
       "description": "SeanYeh 的前端設計系統：網頁、Dashboard、前端介面與 HTML 頁面的 token、元件和規則"
+    },
+    {
+      "name": "fast-verification",
+      "source": "./plugins/fast-verification",
+      "description": "讓瀏覽器驗證與代理審查不再比寫程式慢：設計時先拿掉複雜度、常駐 e2e、依風險審查、停損規則"
     }
   ]
 }
