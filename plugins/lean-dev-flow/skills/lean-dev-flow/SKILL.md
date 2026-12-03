@@ -1,6 +1,6 @@
 ---
 name: "lean-dev-flow"
-description: "Use when building or changing software with Claude Code: before designing a feature or screen, before briefing or coordinating implementer and reviewer agents, before writing tests or browser checks, when a session or agent grows long, and when rework or review rounds keep repeating. Whole flow from understanding the need to the user trying it."
+description: "Use when building or changing software with Claude Code: before designing a feature or screen, before briefing or coordinating implementer and reviewer agents, before writing tests or browser checks, when writing or rebuilding a README or project docs, when a session or agent grows long, and when rework or review rounds keep repeating. Whole flow from understanding the need to the user trying it."
 ---
 
 # 精簡開發流程
@@ -102,6 +102,45 @@ description: "Use when building or changing software with Claude Code: before de
 - 先講結論，再給截圖或可操作的步驟。
 - 合併、推送、動到使用者正在跑的系統，先問。
 - 請使用者實際試用；試出的問題決定下一批。
+
+## 11. README 與專案文件
+
+文字本身寫得快，慢在中途停下來問、截圖重拍，以及到最後才發現環境或 CI 的問題。
+
+開工前一次問完：
+
+- 授權種類和著作權人。
+- README 和細節文件各用什麼語言；細節文件放哪個資料夾，先確認沒有被版控忽略。
+- 圖表的做法和風格。
+- 示範用哪份資料，哪些部分要遮蔽。
+- 發現的 bug 先列出來，還是直接修。
+
+順序：
+
+1. 在乾淨的 clone 跑一次完整 CI，並確認環境（port 有沒有被占用、工具能不能用），先分清哪些是既有問題。
+2. 從程式碼整理事實清單：功能、設定（預設值、作用、由哪裡讀取）、介面和限制數值，每項附 `檔案:行號`。舊文件和程式碼不一致的地方一併列出。
+3. 先給大綱，同意後才寫全文。指令先實際跑通，再寫進文件。
+4. 文字定稿後才做截圖、錄影和圖表；文字一改，這些素材就要重做。
+5. 渲染檢查、照文件在乾淨環境從頭跑一次、本機跑過 CI，才提交和推送。
+
+一定要遵守：
+
+- 每項事實都要對得到程式碼，不憑記憶，也不沿用舊文件。
+- 每條指令都在乾淨環境照文件跑過；跑不通的不寫進去。
+- 數字附上測量條件，查不到的條件不自行補上。
+- 截圖和錄影來自實際執行的系統，不用假畫面或合成的資料。拍攝前確認背景處理真的完成（查資料，不只看畫面），也確認不是連到舊的伺服器。
+- 私有資料先遮蔽，不上傳外部服務；截圖、終端錄影和範例都要檢查有沒有密鑰或內部位址。
+- 測試環境只用臨時帳號，用完就刪掉帳號和資料。
+- 找到的 bug 先列出來，由使用者決定要不要修；修正和文件分成不同的 commit。
+- 淺色和深色主題都要實際看過，連結和錨點也要檢查；沒驗證到的項目要寫在報告裡。
+
+加快速度：
+
+- 截圖、錄影、圖表產生和文件檢查（連結、檔案大小、用詞、渲染）寫成專案裡的腳本。之後介面改版，重跑腳本就能更新素材。
+- 準備一份固定的示範資料，以及建立和清除示範資料的指令，拍攝前後各跑一次。
+- 整理事實時，依模組同時派幾個代理讀程式碼，各自回傳附來源的清單。
+- 加一個測試比對文件和程式碼（例如設定變數表），漏寫就讓 CI 失敗，文件就不會慢慢過時。
+- README 只放首頁該有的內容：專案做什麼、示範、快速開始、架構和文件索引；細節放到子文件。
 
 ## 修改這份 skill
 
