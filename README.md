@@ -8,7 +8,7 @@ SeanYeh 的 agent skills（SKILL.md 格式），同時整理成 Claude Code plug
 | `google-calendar-schedule-entry` | 把課表、作業與考試截止日加到 Google Calendar |
 | `bash-terminal-progress-ui` | bash 腳本與安裝程式的 spinner / 進度 UI |
 | `ui-design-system` | 前端設計系統：網頁、Dashboard、前端介面與 HTML 頁面（規則與元件在 [seanyeh77/ui-design-system](https://github.com/seanyeh77/ui-design-system)） |
-| `fast-verification` | 讓瀏覽器驗證與代理審查不再比寫程式慢：設計時先拿掉複雜度、常駐 e2e、依風險審查、停損規則 |
+| `lean-dev-flow` | 整套開發流程：先用假畫面確認、一批只做一件事、依風險驗證與審查、做完就給使用者試 |
 
 ## 安裝（Claude Code）
 
@@ -18,7 +18,7 @@ claude plugin install teaching-materials-style@seanyeh77-skills
 claude plugin install google-calendar-schedule-entry@seanyeh77-skills
 claude plugin install bash-terminal-progress-ui@seanyeh77-skills
 claude plugin install ui-design-system@seanyeh77-skills
-claude plugin install fast-verification@seanyeh77-skills
+claude plugin install lean-dev-flow@seanyeh77-skills
 ```
 
 在 session 裡也可以用 `/plugin marketplace add` 和 `/plugin install`。

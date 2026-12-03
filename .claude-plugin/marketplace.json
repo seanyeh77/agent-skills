@@ -27,9 +27,9 @@
       "description": "SeanYeh 的前端設計系統：網頁、Dashboard、前端介面與 HTML 頁面的 token、元件和規則"
     },
     {
-      "name": "fast-verification",
-      "source": "./plugins/fast-verification",
-      "description": "讓瀏覽器驗證與代理審查不再比寫程式慢：設計時先拿掉複雜度、常駐 e2e、依風險審查、停損規則"
+      "name": "lean-dev-flow",
+      "source": "./plugins/lean-dev-flow",
+      "description": "整套開發流程：先用假畫面確認、一批只做一件事、依風險驗證與審查、做完就給使用者試"
     }
   ]
 }

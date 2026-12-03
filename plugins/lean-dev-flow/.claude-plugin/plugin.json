@@ -1,0 +1,9 @@
+{
+  "name": "lean-dev-flow",
+  "description": "整套開發流程：先用假畫面確認、一批只做一件事、依風險驗證與審查、做完就給使用者試",
+  "version": "1.0.0",
+  "author": {
+    "name": "Hsiu-An Yeh",
+    "url": "https://github.com/seanyeh77"
+  }
+}
