@@ -16,12 +16,17 @@ Walks every slide and every click step with the arrow key and reports:
   symbol       special symbols: circled numbers, arrows, check marks anywhere; full-width brackets or slash
                inside diagrams (slide text follows zh-TW punctuation, which uses full-width brackets)
   event-word   wording tied to one class or event
+  theme        (with --theme) no accent picker in the nav bar, or a color that does not follow the viewer's
+               accent: the deck is loaded with a test accent (紅 #c53228) and every element, SVG included,
+               still drawn in the hue of the default accent (or of --old-accent) is reported
 
 Usage:
   npx slidev build --base ./ && npx vite preview --outDir dist --port 4173 &
-  python3 check_slides.py http://localhost:4173/ [--shots shots/] [--json] [--expect TEXT]
+  python3 check_slides.py http://localhost:4173/ [--shots shots/] [--json] [--expect TEXT] [--theme [--old-accent HEX]]
 
 --expect TEXT: stop with exit code 2 unless TEXT appears on some slide (guards against checking a stale build).
+--theme: a second pass for theme colors (see "theme" above); its screenshots, if any, show the test accent.
+--old-accent HEX: also report this color's hue (for example a teal an older deck hard-coded); repeatable.
 
 Needs Playwright for Python (uv tool install playwright, or uv pip install playwright)
 and a Chromium (playwright install chromium, or --chrome /path/to/chrome).
@@ -42,7 +47,8 @@ CHECK_JS = r"""
   const S = page.getBoundingClientRect();
   const sc = S.width / 1920;
   const out = [];
-  const short = (el) => (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+  const zw = (t) => String(t || '').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '');
+  const short = (el) => zw(el.textContent).trim().replace(/\s+/g, ' ').slice(0, 40);
   const cls = (el) => String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || el.tagName);
   const visible = (el) => {
     for (let e = el; e && e !== page.parentElement; e = e.parentElement) {
@@ -62,7 +68,7 @@ CHECK_JS = r"""
     if (op < 0.05) continue;
     if (r.right > S.right + 2 || r.bottom > S.bottom + 2 || r.left < S.left - 2) out.push(['outside', cls(el), short(el)]);
     if (['hidden', 'clip'].includes(cs.overflowX) && el.scrollWidth > el.clientWidth + 2 && !el.closest('.slidev-code')) out.push(['clipped', cls(el), short(el)]);
-    const ownText = [...el.childNodes].some(c => c.nodeType === 3 && c.textContent.trim());
+    const ownText = [...el.childNodes].some(c => c.nodeType === 3 && zw(c.textContent).trim());
     if (ownText && cs.color !== 'rgba(0, 0, 0, 0)' && !cs.color.endsWith(', 0)')) {
       // dimmed code lines are the line-highlight convention, not text dimming
       if (op < 0.95 && !el.closest('.slidev-code, .shiki-magic-move-container')) out.push(['dim', 'opacity ' + op.toFixed(2), short(el)]);
@@ -73,9 +79,9 @@ CHECK_JS = r"""
 
   const one = 'h1, .qz-q, th, .cmp-h, .cmp-k, .fc-index li, .tile-label, .tile-value, .def-word, .rows-title, .rows-mark, td';
   for (const el of page.querySelectorAll(one)) {
-    if (!visible(el) || !el.textContent.trim()) continue;
+    if (!visible(el) || !zw(el.textContent).trim()) continue;
     // table cells: only short ones (a label or a one-word result) must stay on one line
-    if (el.tagName === 'TD' && el.textContent.trim().replace(/\s+/g, '').length > 8) continue;
+    if (el.tagName === 'TD' && zw(el.textContent).trim().replace(/\s+/g, '').length > 8) continue;
     // count rendered text lines, not box height (grid rows stretch cells)
     const range = document.createRange();
     range.selectNodeContents(el);
@@ -141,6 +147,96 @@ CHECK_JS = r"""
 """
 
 
+THEME_JS = r"""
+([n, hues, th]) => {
+  const page = document.querySelector('.slidev-page-' + n);
+  if (!page) return null;
+  const out = [];
+  const rgb = (c) => { const m = String(c).match(/[\d.]+/g); if (!m || m.length < 3 || (m.length > 3 && +m[3] < 0.2)) return null; return m.slice(0, 3).map(Number); };
+  const hsl = ([r, g, b]) => {
+    r /= 255; g /= 255; b /= 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+    if (!d) return [0, 0, l];
+    const s = d / (1 - Math.abs(2 * l - 1));
+    let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [(h * 60 + 360) % 360, s, l];
+  };
+  const near = (c) => {
+    const v = rgb(c); if (!v) return false;
+    const [h, s, l] = hsl(v);
+    if (s < 0.3 || l < 0.12 || l > 0.9) return false;
+    if (Math.min(Math.abs(h - th), 360 - Math.abs(h - th)) < 12) return false;
+    return hues.some(x => Math.min(Math.abs(h - x), 360 - Math.abs(h - x)) < 12);
+  };
+  const short = (el) => (el.textContent || el.getAttribute('class') || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 40);
+  for (const el of page.querySelectorAll('*')) {
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.05) continue;
+    const props = ['color', 'backgroundColor', 'borderTopColor', 'borderLeftColor', 'outlineColor', 'fill', 'stroke'];
+    for (const pr of props) {
+      if (pr === 'color' && ![...el.childNodes].some(c => c.nodeType === 3 && c.textContent.trim())) continue;
+      if (pr.startsWith('border') && !parseFloat(cs[pr.replace('Color', 'Width')])) continue;
+      if (pr === 'outlineColor' && cs.outlineStyle === 'none') continue;
+      if ((pr === 'fill' || pr === 'stroke') && !el.closest('svg')) continue;
+      if (pr === 'stroke' && (cs.stroke === 'none' || !parseFloat(cs.strokeWidth))) continue;
+      if (near(cs[pr])) { out.push(['theme', pr + ' ' + cs[pr] + ' does not follow the accent', short(el)]); break; }
+    }
+  }
+  return out;
+}
+"""
+
+
+async def theme_pass(base, chrome, settle, old):
+    """Load the deck with a test accent and list every element still drawn in an old accent's hue."""
+    problems = {}
+    test = '#c53228'
+
+    def hue(x):
+        r, g, b = (int(x.lstrip('#')[i:i + 2], 16) / 255 for i in (0, 2, 4))
+        mx, mn = max(r, g, b), min(r, g, b)
+        d = mx - mn
+        if not d:
+            return 0
+        h = ((g - b) / d) % 6 if mx == r else (b - r) / d + 2 if mx == g else (r - g) / d + 4
+        return (h * 60 + 360) % 360
+
+    async with async_playwright() as p:
+        kw = {'executable_path': chrome} if chrome else {}
+        browser = await p.chromium.launch(**kw)
+        pg = await browser.new_page(viewport={'width': 1920, 'height': 1080})
+        await pg.goto(base.rstrip('/') + '/#/1', wait_until='networkidle')
+        default = await pg.evaluate("getComputedStyle(document.body).getPropertyValue('--accent').trim()")
+        hues = [hue(x) for x in old]
+        if default.startswith('#') and len(default) == 7:
+            hues.append(hue(default))
+        if not await pg.query_selector('.acp-wrap'):
+            problems[(0, 'theme', 'no accent picker in the nav bar', 'custom-nav-controls.vue')] = '0'
+        await pg.evaluate(f"try {{ localStorage.setItem('ui-accent', '{test}'); localStorage.setItem('deck-transition', 'none') }} catch (e) {{}}")
+        await pg.reload(wait_until='networkidle')
+        await pg.wait_for_timeout(settle)
+        n, guard = 1, 0
+        while guard < 3000 and hues:
+            guard += 1
+            res = await pg.evaluate(THEME_JS, [n, hues, hue(test)])
+            if res is None:
+                break
+            url = pg.url
+            click = url.split('clicks=')[1] if 'clicks=' in url else '0'
+            for item in res:
+                problems.setdefault((n, item[0], item[1], item[2]), click)
+            await pg.keyboard.press('ArrowRight')
+            await pg.wait_for_timeout(settle)
+            if pg.url == url:
+                break
+            m = pg.url.split('#/')[1].split('?')[0]
+            n = int(m) if m.isdigit() else n
+        await browser.close()
+    return problems
+
+
 async def run(base, shots, chrome, settle, expect=None):
     problems = {}
     found = expect is None
@@ -191,6 +287,8 @@ def main():
     ap.add_argument('--settle', type=int, default=900, help='wait after each step in ms (default 900)')
     ap.add_argument('--json', action='store_true', help='print the problems as JSON')
     ap.add_argument('--expect', help='text that must appear on some slide (exit 2 if not: stale build)')
+    ap.add_argument('--theme', action='store_true', help='also check that every accent color follows the viewer\'s choice')
+    ap.add_argument('--old-accent', action='append', default=[], help='an older accent the deck may still hard-code (hex), repeatable')
     a = ap.parse_args()
     if a.shots:
         os.makedirs(a.shots, exist_ok=True)
@@ -201,6 +299,12 @@ def main():
         sys.exit(2)
     if problems is None:
         sys.exit(2)
+    if a.theme:
+        try:
+            problems.update(asyncio.run(theme_pass(a.url, a.chrome, a.settle, a.old_accent)))
+        except Exception as e:  # noqa: BLE001
+            print(f'could not run the theme pass: {e}', file=sys.stderr)
+            sys.exit(2)
     rows = [{'slide': k[0], 'click': v, 'kind': k[1], 'detail': k[2], 'text': k[3]} for k, v in sorted(problems.items())]
     if a.json:
         print(json.dumps(rows, ensure_ascii=False, indent=1))
