@@ -62,4 +62,6 @@ scripts/check.sh   # 格式、字數上限、hook 測試、版本號
 scripts/push.sh    # 檢查通過才推送
 ```
 
+維護方式（回顧、規則的增減、發佈）寫在 [CLAUDE.md](CLAUDE.md)，每個 skill 都一樣。
+
 修改 skill 後把 `plugin.json` 的 `version` 往上加，已安裝的人執行 update 才會拿到新版。

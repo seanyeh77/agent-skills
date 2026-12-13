@@ -7,22 +7,42 @@ fail(){ echo "FAIL $1" >&2; bad=1; }
 
 claude plugin validate . >/dev/null || fail "claude plugin validate . (run it to see why)"
 
-# The skill is read in full every time, so adding a rule means merging or removing another. Do not raise the limit.
-LIMIT=6000
-f=plugins/lean-dev-flow/skills/lean-dev-flow/SKILL.md
-n=$(python3 -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read()))' "$f")
-[ "$n" -le "$LIMIT" ] || fail "$f has $n characters, the limit is $LIMIT: merge or remove rules, or move text to references/"
+# SKILL.md is read in full every time, so adding a rule means merging or removing another.
+# Limits only go down: after shortening a skill, lower its number. Do not raise one.
+limit(){
+  case $1 in
+    teaching-materials-style) echo 74100 ;; # far too long, see CLAUDE.md
+    ui-design-system) echo 12200 ;;
+    bash-terminal-progress-ui) echo 11400 ;;
+    *) echo 6000 ;;
+  esac
+}
+chars(){ python3 -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read()))' "$1"; }
+sizes=
+for p in plugins/*/; do
+  name=$(basename "$p"); s=${p}skills/$name/; f=${s}SKILL.md
+  [ -f "$f" ] || { fail "$f does not exist"; continue; }
+  n=$(chars "$f"); max=$(limit "$name"); sizes+="  $name: $n of $max characters"$'\n'
+  [ "$n" -le "$max" ] || fail "$f has $n characters, the limit is $max: merge or remove rules"
+  # A reference that SKILL.md does not name is never read.
+  for r in "$s"references/*.md; do
+    [ -e "$r" ] || continue
+    grep -qF "$(basename "$r")" "$f" || fail "$f does not mention $r"
+  done
+  grep -qF "\"./plugins/$name\"" .claude-plugin/marketplace.json || fail "$name is not in marketplace.json"
+done
 
-# Files the skill names must exist.
-s=${f%SKILL.md}
+# Files that lean-dev-flow names must exist.
+s=plugins/lean-dev-flow/skills/lean-dev-flow/
 for r in $(grep -rhoE '(references|scripts)/[A-Za-z0-9_.-]+\.(md|py|sh)' "$s" --include='*.md' | sort -u); do
   [ -e "$s$r" ] || [ -e "$r" ] || [ -e "${s}templates/$r" ] || fail "$s names $r, which does not exist"
 done
 
-# Public repository: no paths of someone's machine.
-git grep -nE '/(home|srv|Users)/[a-z]' -- plugins/lean-dev-flow && fail "a local path (see above)"
+# Public repository: no paths of someone's machine, no compiled files.
+git grep --untracked -nE '/(home|srv|Users)/[a-z]' -- plugins scripts CLAUDE.md ':!scripts/check.sh' && fail "a local path (see above)"
+[ -z "$(git ls-files '*.pyc')" ] || fail "compiled Python files are tracked"
 
-for t in plugins/*/hooks/test_*.py plugins/*/tests/test_*.py; do
+for t in plugins/*/hooks/test_*.py plugins/*/tests/test_*.py scripts/test_*.py; do
   [ -e "$t" ] || continue
   python3 "$t" >/dev/null 2>&1 || fail "$t (run it to see why)"
 done
@@ -35,5 +55,5 @@ if git rev-parse -q --verify origin/main >/dev/null; then
     [ -n "$v" ] && [ "$v" = "$(grep '"version"' "${p}.claude-plugin/plugin.json")" ] && fail "$p changed but its version did not"
   done
 fi
-[ "$bad" = 0 ] && echo "OK (lean-dev-flow: $n of $LIMIT characters)"
+[ "$bad" = 0 ] && printf 'OK\n%s' "$sizes"
 exit "$bad"

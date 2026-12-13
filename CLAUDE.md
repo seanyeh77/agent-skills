@@ -1,0 +1,33 @@
+# 維護這個 repo 的 skill
+
+每個 skill 都照這份做。`lean-dev-flow` 另有自己的交付後回顧（它的 `references/maintain.md`）。
+
+## 來源
+
+- 這個 repo 是唯一的來源。不直接改安裝目錄或 claude.ai 上傳的副本。
+- 這是公開 repo：不寫私人專案名稱、路徑、客戶或個人資料。
+
+## 回顧
+
+使用者要求更新 skill，或指出成果不對時做：
+
+1. 看實際紀錄，不憑印象。先跑 `scripts/skill_usage.py --since <日期>`，再讀相關的對話。它看不到 claude.ai 聊天和其他主機，那些要請使用者提供例子。
+2. 每個問題先分類，對策不同：
+
+| 情況 | 對策 |
+|---|---|
+| 該用卻沒載入，或太晚載入 | 改 `description`；仍常發生才考慮 hook |
+| 載入了，沒讀 `references/` | 一定要用的內容放回 `SKILL.md`，或拆成獨立的 skill |
+| 讀了沒照做 | 能判斷對錯的改成檢查腳本；不能的改成範本，或做幾個版本給使用者選。不再強調一次 |
+| 照做了，規則本身錯 | 改掉或刪掉規則 |
+
+3. 最多提 5 項，每項附這次的依據和預期效果。使用者同意後才改。
+4. 同樣的問題出現兩次才加規則；加一條就找一條合併或刪掉。會遺失資料的例外，一次就加。
+
+## 修改與發佈
+
+1. 改 skill，升它的 `plugin.json` 的 `version`。
+2. `scripts/check.sh` 通過後 commit，使用者同意後用 `scripts/push.sh` 推送。
+3. 字數上限在 `scripts/check.sh`，只降不升。
+
+`teaching-materials-style` 太長：對話壓縮後每個 skill 只保留前 5,000 token，後面的規則會消失。優先把它可檢查的規則搬進 `check_slides.py` 後從文字刪掉。
