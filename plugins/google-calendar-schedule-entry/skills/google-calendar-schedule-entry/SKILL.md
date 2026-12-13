@@ -10,7 +10,7 @@ Use this whenever the user shares a course schedule, syllabus table, assignment 
 ## Calendars
 
 - Primary calendar: the user's primary calendar (calendar id `primary`). Holds classes, exams, oral reports, demos and other timed events.
-- Deadline calendar: 「葉修安 Deadline」. Holds every submission or due-date item (homework, report uploads, registrations, vehicle inspection, and so on). Find its id by name with list_calendars before creating events.
+- Deadline calendar: the calendar whose name ends in "Deadline" (ask when there is none or more than one). Holds every submission or due-date item (homework, report uploads, registrations, vehicle inspection, and so on). Find its id with list_calendars before creating events.
 - Time zone is Asia/Taipei.
 
 ## Step 1: Check before creating
@@ -29,7 +29,7 @@ For each due-date item create exactly two all-day events on the Deadline calenda
 | `<name> 截止 HH:MM` | the due date only | calendar default reminders |
 
 - Title time is the real due time: `截止 23:59` by default, `截止 12:00` for noon deadlines, and so on.
-- `<name>` starts with a short course or subject prefix, e.g. 作業系統 HW01, 網程 1st Project Review 簡報, 淨零 創意點子期中版, 機車 038-MJX 定檢.
+- `<name>` starts with a short course or subject prefix, e.g. 課程A HW01, 課程B 1st Project Review 簡報, 課程C 期中報告, 機車 ABC-1234 定檢.
 - Description: what it is, release date, due date and time, submission method and file format or naming rules, penalties if stated.
 - Never represent a deadline as a single timed event.
 - If the release date is not given, choose a sensible start (first class of the term, the end of the previous stage, or the day the notice was received) and say in the description how it was chosen.
@@ -47,7 +47,7 @@ When the course already has a weekly recurring event, update each week's instanc
   <notes: Quiz, Video, no class, HW due, etc.>
   ```
 - Location: change the instance location when the schedule says that week is in a different room. For asynchronous or online weeks write `E3 非同步` or `Online`.
-- Title tag: for weeks with an exam, quiz, oral report, project review, demo or asynchronous class, append the tag in full-width parentheses, e.g. `作業系統概論（Quiz）`, `淨零排放與實務（期中口頭報告 1）`, `機器學習概論與實作（E3 非同步）`.
+- Title tag: for weeks with an exam, quiz, oral report, project review, demo or asynchronous class, append the tag in full-width parentheses, e.g. `課程A（Quiz）`, `課程B（期中口頭報告 1）`, `課程C（E3 非同步）`.
 - If the schedule has an extra recurring session with no event yet (e.g. a Friday online or video slot), create one recurring event with RRULE and EXDATE for the weeks the schedule says have no class.
 - Fill in every week of the term, past weeks included, when the user asks for the whole schedule.
 
