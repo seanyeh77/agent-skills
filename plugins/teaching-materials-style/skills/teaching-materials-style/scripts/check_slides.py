@@ -16,6 +16,8 @@ Walks every slide and every click step with the arrow key and reports:
   symbol       special symbols: circled numbers, arrows, check marks anywhere; full-width brackets or slash
                inside diagrams (slide text follows zh-TW punctuation, which uses full-width brackets)
   event-word   wording tied to one class or event
+  formula      (warning, not counted) math written as plain text instead of KaTeX: an equation with
+               + − × ÷, ∑ √ ∫, a Δ variable, a letter with ≤ ≥ ≠ ≈, or ^ / _{ } sub- and superscripts
   theme        (with --theme) no accent picker in the nav bar, or a color that does not follow the viewer's
                accent: the deck is loaded with a test accent (紅 #c53228) and every element, SVG included,
                still drawn in the hue of the default accent (or of --old-accent) is reported
@@ -140,6 +142,12 @@ CHECK_JS = r"""
   const sym = (txt + ' ' + svgTxt).match(/[①-⑳❶-❿→←✓✔✅]/g) || [];
   const fw = svgTxt.match(/[（）／]/g) || [];
   if (sym.length || fw.length) out.push(['symbol', [...new Set([...sym, ...fw])].join(' '), fw.length ? 'in a diagram' : '']);
+  // formula written as plain text instead of KaTeX (warning only, not counted as a problem)
+  const fx = /(=[^=]*[+−×÷]|[+−×÷][^=]*=|[∑√∫]|Δ[A-Za-z]|\b[A-Za-z]\w?\s*[≤≥≠≈]\s*[\w(−-]|\w\^\{?\w|\w_\{\w)/;
+  const plain = [...page.querySelectorAll('svg text, p, li, td, th, span, div')].filter(e =>
+    !e.closest('.katex, .slidev-code, .term-body, pre, code, .slidev-nav') && visible(e) &&
+    [...e.childNodes].some(c => c.nodeType === 3 && fx.test(c.textContent)));
+  for (const e of plain.slice(0, 6)) out.push(['formula', 'plain-text math, consider KaTeX', short(e)]);
   const ev = txt.match(/本課程|學員|講師|助教|休息 ?\d+ ?分鐘|今天 ?\d+ ?小時/);
   if (ev) out.push(['event-word', ev[0], '']);
   return out;
@@ -305,13 +313,17 @@ def main():
         except Exception as e:  # noqa: BLE001
             print(f'could not run the theme pass: {e}', file=sys.stderr)
             sys.exit(2)
-    rows = [{'slide': k[0], 'click': v, 'kind': k[1], 'detail': k[2], 'text': k[3]} for k, v in sorted(problems.items())]
+    allrows = [{'slide': k[0], 'click': v, 'kind': k[1], 'detail': k[2], 'text': k[3]} for k, v in sorted(problems.items())]
+    rows = [r for r in allrows if r['kind'] != 'formula']
+    warns = [r for r in allrows if r['kind'] == 'formula']
     if a.json:
-        print(json.dumps(rows, ensure_ascii=False, indent=1))
+        print(json.dumps(rows + [dict(r, warning=True) for r in warns], ensure_ascii=False, indent=1))
     else:
         for r in rows:
             print(f"slide {r['slide']:>3} click {r['click']:>2}  {r['kind']:<10} {r['detail']}  {r['text']}")
-        print(f'{len(rows)} problem(s)')
+        for r in warns:
+            print(f"warning: slide {r['slide']:>3} click {r['click']:>2}  {r['kind']:<10} {r['detail']}  {r['text']}")
+        print(f'{len(rows)} problem(s), {len(warns)} warning(s)')
     sys.exit(1 if rows else 0)
 
 

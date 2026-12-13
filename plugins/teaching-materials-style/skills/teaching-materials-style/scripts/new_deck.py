@@ -230,6 +230,12 @@ def wiring(root: Path):
         else:
             notices.append('setup/main.* 已存在，沒有修改。請在其中 import { trackNavDir } from \'../utils/nav-dir\'，'
                            '並在 defineAppSetup(({ router }) => { ... }) 裡呼叫 trackNavDir(router)。')
+    # math: KaTeX renders HTML only (no hidden MathML copy), and SVG diagrams get a tex() helper
+    # for formulas inside a foreignObject (SKILL.md, Math)
+    if not list((root / 'setup').glob('katex.*')):
+        create[root / 'setup' / 'katex.ts'] = TEMPLATES / 'katex.ts'
+    if not list((root / 'utils').glob('tex.*')):
+        create[root / 'utils' / 'tex.js'] = TEMPLATES / 'tex.js'
     # never overwrite: drop anything that already exists
     create = {p: c for p, c in create.items() if not p.exists()}
     for layout in ('cover', 'textbook'):
