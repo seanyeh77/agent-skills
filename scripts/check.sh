@@ -16,13 +16,13 @@ n=$(python3 -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read()
 # Files the skill names must exist.
 s=${f%SKILL.md}
 for r in $(grep -rhoE '(references|scripts)/[A-Za-z0-9_.-]+\.(md|py|sh)' "$s" --include='*.md' | sort -u); do
-  [ -e "$s$r" ] || [ -e "$r" ] || fail "$s names $r, which does not exist"
+  [ -e "$s$r" ] || [ -e "$r" ] || [ -e "${s}templates/$r" ] || fail "$s names $r, which does not exist"
 done
 
 # Public repository: no paths of someone's machine.
 git grep -nE '/(home|srv|Users)/[a-z]' -- plugins/lean-dev-flow && fail "a local path (see above)"
 
-for t in plugins/*/hooks/test_*.py; do
+for t in plugins/*/hooks/test_*.py plugins/*/tests/test_*.py; do
   [ -e "$t" ] || continue
   python3 "$t" >/dev/null 2>&1 || fail "$t (run it to see why)"
 done

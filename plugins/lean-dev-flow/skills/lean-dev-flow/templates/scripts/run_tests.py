@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Run all test suites listed in dev.json, several at a time, and print only a summary.
+
+    scripts/run_tests.py                 everything
+    scripts/run_tests.py --only NAME...  some suites (the limits for the total do not apply)
+    scripts/run_tests.py --if-needed     nothing to do if exactly this commit has already passed
+
+Fails when a suite fails, checks nothing, or when there are fewer checks in total than "min_checks". Says so when it
+takes longer than "max_seconds". Change those limits on purpose, in a commit: slower or fewer is otherwise something
+nobody notices. The output of each suite is in .git/dev-tests/NAME.log.
+
+Each suite gets its own TEST_TMP (and TMPDIR) and TEST_PORT, so that suites do not get in each other's way: use them
+instead of fixed paths and ports. Everything a suite started is stopped when it ends or when this is interrupted;
+docker containers and programs started with setsid are not, so remove those in a trap.
+
+A suite's command runs in "bash -e -o pipefail", so a failure in the middle counts. Put the slowest suite first in
+dev.json. Counts come from pytest, vitest, jest, unittest, node --test and "go test -v"; for anything else give the suite
+"checks": a regular expression whose one group is the number of checks that passed.
+"""
+import argparse, fcntl, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The last lines of the usual runners. Every summary in the output counts, and none may be empty.
+SUMMARIES = (
+    r"^(?:=+ )?((?:\d+ [a-z]+(?:, )?)+) in [\d.]+s.*$",                       # pytest
+    r"^\s*Tests:?\s+(.*\d+ (?:passed|failed|skipped|todo).*)$",               # vitest, jest
+    r"^Ran (\d+ tests? in .*(?:\n+(?:OK|FAILED|NO TESTS).*)?)",               # unittest
+    r"^(?:#|ℹ) (pass \d+(?:\n(?:#|ℹ) fail \d+)?)$",                                                # node --test
+)
+SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM)
+lock, running, stopping = threading.Lock(), {}, threading.Event()
+
+
+def git(*a):
+    r = subprocess.run(("git", "-C", ROOT) + a, capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def summaries(text, own=None):
+    """(checks that passed, failures) of each summary in the output."""
+    text = re.sub(r"\x1b\[[0-9;]*m", "", text)
+    if own:
+        return [(int(n), 0) for n in re.findall(own, text, re.M)]
+    num = lambda p, s: int((re.findall(p, s) or [0])[0])
+    found = []
+    for p in SUMMARIES:
+        for s in re.findall(p, text, re.M):
+            ran = num(r"^(\d+) tests? in", s)
+            bad = num(r"(\d+) failed", s) + num(r"(\d+) errors?\b", s) + num(r"fail (\d+)", s) + num(r"failures=(\d+)", s) + num(r"errors=(\d+)", s)
+            good = ran - bad - num(r"skipped=(\d+)", s) if ran else num(r"(\d+) passed", s) or num(r"^pass (\d+)", s)
+            found.append((good, bad))
+    go = len(re.findall(r"^\s*--- PASS", text, re.M))                         # go test -v (without -v there is no count)
+    return found + [(go, len(re.findall(r"^\s*--- FAIL", text, re.M)))] * bool(go)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def stop(group):
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(group, sig)
+        except (ProcessLookupError, PermissionError):
+            return
+        for _ in range(20):
+            time.sleep(0.05)
+            try:
+                os.killpg(group, 0)
+            except (ProcessLookupError, PermissionError):
+                return
+
+
+def remove(tmp):
+    for d, _, _ in os.walk(tmp):                           # tests may leave read-only directories
+        os.chmod(d, 0o700)
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+def run(suite, limit, logs):
+    path = os.path.join(logs, suite["name"] + ".log")
+    tmp = tempfile.mkdtemp(prefix="test-%s-" % suite["name"])
+    t0, why = time.monotonic(), ""
+    with open(path, "wb") as out:
+        with lock:
+            if stopping.is_set():
+                remove(tmp)
+                return None
+            p = subprocess.Popen(["bash", "-e", "-o", "pipefail", "-c", suite["run"]], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True,
+                                 env={**os.environ, "TEST_TMP": tmp, "TMPDIR": tmp, "TEST_PORT": str(free_port())})
+            running[p.pid] = p
+        try:
+            rc = p.wait(limit)
+            why = "exit code %d" % rc if rc else ""
+        except subprocess.TimeoutExpired:
+            why = "still running after %d s" % limit
+        stop(p.pid)                                        # also a server the suite left behind
+        p.wait()
+    with lock:
+        running.pop(p.pid, None)
+    remove(tmp)
+    with open(path, errors="replace") as f:
+        text = f.read()
+    sums = summaries(text, suite.get("checks"))
+    if not why and any(bad for _, bad in sums):
+        why = "reports failures, but ended as if all was well"
+    if not why and (not sums or min(n for n, _ in sums) < 1):
+        why = "checked nothing" + (" in one of its %d parts" % len(sums) if len(sums) > 1 else "")
+    return {"name": suite["name"], "sec": time.monotonic() - t0, "n": sum(n for n, _ in sums), "why": why, "text": text, "log": path}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--only", nargs="+", metavar="NAME")
+    ap.add_argument("--if-needed", action="store_true")
+    a = ap.parse_args()
+    with open(os.path.join(ROOT, "dev.json")) as f:
+        conf = json.load(f)
+    names = [s["name"] for s in conf["tests"]]
+    if len(set(names)) != len(names) or not all(re.fullmatch(r"[\w-]+", n) for n in names):
+        sys.exit("dev.json: every suite needs its own name, of letters, digits, - and _")
+    suites = [s for s in conf["tests"] if not a.only or s["name"] in a.only]
+    if not suites or (a.only and len(suites) != len(set(a.only))):
+        sys.exit("no such suite; dev.json has: " + ", ".join(s["name"] for s in conf["tests"]))
+
+    home = git("rev-parse", "--absolute-git-dir")
+    if not home:
+        sys.exit("not a git repository: git init first")
+    logs, ok_file = (os.path.join(home, x) for x in ("dev-tests", "dev-tests-ok"))
+    os.makedirs(logs, exist_ok=True)
+    state = lambda: "" if git("status", "--porcelain", "--untracked-files=normal") else git("rev-parse", "HEAD^{tree}")
+    before = state()
+    if a.if_needed and before and os.path.exists(ok_file) and open(ok_file).read() == before:
+        print("tests already passed for this commit")
+        return 0
+    shared = os.path.join(ROOT, git("rev-parse", "--git-common-dir"))
+    guard = open(os.path.join(shared, "dev-tests.lock"), "w")      # two runs at once would need twice the memory
+    try:
+        fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("waiting for another test run to finish", flush=True)
+        fcntl.flock(guard, fcntl.LOCK_EX)
+
+    if not a.only and os.path.exists(ok_file):
+        os.remove(ok_file)                                         # from here on only a new pass counts
+    done, todo, t0 = [], list(suites), time.monotonic()
+
+    def worker():
+        while not stopping.is_set():
+            with lock:
+                if not todo:
+                    return
+                s = todo.pop(0)
+            r = run(s, s.get("timeout", conf.get("suite_timeout", 600)), logs)
+            if r and not stopping.is_set():
+                with lock:
+                    done.append(r)
+                    print("  %-16s %s %4d checks %6.1f s%s" % (r["name"], "FAIL" if r["why"] else "ok  ", r["n"], r["sec"],
+                                                               "  " + r["why"] if r["why"] else ""), flush=True)
+
+    def interrupted(sig, _frame):
+        for x in SIGNALS:                                          # a second Ctrl-C must not stop the cleaning up
+            signal.signal(x, signal.SIG_IGN)
+        raise SystemExit(128 + sig)
+    for sig in SIGNALS:
+        signal.signal(sig, interrupted)
+    threads = [threading.Thread(target=worker) for _ in range(max(1, conf.get("jobs", 1)))]
+    try:
+        for t in threads:
+            t.start()
+        while any(t.is_alive() for t in threads):
+            time.sleep(0.05)
+    finally:
+        stopping.set()
+        with lock:
+            groups = list(running)
+        for g in groups:
+            stop(g)
+        for t in threads:
+            t.join()
+
+    sec, total = time.monotonic() - t0, sum(r["n"] for r in done)
+    bad = [r["name"] for r in done if r["why"]] + sorted({s["name"] for s in suites} - {r["name"] for r in done})
+    for r in done:
+        if r["why"]:
+            print("\n--- %s: the end of %s" % (r["name"], r["log"]))
+            print("\n".join(r["text"].splitlines()[-25:]))
+    print("%s: %d checks in %.0f s%s" % ("FAILED" if bad else "passed", total, sec, ", problems in " + ", ".join(bad) if bad else ""))
+    if not a.only:
+        if not bad and total < conf.get("min_checks", 1):
+            print("FAILED: at least %d checks expected (min_checks in dev.json)" % conf["min_checks"])
+            bad = ["min_checks"]
+        if sec > conf.get("max_seconds", 1e9):
+            print("slower than the limit of %d s (max_seconds in dev.json); slowest: %s"
+                  % (conf["max_seconds"], ", ".join("%s %.0f s" % (r["name"], r["sec"]) for r in sorted(done, key=lambda r: -r["sec"])[:3])))
+    if not bad and not a.only and before and before == state():      # not if something changed meanwhile
+        with open(ok_file, "w") as f:
+            f.write(before)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

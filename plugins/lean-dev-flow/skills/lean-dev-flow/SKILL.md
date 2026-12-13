@@ -13,6 +13,7 @@ description: "Use when building or changing software with Claude Code: before de
 
 | 檔案 | 什麼時候讀 |
 |---|---|
+| `new-project.md` | 開新專案，或替現有專案補測試、推送、部署的機制（附範本） |
 | `docs.md` | 寫或重建 README、專案文件 |
 | `maintain.md` | 功能交付後的回顧、修改這份 skill |
 | `evidence.md` | 想知道某條規則的依據，或考慮刪改它 |

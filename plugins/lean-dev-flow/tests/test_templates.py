@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""python3 test_templates.py: the project templates in a small repository, with mistakes planted on purpose."""
+import json, os, re, shutil, signal, subprocess, tempfile, time, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TEMPLATES = os.path.join(HERE, "..", "skills", "lean-dev-flow", "templates")
+ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+       "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+
+
+class Project(unittest.TestCase):
+    def setUp(self):
+        self.top = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.top, True)
+        self.dir = os.path.join(self.top, "app")
+        shutil.copytree(TEMPLATES, self.dir)
+        self.sh("git init -q -b main && git init -q --bare -b main ../origin.git && git remote add origin ../origin.git")
+        self.conf(tests=[{"name": "a", "run": "echo 3 passed in 0.1s"}, {"name": "b", "run": "echo 4 passed in 0.1s"}])
+
+    def sh(self, cmd, want=0, **env):
+        r = subprocess.run(cmd, shell=True, cwd=self.dir, env={**ENV, **env}, capture_output=True, text=True, timeout=60)
+        if want is not None:
+            self.assertEqual(r.returncode, want, cmd + "\n" + r.stdout + r.stderr)
+        return r.stdout + r.stderr
+
+    def conf(self, commit=True, **kw):
+        p = os.path.join(self.dir, "dev.json")
+        with open(p) as f:
+            c = {**json.load(f), **kw}
+        with open(p, "w") as f:
+            json.dump(c, f)
+        if commit:
+            self.commit()
+
+    def write(self, path, text):
+        with open(os.path.join(self.dir, path), "w") as f:
+            f.write(text)
+
+    def commit(self):
+        self.sh("git add -A && git commit -q --allow-empty -m x")
+
+    # --- run_tests.py
+    def suites(self, *runs, want=0, args="", **kw):
+        self.conf(tests=[{"name": "s%d" % i, "run": r} if isinstance(r, str) else r for i, r in enumerate(runs)], **kw)
+        return self.sh("scripts/run_tests.py " + args, want)
+
+    def test_passes_and_stays_short(self):
+        out = self.suites("seq 1 500; echo 3 passed in 0.1s", "echo 4 passed in 0.1s")
+        self.assertIn("passed: 7 checks", out)
+        self.assertLess(len(out.splitlines()), 5)
+
+    def test_failures_are_never_a_pass(self):
+        for run, why in (("echo 3 passed in 0.1s; exit 1", "exit code 1"), ("true", "checked nothing"), ("echo 0 passed in 0.1s", "checked nothing"),
+                         ("nosuchcommand", "exit code 127"), ("kill -9 $$", "exit code -9"),
+                         ("echo 'Ran 5 tests in 1s'; echo 'OK (skipped=5)'", "checked nothing")):
+            self.assertIn(why, self.suites("echo 1 passed in 0.1s", run, want=1), run)
+        self.assertIn("still running", self.suites("sleep 30", want=1, suite_timeout=1))
+
+    def test_counts_of_the_usual_runners(self):
+        for text, n in (("= 12 passed, 2 skipped in 0.1s =", 12), (" Test Files  3 passed (3)\n      Tests  2 skipped | 41 passed (43)", 41),
+                        ("Tests:       1 skipped, 9 passed, 10 total", 9), ("Ran 5 tests in 0.1s\n\nOK (skipped=2)", 3), ("# tests 8\n# pass 7", 7),
+                        ("--- PASS: TestA (0.00s)\n    --- PASS: TestA/b (0.00s)", 2), ("\x1b[32m6 passed\x1b[0m in 0.1s", 6),
+                        ("1 passed in 0.1s\n2 passed in 0.1s", 3), ("99 passed\nRan 2 tests in 0.1s\n\nOK", 2)):
+            self.write("out.txt", text)
+            self.assertIn("%d checks in" % n, self.suites("cat out.txt"), text)
+
+    def test_hidden_failures(self):
+        for run, why in (("(echo 1 passed in 0.1s; exit 1) | tail -5", "exit code 1"), ("false; echo 1 passed in 0.1s", "exit code 1"),
+                         ("echo 1 failed, 5 passed in 0.1s", "reports failures"), ("printf '# pass 3\\n# fail 1\\n'", "reports failures"),
+                         ("printf 'Ran 5 tests in 1s\\n\\nFAILED (failures=1)\\n'", "reports failures"),
+                         ("echo 0 passed in 0.1s; echo 5 passed in 0.1s", "one of its 2 parts")):
+            self.assertIn(why, self.suites(run, want=1), run)
+        self.assertIn("its own name", self.suites({"name": "a", "run": "true"}, {"name": "a", "run": "echo 1 passed in 0.1s"}, want=1))
+
+    def test_own_count(self):
+        self.assertIn("passed: 12 checks", self.suites({"name": "a", "run": "echo all 12 fine", "checks": r"all (\d+) fine"}))
+
+    def test_limits(self):
+        self.assertIn("at least 9 checks", self.suites("echo 8 passed in 0.1s", want=1, min_checks=9))
+        self.assertIn("slower than the limit", self.suites("sleep 1.2; echo 8 passed in 0.1s", min_checks=1, max_seconds=1))
+
+    def test_suites_run_at_once_and_apart(self):
+        t = time.time()
+        self.suites(*["sleep 1; echo $TEST_PORT $TEST_TMP >> ../seen; echo 1 passed in 0.1s"] * 3, jobs=3)
+        self.assertLess(time.time() - t, 2.6)
+        with open(os.path.join(self.top, "seen")) as f:
+            rows = [x.split() for x in f]
+        self.assertEqual([len({r[i] for r in rows}) for i in (0, 1)], [3, 3])
+        self.assertFalse(any(os.path.exists(r[1]) for r in rows))
+
+    def alive(self, mark):      # anchored: a shell whose command line contains the text matches as well
+        return subprocess.run(["pgrep", "-f", mark], capture_output=True).returncode == 0
+
+    def test_nothing_keeps_running(self):
+        self.suites("sleep 47.1101 & echo 1 passed in 0.1s")
+        self.assertFalse(self.alive("^sleep 47.1101"))
+        self.conf(tests=[{"name": "x%d" % i, "run": "sleep 47.1102"} for i in range(4)])
+        for sig, rc in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
+            p = subprocess.Popen(["scripts/run_tests.py"], cwd=self.dir, env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            while not self.alive("^sleep 47.1102"):
+                time.sleep(0.05)
+            p.send_signal(sig)
+            self.assertEqual(p.wait(10), rc)
+            self.assertFalse(self.alive("^sleep 47.1102"))
+
+    def test_second_interrupt_does_not_stop_the_cleaning_up(self):
+        self.conf(tests=[{"name": "x", "run": "trap '' TERM; echo $TEST_TMP > ../tmp; mkdir $TEST_TMP/ro; chmod 500 $TEST_TMP/ro; while :; do sleep 0.3; done # 47.1103"}])
+        p = subprocess.Popen(["scripts/run_tests.py"], cwd=self.dir, env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        def tmp():
+            try:
+                with open(os.path.join(self.top, "tmp")) as f:
+                    return f.read().strip()
+            except OSError:
+                return ""
+        while not tmp():
+            time.sleep(0.05)
+        time.sleep(0.2)
+        for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGINT):
+            p.send_signal(sig)
+            time.sleep(0.1)
+        self.assertEqual(p.wait(10), 129)
+        self.assertFalse(os.path.exists(tmp()))
+        self.assertFalse(self.alive("^bash -e -o pipefail -c .*47.1103"))
+
+    def test_if_needed_after_a_later_failure(self):
+        self.suites("test ! -e ../broken; echo 1 passed in 0.1s")
+        self.write("../broken", "")
+        self.sh("scripts/run_tests.py", 1)
+        self.assertNotIn("already", self.sh("scripts/run_tests.py --if-needed", 1))
+
+    def test_untracked_files_count_whatever_git_is_set_to(self):
+        self.sh("git config status.showUntrackedFiles no")
+        self.suites("echo 1 passed in 0.1s")
+        self.write("new.txt", "x")
+        self.assertNotIn("already", self.sh("scripts/run_tests.py --if-needed"))
+        self.assertIn("uncommitted", self.sh("scripts/push.py", 1))
+
+    def test_if_needed(self):
+        one = "echo run >> ../runs; echo 1 passed in 0.1s"
+        self.suites(one)
+        self.assertIn("already passed", self.sh("scripts/run_tests.py --if-needed"))
+        self.write("new.txt", "x")
+        self.assertNotIn("already", self.sh("scripts/run_tests.py --if-needed"))      # not committed
+        self.commit()
+        self.assertNotIn("already", self.sh("scripts/run_tests.py --if-needed"))
+        self.suites(one, "false", want=1)
+        self.sh("scripts/run_tests.py --only s0")
+        self.assertNotIn("already", self.sh("scripts/run_tests.py --if-needed", 1))
+
+    # --- project_check.py
+    def test_check_is_silent_then_names_the_fix(self):
+        self.assertEqual(self.sh("scripts/project_check.py"), "")
+        self.sh("git branch fresh && git worktree add -q -b busy ../busy")
+        self.commit()                                                       # main moves on; nothing was done in them yet
+        self.assertEqual(self.sh("scripts/project_check.py"), "")
+        self.sh("cd ../busy && git commit -q --allow-empty -m w && cd ../app && git merge -q busy")
+        self.sh("git checkout -q -b 'a;b' && git commit -q --allow-empty -m w && git checkout -q main && git merge -q 'a;b'")
+        self.write("CLAUDE.md", "x\n" * 101)
+        out = self.sh("scripts/project_check.py")
+        for part in ("101 lines", "git worktree remove", "git branch -d -- 'a;b'"):
+            self.assertIn(part, out)
+        self.assertNotIn("fresh", out)
+        self.sh("echo x > ../busy/.env")                                    # ignored by git, so removing would lose it
+        out = self.sh("scripts/project_check.py")
+        self.assertNotIn("git worktree remove", out)
+        self.assertIn("look at them first", out)
+        self.sh("echo x > ../busy/unsaved")
+        self.assertNotIn("busy", self.sh("scripts/project_check.py"))
+        self.sh("git checkout -q -b mine && git commit -q --allow-empty -m y")
+        self.assertNotIn("mine", self.sh("scripts/project_check.py"))
+        shutil.rmtree(os.path.join(self.top, "busy"))
+        self.assertIn("git worktree prune", self.sh("scripts/project_check.py"))
+
+    def test_check_counts_images(self):
+        self.write("../docker", "#!/bin/sh\nprintf 'app:new\\napp:prev\\napp:old\\n'\n")
+        os.chmod(os.path.join(self.top, "docker"), 0o755)
+        self.conf(image="app")
+        out = self.sh("scripts/project_check.py", PATH=self.top + ":" + ENV["PATH"])
+        self.assertIn("docker rmi app:old", out)
+        self.assertEqual(self.sh("scripts/project_check.py", PATH="/usr/bin:/bin") if not shutil.which("docker", path="/usr/bin:/bin") else "", "")
+
+    # --- push.py
+    def pushed(self):
+        return self.sh("git ls-remote origin refs/heads/main").split("\t")[0] == self.sh("git rev-parse HEAD").strip()
+
+    def test_push(self):
+        self.sh("scripts/push.py")
+        self.assertTrue(self.pushed())
+        self.write("a", "b")
+        self.assertIn("uncommitted", self.sh("scripts/push.py", 1))
+        self.commit()
+        self.sh("scripts/push.py")
+        self.assertTrue(self.pushed())
+        self.conf(tests=[{"name": "a", "run": "exit 1"}])
+        self.assertIn("FAILED", self.sh("scripts/push.py", 1))
+        self.assertFalse(self.pushed())
+
+    def test_push_stops_at_a_secret_even_if_removed_again(self):
+        key = "ghp_" + "a1B2" * 9
+        self.write("a", key)
+        self.commit()
+        self.sh("git rm -q a && git commit -q -m z")
+        out = self.sh("scripts/push.py", 1)
+        self.assertIn("looks like a secret", out)
+        self.assertNotIn(key, out)
+        self.assertFalse(self.pushed())
+
+    def stopped(self, why="looks like a secret"):
+        out = self.sh("scripts/push.py", 1)
+        self.assertIn(why, out)
+        self.assertFalse(self.pushed())
+        self.sh("git fetch -q && git reset -q --hard origin/main")
+        return out
+
+    def test_push_stops_at_every_way_in(self):
+        key = "ghp_" + "a1B2" * 9
+        self.sh("git rm -q --cached .gitignore; rm .gitignore")
+        self.write(".env.example", "A=")
+        self.write("plain", "A=1")
+        self.write("a.css", ".task-list-item-checkbox-label-container-wide {}")
+        self.write("b.txt", key + "  secret-scan: allow")
+        self.commit()
+        self.sh("scripts/push.py")
+        self.assertTrue(self.pushed())
+        self.sh("git mv plain .env && git commit -q -m x")
+        self.assertIn(".env", self.stopped())
+        self.sh("mkdir 設定 && echo A=1 > 設定/.env && git add -A && git commit -q -m x")
+        self.stopped()
+        self.sh("git commit -q --allow-empty -m 'use %s'" % key)
+        self.assertNotIn(key[:12], self.stopped())
+        with open(os.path.join(self.dir, "bin"), "wb") as f:
+            f.write(b"\xff\xfe " + key.encode())
+        self.commit()
+        self.stopped()
+        for name, text in (("new", key), (".env", "A=1")):                  # added only while merging
+            self.sh("git checkout -q -b side && git commit -q --allow-empty -m s && git checkout -q main && git commit -q --allow-empty -m m")
+            self.sh("git merge -q --no-commit --no-ff side")
+            self.write(name, text)
+            self.sh("git add -A && git commit -q -m merged")
+            self.stopped()
+            self.sh("git branch -q -D side")
+
+    def test_push_only_what_was_tested(self):
+        self.conf(tests=[{"name": "a", "run": "git commit -q --allow-empty -m sneaked; echo 1 passed in 0.1s"}])
+        self.assertIn("something changed", self.sh("scripts/push.py", 1))
+        self.assertEqual(self.sh("git ls-remote origin"), "")
+
+    # --- deploy.sh
+    def deploy(self, want=0, **broken):
+        p = os.path.join(self.dir, "scripts/deploy.sh")
+        with open(os.path.join(TEMPLATES, "scripts/deploy.sh")) as f:
+            s = f.read()
+        if os.path.exists(os.path.join(self.top, "steps")):
+            os.remove(os.path.join(self.top, "steps"))
+        body = {"version_now": "cat ../live 2>/dev/null || true", "version_new": "echo new", "start_new": "echo new > ../live", "start_old": "echo old > ../live"}
+        s = re.sub(r"(?m)^([a-z_]+)\(\)\{ todo; \}", lambda m: "%s(){ echo %s >> ../steps; %s; }" % (m[1], m[1], broken.get(m[1], body.get(m[1], "true"))), s)
+        with open(p, "w") as f:
+            f.write(s)
+        self.commit()
+        return self.sh("scripts/deploy.sh", want, **{k: v for k, v in broken.items() if k.isupper()})
+
+    def live(self):
+        try:
+            with open(os.path.join(self.top, "live")) as f:
+                return f.read().strip()
+        except OSError:
+            return None
+
+    def test_deploy_refuses_until_filled_in(self):
+        self.assertIn("fill in first: version_now version_new build", self.sh("scripts/deploy.sh", 1))
+
+    def test_deploy(self):
+        self.assertIn("Deployed new", self.deploy())
+        self.assertEqual(self.live(), "new")
+
+    def test_deploy_failure_before_the_switch_changes_nothing(self):
+        for step in ("build", "check_new", "wait_idle", "backup"):
+            self.write("../live", "old")
+            self.assertIn("before the service was touched", self.deploy(1, **{step: "false"}))
+            self.assertEqual(self.live(), "old", step)
+
+    def test_deploy_goes_back(self):
+        for broken in ({"start_new": "echo half > ../live; false"}, {"smoke": "false"}, {"SMOKE": "false"},
+                       {"healthy": "grep -q old ../live"}):
+            self.write("../live", "old")
+            self.assertIn("old is running again", self.deploy(1, **broken))
+            self.assertEqual(self.live(), "old", broken)
+        self.write("../live", "old")
+        self.assertIn("needs a look NOW", self.deploy(1, smoke="false", start_old="false"))
+
+    def test_deploy_is_not_fooled(self):
+        for broken, why in (({"start_new": "true"}, "expected: new"), ({"smoke": "false; true"}, "old is running again"),
+                            ({"start_new": "echo half > ../live; exit 0"}, "expected: new"), ({"healthy": "grep -q old ../live; true"}, "old is running again"),
+                            ({"start_new": "echo half > ../live; kill -HUP $$; sleep 0.2"}, "old is running again")):
+            self.write("../live", "old")
+            self.assertIn(why, self.deploy(1, **broken), broken)
+            self.assertEqual(self.live(), "old", broken)
+        self.assertIn("version_now failed", self.deploy(1, version_now="false"))
+        self.write("../live", "new")
+        self.assertIn("already running", self.deploy(1))
+
+    def test_deploy_keeps_a_good_version(self):
+        for end in ("false", "kill -INT $$; sleep 0.2"):
+            self.write("../live", "old")
+            self.deploy(None, clean_old=end)
+            self.assertEqual(self.live(), "new", end)
+        self.write("../live", "old")
+        self.deploy(0, clean_old="false; echo x > ../deleted")
+        self.assertFalse(os.path.exists(os.path.join(self.top, "deleted")))
+
+    def test_failed_tests_stop_a_deploy(self):
+        self.write("../live", "old")
+        self.conf(tests=[{"name": "a", "run": "exit 1"}])
+        self.deploy(1)
+        self.assertEqual(self.live(), "old")
+
+
+if __name__ == "__main__":
+    unittest.main()

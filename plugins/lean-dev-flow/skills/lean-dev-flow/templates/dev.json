@@ -1,0 +1,13 @@
+{
+  "tests": [
+    {"name": "backend", "run": "python3 -m pytest -q"},
+    {"name": "frontend", "run": "cd web && npx vitest run"}
+  ],
+  "jobs": 2,
+  "suite_timeout": 600,
+  "max_seconds": 60,
+  "min_checks": 1,
+  "claude_md_max_lines": 100,
+  "image": null,
+  "images_to_keep": 2
+}

@@ -31,6 +31,8 @@ claude plugin marketplace update seanyeh77-skills
 
 `lean-dev-flow` 另外裝了一個 hook：對話超過約 15 萬、25 萬 token 時，各提醒 Claude 一次（交出讀檔工作、準備交接）。它只讀本機的對話紀錄，不對外傳送。在環境變數設 `LEAN_DEV_FLOW_CONTEXT=off` 可關閉，設 `100000,200000` 可改門檻。需要 `python3`，沒有就不動作。
 
+它也附新專案的範本（`skills/lean-dev-flow/templates/`）：`CLAUDE.md`、同時跑測試並檢查時間和項數的腳本、推送前查密鑰、失敗會自動退回的部署骨架。在 Linux 上測過，還沒在 macOS 試過。
+
 ## 安裝（Claude Desktop / claude.ai）
 
 - Desktop：在 plugin 設定加入 marketplace，指向 `seanyeh77/agent-skills`。
