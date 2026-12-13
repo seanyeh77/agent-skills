@@ -1,0 +1,371 @@
+#!/usr/bin/env python3
+"""Scaffold a new Slidev deck with the teaching-materials-style defaults and its planning files.
+
+    uv run --no-project python new_deck.py <slides_dir> <name> [--title TITLE] [--class CLS]
+    uv run --no-project python new_deck.py --check OUTLINE-<name>.md
+
+Creates in <slides_dir>:
+  <name>.md          headmatter (transition: view-transition, canvas 1920, hash router ...), a cover
+                     and one example textbook slide with a per-step note
+  BRIEF-<name>.md    intake form the user fills in: audience, what they do NOT know, length, ...
+  OUTLINE-<name>.md  one row per slide, approved by the user before building
+  NOTES-<name>.md    notes file skeleton, one section per slide
+and, only where the directory lacks them, the view-transition and accent-picker wiring from
+templates/slidev/. Never overwrites a file.
+
+--check validates an OUTLINE file: every row says animated or static, every static has a reason,
+and it prints the share of animated slides (animation is the default and must be the majority).
+Standard library only.
+"""
+import argparse
+import re
+import shutil
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+TEMPLATES = HERE.parent / 'templates' / 'slidev'
+ANIM_HEADER = 'animated'  # the OUTLINE column whose header contains this word
+
+
+# ---------------------------------------------------------------- deck files
+
+def deck_md(title, cls, has_note_component):
+    if has_note_component:
+        note = (
+            "<Note :notes=\"[\n"
+            "  ['第 0 步：進入這張時，右側筆記欄顯示的重點。'],\n"
+            "  ['第 1 步：按一下之後的重點。一步一到兩句。'],\n"
+            "]\" />"
+        )
+    else:
+        note = '這張的重點寫在這裡，一到兩句。較長的說明寫在 NOTES 檔。'
+    clicks = 'clicks: 1\n' if has_note_component else ''
+    return f"""---
+theme: none
+title: {title}
+titleTemplate: '%s'
+colorSchema: light
+canvasWidth: 1920
+aspectRatio: 16/9
+lineNumbers: false
+transition: view-transition
+routerMode: hash
+drawings:
+  enabled: false
+layout: cover
+class: {cls}
+subtitle: 一句話說明這份簡報要回答的問題
+---
+
+# {title}
+
+---
+layout: textbook
+chapter: Chapter · 章節名稱
+class: {cls}
+{clicks}---
+
+# 範例頁的標題
+
+這張示範 textbook 版型：標題加一個元件，逐步說明放在右側筆記欄。
+
+::note::
+{note}
+"""
+
+
+def brief_md(title, name):
+    return f"""# {title}：簡報需求
+
+開始做投影片之前請先填這份，約 5 分鐘。大綱（`OUTLINE-{name}.md`）依這份內容寫，填不出來的欄位留空並標「待定」。
+
+## 1. 聽眾
+
+- 是誰：
+- 背景（領域、職位、平常用的工具）：
+
+## 2. 聽眾不知道的名詞與概念（最重要）
+
+列出要當成聽眾完全不懂的名詞、縮寫與概念。製作者只能假設聽眾知道下方「已知道」列出的東西，其他一律先定義再使用。不確定的請寫進這一張表。
+
+| 名詞或概念 | 全名或一句話說明（可留空，由製作者補） |
+| --- | --- |
+|  |  |
+|  |  |
+
+聽眾已知道、不必解釋的：
+
+-
+
+## 3. 長度
+
+- 報告時間（分鐘）：
+- 大約張數（可留空）：
+
+## 4. 聽眾一定要帶走的一件事
+
+一句話：
+
+## 5. 可以沿用的簡報與元件
+
+- 既有的簡報（檔名或網址）：
+- 可沿用的元件（元件名稱，例如 `AdvStakes`）：
+
+## 6. 數字與資料來源
+
+投影片上每個數字的來源：檔案路徑、job id、版本或 tag。沒有實測的標「推論」。
+
+-
+
+## 7. 主軸與深度（研究或評估報告才需要）
+
+- 主軸是方法設計還是結果：
+- 深度（摘要、實際規則與算式、一個實例從頭走一遍、逐項證據表，可複選）：
+"""
+
+
+def outline_md(title, name):
+    check = f'uv run --no-project python {HERE / "new_deck.py"} --check OUTLINE-{name}.md'
+    return f"""# {title}：大綱
+
+使用方式：
+
+- 這份大綱先交使用者核准，核准後才開始做投影片。之後要增刪或調整順序，先改這份再改簡報。
+- 一列是一張投影片。動畫欄寫 `animated` 或 `static: 理由`。動畫是預設，animated 必須佔多數，static 一定要寫理由（例如「封面」）。
+- 「聽眾此時的問題」寫這張出現時聽眾心裡的問題，這張要回答它。
+- 「首次出現的名詞」寫這張第一次用到的名詞與全名。`BRIEF-{name}.md` 第 2 節表裡的每個名詞都要在某一列出現，而且出現在第一次使用它的那張。
+- 「元件」寫沿用的元件名稱，或寫「新」。
+- 「資料來源」寫數字所在的檔案路徑，沒有實測數字的寫「示意」。
+- 檢查：`{check}`
+
+| # | 標題 | 聽眾此時的問題 | 首次出現的名詞（全名） | 動畫（animated / static: 理由） | 元件 | 資料來源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | {title} | 這份簡報要回答什麼？ |  | static: 封面 | cover |  |
+| 2 |  |  |  |  |  |  |
+"""
+
+
+def notes_md(title, name):
+    def section(n, head):
+        return f"""## 第 {n} 張：{head}
+
+### 要帶走的
+
+這張要讓聽眾記得的一到兩件事。
+
+### 詳細說明
+
+每一步（第 0 步、第 1 步……）畫面上出現什麼、右側筆記欄寫什麼，接著是講稿。
+
+### 數字與出處
+
+每個數字的來源路徑。沒有實測的標「推論」，找不到紀錄的標「沒有記錄」。
+
+### 可能被問的問題
+
+- 問題：
+  回答：
+"""
+    return f"""# {title}：報告筆記
+
+這份筆記配合 `{name}.md`，依投影片順序排列，每張投影片一節，每節分成四部分：要帶走的、詳細說明、數字與出處、可能被問的問題。增刪或移動投影片後，重新編號每一節並修正文中所有「第 N 張」。
+
+數字的出處寫成檔案路徑，標「推論」的是沒有實測的解讀，標「沒有記錄」的是找不到來源。
+
+## 名詞解釋
+
+| 名詞 | 意思 |
+| --- | --- |
+|  |  |
+
+{section(1, '封面')}
+{section(2, '範例頁的標題')}"""
+
+
+# ---------------------------------------------------------------- wiring
+
+MAIN_TS = """import { defineAppSetup } from '@slidev/types'
+import { applyAccent, storedAccent } from '../utils/accent'
+import { trackNavDir } from '../utils/nav-dir'
+
+// The viewer's accent (custom-nav-controls.vue), or the default 青 #027874, and the navigation
+// direction for the view transitions (styles/view-transitions.css).
+export default defineAppSetup(({ router }) => {
+  applyAccent(storedAccent(), true)
+  trackNavDir(router)
+})
+"""
+
+
+def read_all(paths):
+    return '\n'.join(p.read_text(errors='replace') for p in paths if p.is_file())
+
+
+def wiring(root: Path):
+    """Return (files to create as {path: content or template Path}, notices, scope classes)."""
+    create, notices = {}, []
+    setup_txt = read_all(sorted((root / 'setup').glob('main.*')))
+    css_files = sorted((root / 'styles').glob('*.css'))
+    css_txt = read_all(css_files)
+    has_nav = bool(re.search(r'navDir|nav-dir|trackNavDir', setup_txt))
+    has_vt = 'view-transition-name' in css_txt
+    # an existing view-transition stylesheet scoped to a deck class (.adv .tb-chap { view-transition-name })
+    scopes = sorted(set(re.findall(r'\.([\w-]+)\s+\.tb-chap\s*\{\s*view-transition-name', css_txt)))
+
+    if not has_vt:
+        create[root / 'styles' / 'view-transitions.css'] = TEMPLATES / 'view-transitions.css'
+        index = root / 'styles' / 'index.css'
+        if not index.exists():
+            create[index] = "@import './view-transitions.css';\n"
+        elif 'view-transitions.css' not in index.read_text(errors='replace'):
+            notices.append(f'{index} 已存在，沒有修改。請在其中加一行 @import \'./view-transitions.css\';（放在佈景 CSS 之後）。')
+    if not has_nav:
+        create[root / 'utils' / 'nav-dir.ts'] = TEMPLATES / 'nav-dir.ts'
+        main = root / 'setup' / 'main.ts'
+        if not main.exists() and not setup_txt:
+            create[main] = MAIN_TS
+            create[root / 'utils' / 'accent.ts'] = TEMPLATES / 'accent.ts'
+            create[root / 'custom-nav-controls.vue'] = TEMPLATES / 'custom-nav-controls.vue'
+        else:
+            notices.append('setup/main.* 已存在，沒有修改。請在其中 import { trackNavDir } from \'../utils/nav-dir\'，'
+                           '並在 defineAppSetup(({ router }) => { ... }) 裡呼叫 trackNavDir(router)。')
+    # never overwrite: drop anything that already exists
+    create = {p: c for p, c in create.items() if not p.exists()}
+    for layout in ('cover', 'textbook'):
+        if not (root / 'layouts' / f'{layout}.vue').exists():
+            notices.append(f'找不到 layouts/{layout}.vue：這個目錄還沒有 Textbook 版型，請從參考實作'
+                           '（seanyeh77/docker-workshop 的 slides/）或既有的簡報複製 layouts、components、styles。')
+    if not (root / 'package.json').exists():
+        notices.append('找不到 package.json：請先建立 Slidev 專案（@slidev/cli）再建置。')
+    return create, notices, scopes, has_nav, has_vt
+
+
+# ---------------------------------------------------------------- outline check
+
+def split_row(line):
+    cells = line.strip().strip('|').split('|')
+    return [c.strip() for c in cells]
+
+
+def check_outline(path: Path):
+    lines = path.read_text().splitlines()
+    header, col, rows = None, 0, []
+    for i, line in enumerate(lines, 1):
+        if not line.lstrip().startswith('|'):
+            if header is not None and rows:
+                break  # end of the first table that has the column
+            continue
+        cells = split_row(line)
+        if header is None:
+            hit = [j for j, c in enumerate(cells) if ANIM_HEADER in c.lower()]
+            if hit:
+                header, col = cells, hit[0]
+            continue
+        if all(re.fullmatch(r':?-+:?', c) for c in cells if c):
+            continue  # separator
+        rows.append((i, cells))
+    if header is None:
+        print(f'{path}: 找不到含「{ANIM_HEADER}」的欄位。')
+        return 1
+    problems, animated, static = [], 0, 0
+    for i, cells in rows:
+        num = cells[0] if cells else '?'
+        title = cells[1] if len(cells) > 1 else ''
+        label = f'第 {i} 行（#{num} {title}）'.replace('（# ）', '').replace(' ）', '）')
+        val = cells[col] if col < len(cells) else ''
+        low = val.lower()
+        if low == 'animated':
+            animated += 1
+        elif low.startswith('static'):
+            static += 1
+            reason = re.sub(r'^static\s*[:：]?\s*', '', val, flags=re.I).strip()
+            if not reason or reason in ('理由', '<理由>', '<reason>'):
+                problems.append(f'{label}：static 沒有寫理由')
+        elif not val:
+            problems.append(f'{label}：沒有寫 animated 或 static')
+        else:
+            problems.append(f'{label}：「{val}」不是 animated 或 static: 理由')
+        if not title:
+            problems.append(f'{label}：沒有標題')
+    total = animated + static
+    for p in problems:
+        print(p)
+    ratio = f'{animated / total * 100:.0f} %' if total else '無'
+    print(f'{len(rows)} 張：animated {animated}，static {static}，animated 比例 {ratio}')
+    if total and animated * 2 <= total:
+        problems.append('animated 沒有過半')
+        print('animated 沒有過半：動畫是預設，請把可以動的 static 改成 animated，或寫清楚理由後和使用者確認。')
+    print(f'{len(problems)} 個問題')
+    return 1 if problems else 0
+
+
+# ---------------------------------------------------------------- main
+
+def main():
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split('\n\n')[0])
+    ap.add_argument('slides_dir', nargs='?', help='the deck directory (Slidev root, where setup/ and styles/ live)')
+    ap.add_argument('name', nargs='?', help='deck name: letters, digits, - and _ (becomes <name>.md)')
+    ap.add_argument('--title', help='deck title (default: the name)')
+    ap.add_argument('--class', dest='cls', help='deck class on every slide (default: the name)')
+    ap.add_argument('--check', metavar='OUTLINE', help='validate an OUTLINE file and exit')
+    a = ap.parse_args()
+
+    if a.check:
+        sys.exit(check_outline(Path(a.check)))
+    if not a.slides_dir or not a.name:
+        ap.error('需要 slides_dir 與 name（或用 --check OUTLINE 檔）')
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*', a.name):
+        ap.error('name 只能用英數字、- 與 _')
+    root = Path(a.slides_dir).expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    title = a.title or a.name
+
+    create, notices, scopes, has_nav, has_vt = wiring(root)
+    classes = [a.cls or a.name]
+    for s in scopes:
+        if s not in classes:
+            classes.insert(0, s)
+    if scopes:
+        notices.append(f'既有的 view-transition CSS 只作用在 class {", ".join("." + s for s in scopes)}，'
+                       f'所以每張投影片的 class 加上了 {" ".join(scopes)}。')
+    has_note = (root / 'components' / 'Note.vue').exists()
+    deck = {
+        root / f'{a.name}.md': deck_md(title, ' '.join(classes), has_note),
+        root / f'BRIEF-{a.name}.md': brief_md(title, a.name),
+        root / f'OUTLINE-{a.name}.md': outline_md(title, a.name),
+        root / f'NOTES-{a.name}.md': notes_md(title, a.name),
+    }
+    exist = [p for p in deck if p.exists()]
+    if exist:
+        print('以下檔案已存在，沒有建立任何檔案（不覆寫）：', file=sys.stderr)
+        for p in exist:
+            print(f'  {p}', file=sys.stderr)
+        sys.exit(1)
+
+    made = []
+    for p, content in {**deck, **create}.items():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(content, Path):
+            shutil.copyfile(content, p)
+        else:
+            with open(p, 'x') as f:  # 'x' fails rather than overwrite
+                f.write(content)
+        made.append(p)
+
+    print('建立的檔案：')
+    for p in made:
+        tag = '（從 templates/slidev/ 複製或產生的接線）' if p in create else ''
+        print(f'  {p.relative_to(root)}{tag}')
+    print('既有的接線：' + '、'.join(x for x, ok in (('view-transition CSS', has_vt), ('導覽方向 nav-dir', has_nav)) if ok)
+          if (has_vt or has_nav) else '既有的接線：無')
+    if not has_note:
+        print('沒有 components/Note.vue，範例頁的筆記用一般文字。')
+    for n in notices:
+        print('注意：' + n)
+    print(f'\n下一步：使用者填 BRIEF-{a.name}.md，依它寫 OUTLINE-{a.name}.md 並交使用者核准，'
+          f'用 --check 檢查大綱，核准後才開始做投影片。')
+
+
+if __name__ == '__main__':
+    main()
