@@ -50,7 +50,28 @@ term_cols() {
 term_cols
 ```
 
-Re-measure every second or so inside the redraw loops. A line longer than the window wraps; a block redraw then lands one line too low and the screen fills with copies (happens when the window is narrowed or a tmux pane is split mid-run). Always cut variable text to the space left: `${detail:0:$w}`.
+Re-measure every second or so inside the redraw loops. A line longer than the window wraps; a block redraw then lands one line too low and the screen fills with copies (happens when the window is narrowed or a tmux pane is split mid-run).
+
+Always cut variable text to the space left, counted in **columns**, not characters: `${#s}` and `${s:0:$w}` count characters, but a Chinese, Japanese or Korean character or an emoji takes two columns. Clean log text before showing it: a tab is one character and up to eight columns, and a control sequence in a job's output can clear the screen.
+
+```bash
+cols_of() { # cols_of TEXT -> $WIDTH; every non-ASCII character counts as 2, so never too few
+  local a="${1//[![:ascii:]]/}"; WIDTH=$((${#a} + 2 * (${#1} - ${#a})))
+}
+cut_cols() { # cut_cols TEXT COLUMNS -> $CUT (a variable: no subshell per frame)
+  local s="$1" max="$2" i=0 w=0 c
+  cols_of "$s"; if [ "$WIDTH" -le "$max" ]; then CUT="$s"; return; fi
+  CUT=""
+  while [ "$i" -lt "${#s}" ]; do
+    c="${s:$i:1}"; case "$c" in [[:ascii:]]) w=$((w + 1)) ;; *) w=$((w + 2)) ;; esac
+    [ "$w" -le "$max" ] || return 0
+    CUT="$CUT$c"; i=$((i + 1))
+  done
+}
+last_line() { # last_line FILE: its last line as plain text
+  tail -n 1 "$1" 2>/dev/null | sed "s/${ESC}\[[0-9;?]*[A-Za-z]//g" | tr '\t' ' ' | tr -d '\000-\010\013-\037\177'
+}
+```
 
 ## 3. One step: a background spinner
 
@@ -64,10 +85,10 @@ spin_start() { # spin_start LABEL
     i=0
     while :; do
       [ $((i % 5)) = 0 ] && term_cols
-      d="$(tail -n 1 "$LOG" 2>/dev/null | tr -d '\r' | sed "s/${ESC}\[[0-9;?]*[A-Za-z]//g")"
-      w=$((COLS - ${#label} - 14)); [ "$w" -gt 0 ] || w=0
+      cols_of "$label"; w=$((COLS - WIDTH - 14)); [ "$w" -gt 0 ] || w=0
+      cut_cols "$(last_line "$LOG")" "$w"
       printf '\r%s[K  %s %s %s[2m%ss  %s%s[0m' "$ESC" "${FRAMES[$((i % ${#FRAMES[@]}))]}" "$label" \
-        "$ESC" "$((SECONDS - t0))" "${d:0:$w}" "$ESC" >&3
+        "$ESC" "$((SECONDS - t0))" "$CUT" "$ESC" >&3
       i=$((i + 1)); sleep 0.2
     done
   ) &
@@ -98,16 +119,17 @@ job() { # job NAME LABEL FUNCTION...
   [ "${SERIAL:-0}" = 1 ] && jobs_wait        # little memory: one at a time
 }
 jobs_draw() {
-  local i jd lab d w
+  local i jd lab w
   for i in "${!J_NAMES[@]}"; do
     jd="$TMP/job.${J_NAMES[$i]}"; lab="$(cat "$jd.label")"
     if [ -f "$jd.rc" ]; then
       [ -f "$jd.time" ] || echo "$((SECONDS - J_T0[i]))" > "$jd.time"
       printf '\r%s[K  %s %s (%ss)\n' "$ESC" "$([ "$(cat "$jd.rc")" = 0 ] && echo ✓ || echo !)" "$lab" "$(cat "$jd.time")" >&3
     else
-      d="$(tail -n 1 "$jd.log" | tr -d '\r')"; w=$((COLS - ${#lab} - 14)); [ "$w" -gt 0 ] || w=0
+      cols_of "$lab"; w=$((COLS - WIDTH - 14)); [ "$w" -gt 0 ] || w=0
+      cut_cols "$(last_line "$jd.log")" "$w"
       printf '\r%s[K  %s %s %ss  %s\n' "$ESC" "${FRAMES[$((TICK % ${#FRAMES[@]}))]}" "$lab" \
-        "$((SECONDS - J_T0[i]))" "${d:0:$w}" >&3
+        "$((SECONDS - J_T0[i]))" "$CUT" >&3
     fi
   done
 }
@@ -132,15 +154,43 @@ The block must always be exactly n physical lines: that is what makes `ESC[nA` l
 ## 5. Clean up on exit and Ctrl-C
 
 ```bash
-trap 'spin_stop FAIL "stopped" 0 2>/dev/null; printf "%s[?25h" "$ESC" >&3; stty echo </dev/tty 2>/dev/null' EXIT
+trap '[ "$?" = 0 ] || spin_stop FAIL "stopped" 0 2>/dev/null; printf "%s[?25h" "$ESC" >&3; stty echo </dev/tty 2>/dev/null' EXIT
 trap 'exit 130' INT TERM
 ```
 
 The cursor must come back and the terminal must echo again whatever happens.
 
+## 6. What to write on a line
+
+- **Say where it is going, not only that something is old.** `old version 2.1.345` makes the user ask "updated to what?"; `2.1.345 → 2.1.346` answers it. Show it on the status line, in the question before the change, and in the final summary.
+- **A question says what will change**: which file, which program is stopped, whether it can be undone. Then `y`; any other key cancels.
+- **Narrow window: drop whole parts, don't cut the important one.** Write two or three forms from long to short and take the first that fits. Elapsed time and log text go first; the name and what the user has to do go last.
+- **Unknown is not 0 or OK.** When a value could not be read, write `unknown` and the reason.
+- **Say a thing once.** Several rows with the same cause (copies of one project) get one line, not one each.
+- **A warning colour means "do something".** Plain information in a strong colour makes people ask what is wrong.
+
+## 7. Test it in a real terminal
+
+Reading the code does not show a wrapped line. Run the script in a tmux server of its own, at several widths, and look at the screen:
+
+```console
+$ export TMUX_TMPDIR="$(mktemp -d)"; unset TMUX      # never the user's own tmux
+$ tmux -f /dev/null new-session -d -x 60 -y 24 'env -u CI LC_ALL=C.UTF-8 bash ./install.sh'
+$ sleep 2; tmux capture-pane -p                      # add -e to keep the colours
+$ tmux kill-server                                   # this private server only
+```
+
+- Without its own `TMUX_TMPDIR` a test can switch or type into the window the user is working in.
+- Use 40, 60 and 120 columns, and test output with Chinese text, tabs and colour codes in it.
+- Also test Ctrl-C in the middle (cursor back, no job left), a failing step, and plain mode (`| cat`).
+- To wait for the end, wait for a result file or the exit code, not for text on the screen: a spinner or an old line can match.
+- Install for real into temporary folders (a temporary `HOME`), as the README says: install, run, update, remove. A program that works from its git checkout can still look for a file that the installed copy does not have.
+- Don't pipe an installer into `head` in a test: `head` closes the pipe early and can stop the install halfway. Write to a file, then read the file.
+
 ## Pitfalls seen in practice
 
-- **Line wraps → screen fills with copies**: re-measure the width while drawing and cut every variable part to the remaining width.
+- **Line wraps → screen fills with copies**: re-measure the width while drawing and cut every variable part to the remaining width, in columns (`cut_cols`). Seen with one Chinese log line at 60 columns: the spinner left a new copy on every frame.
+- **A job's output wipes the block**: `ESC[2J` in a log line shown as it is clears the screen. Always go through `last_line`.
 - **Colour codes break alignment**: pad the plain text first (`printf '%-20s'`), then add colour around it; escape codes count as characters for `%-20s` and `${#var}`.
 - **`curl | bash`**: stdin is the script itself. Read answers with `read ... </dev/tty`, and a script that re-executes itself must drain stdin first (`[ -t 0 ] || cat >/dev/null`) or curl gets SIGPIPE.
 - **Jobs reading the terminal**: give every job `</dev/null`; a prompt inside a job hangs unseen behind the spinner. For git: `GIT_TERMINAL_PROMPT=0`.
@@ -153,7 +203,8 @@ The cursor must come back and the terminal must echo again whatever happens.
 
 1. UI vs plain detection, fd 3/4 for the screen, everything else to a log.
 2. `spin_start` / `spin_stop` for sequential steps; `job` / `jobs_wait` for parallel ones.
-3. Width re-measured in both loops; all variable text truncated.
+3. Width re-measured in both loops; all variable text cleaned (`last_line`) and cut in columns (`cut_cols`).
 4. Cursor hidden while animating, restored in an EXIT trap.
 5. Timeouts on network calls; serial mode when memory is low.
-6. At the end, a summary of what changed / failed and the log path.
+6. At the end, a summary of what changed (`old → new`) / failed and the log path.
+7. Looked at in a private tmux at 40, 60 and 120 columns, with Chinese text, tabs and colour codes in the output, and after Ctrl-C.
