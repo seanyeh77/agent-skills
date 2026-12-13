@@ -29,6 +29,8 @@ claude plugin install lean-dev-flow@seanyeh77-skills
 claude plugin marketplace update seanyeh77-skills
 ```
 
+`lean-dev-flow` 另外裝了一個 hook：對話超過約 15 萬、25 萬 token 時，各提醒 Claude 一次（交出讀檔工作、準備交接）。它只讀本機的對話紀錄，不對外傳送。在環境變數設 `LEAN_DEV_FLOW_CONTEXT=off` 可關閉，設 `100000,200000` 可改門檻。需要 `python3`，沒有就不動作。
+
 ## 安裝（Claude Desktop / claude.ai）
 
 - Desktop：在 plugin 設定加入 marketplace，指向 `seanyeh77/agent-skills`。
@@ -54,7 +56,8 @@ plugins/<name>/skills/<name>/SKILL.md  skill 本體
 新增 skill：照同樣結構新增 `plugins/<name>/`，在 `marketplace.json` 的 `plugins` 加一筆，然後跑：
 
 ```bash
-claude plugin validate .
+scripts/check.sh   # 格式、字數上限、hook 測試、版本號
+scripts/push.sh    # 檢查通過才推送
 ```
 
 修改 skill 後把 `plugin.json` 的 `version` 往上加，已安裝的人執行 update 才會拿到新版。

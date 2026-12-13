@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Where the time of a Claude Code session went, for the review after a feature (see 維護這份 skill in SKILL.md).
+"""Where the time of a Claude Code session went, for the review after a feature (see references/maintain.md).
 
     session_stats.py [TRANSCRIPT.jsonl] [--since 2026-01-31T14:00] [--until ...] [--tests REGEX]
 
@@ -10,13 +10,16 @@ Every second between the first and the last event belongs to exactly one group:
   tools        a foreground tool call is running
   model        the model is writing or thinking (everything that is left)
   background   the turn has ended and the next thing that happens is a background task or agent reporting back
-  user         the turn has ended and the next thing that happens is a message from the user
+  user         the turn has ended and the next thing that happens is a message from the user; split by
+               whether the last thing said was a question
 """
 import argparse, collections, datetime as D, glob, json, os, re, sys
 
 # A command that ends in `| tail` succeeds whatever happened before it, so its output is searched as well.
 TROUBLE = re.compile(r"(?m)^(.*(Traceback \(most recent|command not found|No such file or directory|Permission denied)"
                      r"|\s*(FAIL|FAILED|fatal:|error:)\b.*|.*\brc=[1-9]).*$")
+ASKED = re.compile(r"[?？][\s*_）)」]*$")
+BIG = 150_000          # tokens; the first size at which the plugin's hook speaks
 AUTO = re.compile(r"<task-notification>|\[SYSTEM NOTIFICATION|Another Claude session sent|<agent-message")
 
 
@@ -63,9 +66,10 @@ def main():
         a.path = max(found, key=os.path.getmtime)
 
     calls, tools, errors, trouble, tests = {}, [], [], [], []
-    out_tokens, context, compactions = {}, 0, 0
+    out_tokens, sizes, compactions = {}, {}, 0
     wait = collections.Counter()
     first = last = None
+    said, big_at, outputs = "", None, []
     for t, d in load(a.path):
         if d.get("isSidechain") or not a.since <= t <= a.until:
             continue
@@ -80,9 +84,11 @@ def main():
         results = [b for b in blocks if b.get("type") == "tool_result"]
         if d["type"] == "user" and not results and not d.get("isMeta") and last is not None:
             text = " ".join(b.get("text", "") for b in blocks if b.get("type") == "text")
-            wait["background" if AUTO.search(text) else "user"] += max(0.0, t - last)
+            wait["background" if AUTO.search(text) else "question" if ASKED.search(said) else "report"] += max(0.0, t - last)
         first, last = t if first is None else first, t if last is None else max(last, t)
         for b in blocks:
+            if d["type"] == "assistant" and b.get("type") == "text":
+                said = b.get("text", "").strip()
             if b.get("type") == "tool_use":
                 i = b.get("input") or {}
                 label = i.get("description") or i.get("skill") or i.get("file_path") or " ".join((i.get("command") or "").split())[:90]
@@ -96,6 +102,7 @@ def main():
             tools.append((t0, t, name, label))
             c = b.get("content")
             c = c if isinstance(c, str) else " ".join(x.get("text", "") for x in c or [] if isinstance(x, dict))
+            outputs.append((len(c), label or name))
             hit = TROUBLE.search(c) if name == "Bash" and not b.get("is_error") else None
             if hit:
                 trouble.append((label, hit[0].strip()))
@@ -104,7 +111,10 @@ def main():
         u = msg.get("usage") or {}
         if u:
             out_tokens[msg.get("id")] = u.get("output_tokens") or 0
-            context = max(context, sum(u.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")))
+            now = sum(u.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+            sizes[msg.get("id")] = now
+            if now >= BIG and big_at is None:
+                big_at = t
     if first is None:
         sys.exit("nothing in that time range")
 
@@ -114,7 +124,8 @@ def main():
     stamp = lambda t: D.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
     print("%s  %s to %s" % (os.path.basename(a.path), stamp(first), stamp(last)))
     print("total %s = model %s + tools %s + background %s + user %s   (min:s)"
-          % tuple(map(mins, (total, model, in_tools, wait["background"], wait["user"]))))
+          % tuple(map(mins, (total, model, in_tools, wait["background"], wait["question"] + wait["report"]))))
+    print("user = after a question %s + after a report %s" % (mins(wait["question"]), mins(wait["report"])))
 
     agents = []
     for p in glob.glob(a.path[:-len(".jsonl")] + "/subagents/**/*.jsonl", recursive=True):
@@ -124,7 +135,13 @@ def main():
     if agents:
         spent, wall = sum(y - x for x, y in agents), union(agents)
         print("agents: %d, %s of work in %s of time (%.1f at once)" % (len(agents), mins(spent), mins(wall), spent / wall if wall else 1))
-    print("tokens: %d written, largest context %d, %d compactions" % (sum(out_tokens.values()), context, compactions))
+    ordered = sorted(sizes.values()) or [0]
+    print("tokens: %d written, context median %d, largest %d, %d compactions"
+          % (sum(out_tokens.values()), ordered[len(ordered) // 2], ordered[-1], compactions))
+    if big_at is not None:
+        print("context passed %dk after %s; largest outputs read (characters):" % (BIG // 1000, mins(big_at - first)))
+        for n, label in sorted(outputs, reverse=True)[:4]:
+            print("  %7d  %s" % (n, label[:80]))
     print("test commands: %d" % len(tests))
     for label, n in collections.Counter(tests).most_common(5):
         if n > 1:
