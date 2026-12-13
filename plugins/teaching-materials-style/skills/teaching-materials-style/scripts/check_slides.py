@@ -10,7 +10,8 @@ Walks every slide and every click step with the arrow key and reports:
   small        visible text under 22 px (footer and chapter label excepted)
   table        table header smaller than its body, colored or thick-ruled table header
   size         title, code block or terminal text off the size spec (54, 31, 29 px)
-  diagram      diagram or picture smaller than 70 % of the content width and height
+  diagram      diagram or picture smaller than 70 % of the content width and height (in the definition layout,
+               of the right-hand column)
   statement    statement sentence wrapped in a card, shadow, box or colored bar
   quiz-icon    icon or check mark on a quiz option
   symbol       special symbols: circled numbers, arrows, check marks anywhere; full-width brackets or slash
@@ -134,7 +135,10 @@ CHECK_JS = r"""
     const r = d.getBoundingClientRect();
     const w = r.width / sc, h = r.height / sc;
     if (w < 300 || !visible(d)) continue;
-    if (w < 1760 * 0.7 && h < 720 * 0.7) out.push(['diagram', Math.round(w) + ' x ' + Math.round(h) + ' px, under 70 % of the content area', d.getAttribute('src') || 'svg']);
+    // the content area is the whole 1760 px, except in the definition layout, whose body is the right-hand column
+    const col = d.closest('.def-body');
+    const areaW = col ? col.getBoundingClientRect().width / sc : 1760;
+    if (w < areaW * 0.7 && h < 720 * 0.7) out.push(['diagram', Math.round(w) + ' x ' + Math.round(h) + ' px, under 70 % of the content area', d.getAttribute('src') || 'svg']);
   }
   if (page.querySelector('.qz-opt svg, .qz-check')) out.push(['quiz-icon', '', '']);
   const txt = page.innerText || '';
