@@ -329,12 +329,10 @@ def main():
 
     create, notices, scopes, has_nav, has_vt = wiring(root)
     classes = [a.cls or a.name]
-    for s in scopes:
-        if s not in classes:
-            classes.insert(0, s)
+    # never borrow another deck's class: shared rules belong in the shared stylesheet (SKILL.md, multi-deck rule)
     if scopes:
-        notices.append(f'既有的 view-transition CSS 只作用在 class {", ".join("." + s for s in scopes)}，'
-                       f'所以每張投影片的 class 加上了 {" ".join(scopes)}。')
+        notices.append(f'既有的 view-transition CSS 只作用在 class {", ".join("." + s for s in scopes)}，新簡報不會套用。'
+                       '請拿掉這些規則前面的 class，改成全部簡報共用；不要把別份簡報的 class 加到新簡報上。')
     has_note = (root / 'components' / 'Note.vue').exists()
     deck = {
         root / f'{a.name}.md': deck_md(title, ' '.join(classes), has_note),
