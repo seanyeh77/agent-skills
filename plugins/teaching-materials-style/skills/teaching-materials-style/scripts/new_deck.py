@@ -132,17 +132,18 @@ def outline_md(title, name):
 使用方式：
 
 - 這份大綱先交使用者核准，核准後才開始做投影片。之後要增刪或調整順序，先改這份再改簡報。
-- 一列是一張投影片。動畫欄寫 `animated` 或 `static: 理由`。動畫是預設，animated 必須佔多數，static 一定要寫理由（例如「封面」）。
+- 一列是一張投影片。動畫欄寫 `animated` 或 `static: 理由`。動畫是預設，animated 必須佔多數。每一頁都要問「內容能不能拆成依序出現的步驟，而且拆開後更好懂」，答案是否定才標 static，理由要依這一頁的內容寫（例如「例子只是三個產品名稱」），不能只寫版型。這份表會交給 `check_slides.py --outline` 與建置出來的簡報逐張對照。
+- 「步數」寫這張的點擊次數（static 寫 0）。步數 2 以上的頁面要用排除法檢查：每一步只是同一種內容換一列且短到一眼可讀、只是同一個公式代入不同數字，或同一種內容超過六步，就合併步驟。「多步驟分析」寫保留或合併的理由。
 - 「聽眾此時的問題」寫這張出現時聽眾心裡的問題，這張要回答它。
 - 「首次出現的名詞」寫這張第一次用到的名詞與全名。`BRIEF-{name}.md` 第 2 節表裡的每個名詞都要在某一列出現，而且出現在第一次使用它的那張。
 - 「元件」寫沿用的元件名稱，或寫「新」。
 - 「資料來源」寫數字所在的檔案路徑，沒有實測數字的寫「示意」。
 - 檢查：`{check}`
 
-| # | 標題 | 聽眾此時的問題 | 首次出現的名詞（全名） | 動畫（animated / static: 理由） | 元件 | 資料來源 |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | {title} | 這份簡報要回答什麼？ |  | static: 封面 | cover |  |
-| 2 |  |  |  |  |  |  |
+| # | 標題 | 聽眾此時的問題 | 首次出現的名詞（全名） | 動畫（animated / static: 理由） | 步數（clicks） | 多步驟分析 | 元件 | 資料來源 |
+| --- | --- | --- | --- | --- | ---: | --- | --- | --- |
+| 1 | {title} | 這份簡報要回答什麼？ |  | static: 封面 | 0 |  | cover |  |
+| 2 |  |  |  |  |  |  |  |  |
 """
 
 
@@ -257,6 +258,7 @@ def split_row(line):
 def check_outline(path: Path):
     lines = path.read_text().splitlines()
     header, col, rows = None, 0, []
+    scol = mcol = None
     for i, line in enumerate(lines, 1):
         if not line.lstrip().startswith('|'):
             if header is not None and rows:
@@ -267,6 +269,8 @@ def check_outline(path: Path):
             hit = [j for j, c in enumerate(cells) if ANIM_HEADER in c.lower()]
             if hit:
                 header, col = cells, hit[0]
+                scol = next((j for j, c in enumerate(cells) if '步數' in c or 'clicks' in c.lower()), None)
+                mcol = next((j for j, c in enumerate(cells) if '多步驟' in c), None)
             continue
         if all(re.fullmatch(r':?-+:?', c) for c in cells if c):
             continue  # separator
@@ -294,6 +298,12 @@ def check_outline(path: Path):
             problems.append(f'{label}：「{val}」不是 animated 或 static: 理由')
         if not title:
             problems.append(f'{label}：沒有標題')
+        if low == 'animated' and scol is not None:
+            st = cells[scol] if scol < len(cells) else ''
+            if not st.isdigit() or int(st) < 1:
+                problems.append(f'{label}：animated 的步數要寫 1 以上的數字')
+            elif int(st) >= 2 and mcol is not None and (cells[mcol] if mcol < len(cells) else '') in ('', '待分析', '待定'):
+                problems.append(f'{label}：多步驟的頁面沒有寫多步驟分析')
     total = animated + static
     for p in problems:
         print(p)

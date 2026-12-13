@@ -19,13 +19,21 @@ Walks every slide and every click step with the arrow key and reports:
   event-word   wording tied to one class or event
   formula      (warning, not counted) math written as plain text instead of KaTeX: an equation with
                + − × ÷, ∑ √ ∫, a Δ variable, a letter with ≤ ≥ ≠ ≈, or ^ / _{ } sub- and superscripts
+  outline      the deck does not match its per-slide animation analysis (OUTLINE-<deck>.md, given with
+               --outline): a different number of slides, a slide marked animated with no click step, a slide
+               with click steps marked static, a static slide with no reason, a click count different from the
+               OUTLINE's steps column (header containing 步數 or clicks), or no --outline at all
   theme        (with --theme) no accent picker in the nav bar, or a color that does not follow the viewer's
                accent: the deck is loaded with a test accent (紅 #c53228) and every element, SVG included,
                still drawn in the hue of the default accent (or of --old-accent) is reported
 
 Usage:
   npx slidev build --base ./ && npx vite preview --outDir dist --port 4173 &
-  python3 check_slides.py http://localhost:4173/ [--shots shots/] [--json] [--expect TEXT] [--theme [--old-accent HEX]]
+  python3 check_slides.py http://localhost:4173/ --outline OUTLINE-<deck>.md [--shots shots/] [--json] [--expect TEXT] [--theme [--old-accent HEX]]
+
+--outline FILE: the deck's OUTLINE, one row per slide with a column whose header contains "animated", each cell
+  `animated` or `static: reason`. Writing it is the step that decides, slide by slide, which slides must not
+  animate; without it every slide is reported, so the analysis cannot be skipped.
 
 --expect TEXT: stop with exit code 2 unless TEXT appears on some slide (guards against checking a stale build).
 --theme: a second pass for theme colors (see "theme" above); its screenshots, if any, show the test accent.
@@ -261,6 +269,7 @@ async def run(base, shots, chrome, settle, expect=None):
         await pg.reload(wait_until='networkidle')
         await pg.wait_for_timeout(settle)
         n, guard = 1, 0
+        maxclick = {}
         while guard < 3000:
             guard += 1
             res = await pg.evaluate(CHECK_JS, n)
@@ -272,6 +281,7 @@ async def run(base, shots, chrome, settle, expect=None):
                 return None
             url = pg.url
             click = url.split('clicks=')[1] if 'clicks=' in url else '0'
+            maxclick[n] = max(maxclick.get(n, 0), int(click) if click.isdigit() else 0)
             for item in res:
                 key = (n, item[0], item[1], item[2])
                 problems.setdefault(key, click)
@@ -288,7 +298,71 @@ async def run(base, shots, chrome, settle, expect=None):
     if not found:
         print(f'--expect: {expect!r} is on no slide: the server may be serving a stale build', file=sys.stderr)
         return None
+    problems[('clicks',)] = maxclick
     return problems
+
+
+def outline_rows(path):
+    """Rows of the OUTLINE table: {slide number: (animation cell, steps cell or None)}."""
+    rows, col, scol, num = {}, None, None, 0
+    for line in open(path, encoding='utf-8'):
+        if not line.lstrip().startswith('|'):
+            continue
+        cells = [c.strip() for c in line.strip().strip('|').split('|')]
+        if col is None:
+            hits = [i for i, c in enumerate(cells) if 'animated' in c.lower()]
+            if hits:
+                col = hits[0]
+                st = [i for i, c in enumerate(cells) if '步數' in c or 'clicks' in c.lower()]
+                scol = st[0] if st else None
+            continue
+        if set(''.join(cells)) <= set('-: '):
+            continue
+        num += 1
+        n = int(cells[0]) if cells[0].isdigit() else num
+        steps = cells[scol] if scol is not None and scol < len(cells) else None
+        rows[n] = (cells[col] if col < len(cells) else '', steps)
+    return rows
+
+
+def outline_problems(path, maxclick):
+    """Compare the per-slide animation analysis with the click steps the built deck really has."""
+    out = {}
+    def add(n, detail, text=''):
+        out[(n, 'outline', detail, text)] = '0'
+    if not path:
+        add(0, 'no --outline', 'write OUTLINE-<deck>.md (animated or static: reason for every slide) and pass it')
+        return out
+    try:
+        rows = outline_rows(path)
+    except OSError as e:
+        add(0, 'outline unreadable', str(e))
+        return out
+    if len(rows) != len(maxclick):
+        add(0, 'slide count', f'OUTLINE has {len(rows)} rows, the deck has {len(maxclick)} slides')
+    for n in sorted(maxclick):
+        cell, steps = rows.get(n, (None, None))
+        has = maxclick[n] > 0
+        if steps not in (None, '') and steps.isdigit() and int(steps) != maxclick[n]:
+            add(n, 'steps', f'OUTLINE says {steps} click(s), the slide has {maxclick[n]}')
+        low = (cell or '').lower()
+        if cell is None:
+            add(n, 'missing row', 'no OUTLINE row for this slide')
+        elif low == 'animated':
+            if not has:
+                add(n, 'no click step', 'marked animated, but the slide has no click step')
+        elif low.startswith('static'):
+            reason = cell.split(':', 1)[1].strip() if ':' in cell else cell.split('：', 1)[1].strip() if '：' in cell else ''
+            if not reason:
+                add(n, 'static without reason', cell)
+            if has:
+                add(n, 'static with clicks', 'marked static, but the slide has click steps: update the OUTLINE')
+        else:
+            add(n, 'not analysed', cell or '(empty)')
+    animated = sum(1 for c, _ in rows.values() if c.lower() == 'animated')
+    if rows and animated * 2 <= len(rows):
+        add(0, 'animated not a majority', f'{animated} of {len(rows)} slides animated')
+    return out
 
 
 def main():
@@ -300,6 +374,7 @@ def main():
     ap.add_argument('--json', action='store_true', help='print the problems as JSON')
     ap.add_argument('--expect', help='text that must appear on some slide (exit 2 if not: stale build)')
     ap.add_argument('--theme', action='store_true', help='also check that every accent color follows the viewer\'s choice')
+    ap.add_argument('--outline', help='OUTLINE-<deck>.md with the per-slide animation analysis (required)')
     ap.add_argument('--old-accent', action='append', default=[], help='an older accent the deck may still hard-code (hex), repeatable')
     a = ap.parse_args()
     if a.shots:
@@ -311,6 +386,7 @@ def main():
         sys.exit(2)
     if problems is None:
         sys.exit(2)
+    problems.update(outline_problems(a.outline, problems.pop(('clicks',))))
     if a.theme:
         try:
             problems.update(asyncio.run(theme_pass(a.url, a.chrome, a.settle, a.old_accent)))
