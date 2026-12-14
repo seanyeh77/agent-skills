@@ -1,6 +1,6 @@
 # Process slides
 
-`ProcessStage.vue` follows one real command: it is typed in the terminal, the slide goes inside the system, each click shows one layer (input at the top, what the layer works on, result at the bottom), the result moves up as the next input, and the terminal returns with the output. `utils/phases.js` plays the phases of each click. Both are in `templates/slidev/`; `new_deck.py` copies them. The worked example is `slides/components/FsInside.vue` in seanyeh77/os-slides. It belongs to that deck: read it, do not copy it.
+`ProcessStage.vue` follows one real command: it is typed in the terminal, the slide goes inside the system, each click shows one layer (input at the top, what the layer works on, result at the bottom), the result moves up as the next input, and the terminal returns with the output. `utils/phases.js` plays the phases of each click. Both are in `templates/slidev/`; `new_deck.py` copies them. The worked example is `slides/components/FsInside.vue` in seanyeh77/os-slides. It belongs to that deck: read it, do not copy it. `OpenRead.vue` in the same folder is the example of a command that makes two calls.
 
 | Picture (in this folder) | Step of the example |
 |---|---|
@@ -14,12 +14,22 @@
 |---|---|
 | `captions` | one per step, so the number of layers + 3: prompt, command typed, every layer, output |
 | `history` | optional `[{ cmd, out }]` already in the terminal |
-| `cmd`, `output` | the command and what it prints |
+| `cmd`, `output` | the command and what it prints; leave `output` out with `calls` |
+| `calls` | optional, for a command that makes several calls: see below |
 | `names` | index on the left; `names[0]` is where the command runs, `names[k]` is layer k |
 | `values` | `values[0]` goes into layer 1, `values[k]` is the result of layer k |
 | `phases` | number of phases of layer 1, 2, ...; the result appears in the last one |
 
-The default slot gets `{ layer, phase }`: `layer` is 0 outside the layers. It is drawn on a stage of 1280 x 620 px; keep the drawing between y = 100 and y = 440, because the input and the result use the rest. Set `clicks` in the frontmatter to the number of layers + 2.
+With `calls` the terminal comes back after every call. Each item is `{ name, layers, input, out }`:
+
+- `name`: heading in the index, above the layers of this call. `names[0]` is then not shown.
+- `layers`: number of layers of this call. Layers are numbered through all calls, so `names[k]`, `values[k]`, `phases[k - 1]` and `layer` in the slot keep counting in the second call.
+- `input`: what the first layer of this call receives. `values[0]` is not used; `values[k]` is still the result of layer k. The last result of a call does not move up, the next call starts with its own `input`.
+- `out`: the lines the terminal shows after this call, below the earlier ones. They appear one by one; the prompt returns after the last call. At most four lines, or they are sped up.
+
+`captions` then has one entry per step: prompt, command typed, and for every call its layers and one terminal step. `clicks` is the number of layers + the number of calls + 1. A failing call fits in the last `out`, next to the one that worked. Nine lines fit in the terminal only with a smaller line height, set by the slide under its own class.
+
+The default slot gets `{ layer, phase }`: `layer` is 0 outside the layers. It is drawn on a stage of 1280 x 620 px; keep the drawing between y = 100 and y = 440, because the input and the result use the rest. Without `calls`, set `clicks` in the frontmatter to the number of layers + 2.
 
 Parts for the slot, all placed by the slide with `left`, `top`, `width`: `ps-work` (all parts of one layer), `ps-cell` (`ps-found` for the one that was found), `ps-mark` (frame around a cell; move it with `transform: translate()`), `ps-arrow` with `ps-right` or `ps-down`, `ps-note` (`ps-ink` for dark text). Add `ps-off` to hide a part; never use `v-if` for this, it cannot fade.
 
@@ -37,7 +47,7 @@ One layer of three phases, the mark going from the first cell to the second, the
 
 ## Time
 
-- `ProcessStage`: `TYPE` 15 ms per character, `FIRST` 1050 ms before phase 1 (the value moves up, then the layer fades in), `NEXT` 420 ms before every later phase.
+- `ProcessStage`: `TYPE` 15 ms per character, `FIRST` 1050 ms before phase 1 (the value moves up, then the layer fades in), `NEXT` 420 ms before every later phase, `LINE` 900 ms before every later line of `out`.
 - `usePhases`: phases start within 3150 ms, longer lists are sped up, so a click plays 3.5 s at most with the last fade. Six phases fill it exactly; use no more.
 
 ## usePhases, for a slide with another frame
@@ -49,5 +59,5 @@ One layer of three phases, the mark going from the first cell to the second, the
 1. Run the real command. Keep its output, the date and the machine in a comment and in the NOTES. No real run, no process slide.
 2. List what the real system does, step by step, its checks and what happens when they fail included, and test a failure. Only then choose the layers: what each receives, which structure it looks at, what it hands on. One result must be the next input, word for word. A check that can stop the process is a layer of its own or is named in a caption. This fills the four process columns of the OUTLINE.
 3. Make a component that fills the props of `ProcessStage` and draws one `ps-work` per layer. Every part is a function of `layer` and `phase`, nothing else. One thing moves at a time.
-4. Classes for this slide only get their own prefix (`fsi-` in `FsInside.vue`). Never name a variable `$clicks`.
+4. Classes for this slide only get their own prefix (`fsi-` in `FsInside.vue`, `opr-` in `OpenRead.vue`). Never name a variable `$clicks`.
 5. Look at every step at its end state, once in mid-play, and after going back two steps.

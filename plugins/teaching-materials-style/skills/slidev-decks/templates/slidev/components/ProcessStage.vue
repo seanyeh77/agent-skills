@@ -7,13 +7,16 @@ import Stepper from './Stepper.vue'
 // A command waits in the terminal while the slide goes inside the OS, one layer at a time: what the
 // layer receives (top), what it works on (the slot), its result (bottom). The result then moves to
 // the top and is what the next layer receives. At the end the terminal is back with the output.
+// With `calls` the command makes several calls: the terminal comes back after each one with the lines
+// printed so far, and the next call starts with its own input.
 const props = defineProps({
   captions: { type: Array, required: true }, // one per step: prompt, command typed, every layer, output
   history: { type: Array, default: () => [] }, // [{ cmd, out }] already in the terminal
   cmd: { type: String, required: true },
-  output: { type: String, required: true },
+  output: { type: String, default: '' }, // not used with calls
   names: { type: Array, required: true }, // index on the left; names[0] is where the command runs
   values: { type: Array, required: true }, // values[0] goes into layer 1, values[k] is the result of layer k
+  calls: { type: Array, default: null }, // [{ name, layers, input, out: [line, ...] }]
   phases: { type: Array, required: true }, // number of phases of layer 1, 2, ...; the result appears in the last one
 })
 // Waits in ms: per typed character; before the first phase, while the value moves up and the layer
@@ -21,26 +24,55 @@ const props = defineProps({
 const TYPE = 15
 const FIRST = 1050
 const NEXT = 420
+const LINE = 900 // before every later line that a call prints
 
-// Step: 0 prompt, 1 command typed, then one per layer, last output.
-const end = props.phases.length + 2
-const layerOf = (s) => (s >= 2 && s < end ? s - 1 : 0)
+// Without calls everything is one call that starts with values[0] and prints the output.
+const calls = props.calls ?? [{ layers: props.phases.length, input: props.values[0], out: [props.output] }]
+// Step: 0 prompt, 1 command typed, then per call one for every layer and one for the terminal.
+const layerAt = [0, 0] // step -> layer, 0 in the terminal
+const callAt = [-1, -1] // step -> call whose layer it is, -1 in the terminal
+const printed = [] // call -> step that prints its lines
+const items = [] // every value: { text, call, from: layer it is the result of, to: layer that receives it }
+let last = 0
+for (const [call, c] of calls.entries()) {
+  items.push({ text: c.input, call, from: last, to: last + 1 })
+  for (let n = 0; n < c.layers; n++) {
+    layerAt.push(++last)
+    callAt.push(call)
+    items.push({ text: props.values[last], call, from: last, to: last + 1 })
+  }
+  printed.push(layerAt.length)
+  layerAt.push(0)
+  callAt.push(-1)
+}
+const end = layerAt.length - 1
+const layerOf = (s) => layerAt[s]
+// Index on the left: names, or with calls a heading for each call and its layers below it.
+const index = props.calls
+  ? items.map((v, n) => (v.call === items[n - 1]?.call ? { text: props.names[v.from], k: v.from } : { text: calls[v.call].name, k: -1 }))
+  : props.names.map((text, k) => ({ text, k }))
 const clk = useClicks('ps:' + props.captions.join('|'))
 const step = computed(() => Math.min(clk.value, end))
 const layer = computed(() => layerOf(step.value))
 const { phase, busy, quick } = usePhases(step, (s) => {
   if (s === 1) return Array(props.cmd.length).fill(TYPE)
+  if (printed.includes(s)) return calls[printed.indexOf(s)].out.slice(1).map(() => LINE)
   return layerOf(s) ? Array.from({ length: props.phases[layerOf(s) - 1] }, (_, n) => (n ? NEXT : FIRST)) : []
 })
 const typed = computed(() => [0, phase.value][step.value] ?? props.cmd.length)
+// Lines in the terminal: those of the calls that are done, then those of the one printing now.
+const lines = computed(() => calls.flatMap((c, n) => c.out.filter((_, k) => step.value > printed[n] || (step.value === printed[n] && k <= phase.value)).map((text) => ({ text, late: text !== c.out[0] }))))
+const ended = computed(() => step.value === end && phase.value === calls.at(-1).out.length - 1)
 
 // A value waits hidden at the bottom, is the result there, moves up as the next input, then fades.
-function place(n) {
+function place(v) {
   const k = layer.value
-  if (!k) return n < Math.max(step.value, 1) ? 'ps-in ps-off' : 'ps-off'
-  if (n === k - 1) return 'ps-in'
-  if (n === k) return phase.value === props.phases[k - 1] ? '' : 'ps-off'
-  return n < k ? 'ps-in ps-off' : 'ps-off'
+  const done = Math.max(...layerAt.slice(0, step.value + 1))
+  if (k && v.call === callAt[step.value]) {
+    if (v.to === k) return 'ps-in'
+    if (v.from === k) return phase.value === props.phases[k - 1] ? '' : 'ps-off'
+  }
+  return v.to <= (k || done + 1) ? 'ps-in ps-off' : 'ps-off'
 }
 </script>
 
@@ -49,13 +81,13 @@ function place(n) {
     <div class="ps" :class="{ 'ps-quick': quick }">
       <div class="term big ps-term" :class="{ 'ps-off': layer }">
         <div class="term-bar"><i /><i /><i /></div>
-        <pre class="term-body"><template v-for="(h, k) in history" :key="k"><div><span class="term-pr">$</span> {{ h.cmd }}</div><div>{{ h.out }}</div></template><div><span class="term-pr">$</span> {{ cmd.slice(0, typed) }}<span v-if="typed < cmd.length" class="caret" /></div><div v-if="step === end" class="ps-show">{{ output }}</div><div v-if="step === end" class="ps-show"><span class="term-pr">$</span> <span class="caret" /></div><div v-else-if="typed === cmd.length"><span class="caret" /></div></pre>
+        <pre class="term-body"><template v-for="(h, k) in history" :key="k"><div><span class="term-pr">$</span> {{ h.cmd }}</div><div>{{ h.out }}</div></template><div><span class="term-pr">$</span> {{ cmd.slice(0, typed) }}<span v-if="typed < cmd.length" class="caret" /></div><div v-for="(l, k) in lines" :key="'o' + k" class="ps-show" :class="{ 'ps-late': l.late }">{{ l.text }}</div><div v-if="ended" class="ps-show" :class="{ 'ps-late': phase }"><span class="term-pr">$</span> <span class="caret" /></div><div v-else-if="typed === cmd.length" :key="lines.length ? 'c1' : 'c0'" :class="{ 'ps-show': lines.length }"><span class="caret" /></div></pre>
       </div>
 
       <div class="ps-inside" :class="{ 'ps-off': !layer }">
-        <div class="ps-index"><div v-for="(n, k) in names" :key="n" :class="{ 'ps-cur': k === layer }">{{ n }}</div></div>
+        <div class="ps-index" :class="{ 'ps-calls': props.calls }"><div v-for="(n, k) in index" :key="k" :class="{ 'ps-cur': n.k === layer, 'ps-head': n.k < 0 }">{{ n.text }}</div></div>
         <div class="ps-stage">
-          <div v-for="(v, n) in values" :key="n" class="ps-value" :class="place(n)">{{ v }}</div>
+          <div v-for="(v, n) in items" :key="n" class="ps-value" :class="place(v)">{{ v.text }}</div>
           <slot :layer="layer" :phase="phase" />
         </div>
       </div>
@@ -73,6 +105,9 @@ function place(n) {
 .ps-index { position: absolute; left: 0; top: 44px; font-size: 28px; line-height: 84px; color: var(--ink-muted); white-space: nowrap; }
 .ps-index div { transition: color .4s; }
 .ps-index .ps-cur { color: var(--accent-text); font-weight: 700; }
+.ps-calls { line-height: 62px; }
+.ps-calls .ps-head { color: var(--ink); font-weight: 700; }
+.ps-calls div:not(.ps-head) { padding-left: 28px; }
 .ps-stage { position: absolute; left: 480px; top: 0; width: 1280px; height: 620px; font-family: var(--font-mono); }
 .ps .ps-value { position: absolute; left: 0; top: 0; font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 72px; line-height: 90px; font-weight: 600; white-space: nowrap; transform-origin: 0 0; color: var(--accent-text); transform: translateY(500px); transition: opacity .35s, color .5s; }
 .ps .ps-value.ps-in { transform: scale(.56); color: var(--ink); }
@@ -103,6 +138,7 @@ function place(n) {
   .ps:not(.ps-quick) .ps-arrow.ps-right.ps-off { transform: scaleX(0); }
   .ps:not(.ps-quick) .ps-arrow.ps-down.ps-off { transform: scaleY(0); }
   .ps:not(.ps-quick) .ps-show { animation: ps-show .3s .6s both; }
+  .ps:not(.ps-quick) .ps-late { animation-delay: 0s; } /* its phase was the wait */
 }
 @media (prefers-reduced-motion: reduce) {
   .ps, .ps * { transition: none !important; }
