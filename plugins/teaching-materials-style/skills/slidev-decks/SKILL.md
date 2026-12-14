@@ -7,21 +7,22 @@ description: SeanYeh's house style for Slidev slide decks: use for any talk, lec
 
 For any deck: lectures and workshops, talks, project and competition reports, proposals. The order is: BRIEF, OUTLINE, approval, build, checker, publish.
 
-- **Start** every new deck with `uv run --no-project python scripts/new_deck.py <slides_dir> <name> --title '...'`. It writes the headmatter, the BRIEF, OUTLINE and NOTES files and any missing wiring. The user fills the BRIEF and approves the OUTLINE (checked with `--check OUTLINE-<name>.md`) before any slide is built.
-- **Finish** with the checker on the built deck. A deck is not finished while it exits with 1; it ends with what to look at by hand:
+- **Start** every new deck with `uv run --no-project python scripts/new_deck.py <slides_dir> <name> --title '...'`. It writes the headmatter, the BRIEF, OUTLINE and NOTES files and any missing wiring and click components. The user fills the BRIEF and approves the OUTLINE (checked with `--check OUTLINE-<name>.md`) before any slide is built.
+- **Finish** with the checker on the built deck. A deck is not finished while it exits with 1:
   `npx slidev build --base ./ && npx vite preview --outDir dist --port 4173 &` then `python3 scripts/check_slides.py http://localhost:4173/ --outline OUTLINE-<deck>.md --shots shots/` (needs Playwright for Python and a Chromium).
 - Read the matching file in `references/` before that work; the two scripts also name the ones that apply:
 
 | Before | Read |
 |---|---|
 | updating an older deck, reusing older components, or changing page transitions, accent picker or design tokens | `wiring.md` |
+| a slide that follows a process | `process-slide.md` |
 | drawing measured results | `data-animation.md` |
 | building a deck with terminal commands the audience will type | `command-page.md` |
 | working in a repo with several decks (shared styles included), deploying, or publishing as an artifact | `publish.md` |
 | making a deck in the ui-design-system look | `ui-variant.md`, `wiring.md` |
 
 - Late in a long conversation only the first part of this file is still in view. When you cannot see its last section, Diagrams, read this file again before building or publishing.
-- Reuse the layouts and components of github.com/seanyeh77/docker-workshop (`slides/`). Where its older styles disagree with these rules, the rules win.
+- The theme is `slides/styles/index.css` of github.com/seanyeh77/os-slides: the click components need its rules. Copy it and the other layouts from there. These rules win over older styles.
 
 <!-- shared:step-by-step -->
 ## Step by step, or complete from the start (Slidev and PowerPoint)
@@ -42,7 +43,7 @@ Throughout, "audience" means whoever reads or watches: students, reviewers, team
 - Fill tables of results from the data files with a script (print every number from the JSON or CSV, then copy), not by retyping from memory or from another report.
 - When results on one slide or table come from different versions of a method, program or rule set, say which version each comes from on that slide (title or note), for example "P and S2 under rules /4, S1 under /5".
 - Commands, output and measured numbers shown in a document or slide come from an actual run, never invented: run the commands when possible, keep example output faithful to current versions, and keep the same object's IDs, sizes and names consistent everywhere it appears.
-- Numbers drawn only to illustrate a mechanism (an example timeline, an example interval) are marked as an illustration on the slide itself (示意圖), so nobody reads them as measurements.
+- Invented numbers that could be read as measurements (times, sizes, rates, counts with units) carry 示意 in the figure's caption row. Structure diagrams and plain labels such as block numbers do not.
 <!-- /shared:every-output -->
 
 <!-- shared:titles -->
@@ -52,12 +53,12 @@ Throughout, "audience" means whoever reads or watches: students, reviewers, team
 - Every symbol and legend entry is explained on the same slide, in one short line (note column, caption, or beside the figure): ▲ ▼ =, arrows, colours, units, icons, code letters. The script, an earlier slide or the presenter's voice do not count.
 - Terms and abbreviations are defined once, at first use (a note on that slide, or a definition slide), and not at all when the audience already knows them (their own product, standard words of their field such as EMS or PUE for a data-centre audience).
 - Prefer a self-explanatory name over a code letter: "Suggest only" and "Original control", not "B" and "A". A letter that is kept is explained on the same slide.
-- English labels in a diagram get a Chinese gloss where they first appear, in the figure's one-line caption (「Classify 分類、Candidates 候選」), since the drawing stays English only.
+- An English label in a diagram gets a Chinese gloss only when the deck has not defined it yet and the audience would not know it, in the caption of the step that first uses it. No separate gloss line under the figure.
 - Check: list every symbol, term and abbreviation with the line or slide that explains it, then remove definitions the audience does not need.
 <!-- /shared:titles -->
 
 ## OUTLINE
-- It decides each slide's animation and is never skipped: not when the user wants everything built without review (write it and continue without waiting), not when slides are added to or changed in an older deck (write it from the existing slides first). Each row says `animated` or `static: <reason>`.
+- It decides each slide's animation and is never skipped: not when the user wants everything built without review (write it and continue without waiting), not when slides are added to or changed in an older deck (write it from the existing slides first). Each row says `animated` or `static: <reason>`. An animated row also names the change, one of: appear, mark, move, grow, value, type.
 - Usually static: cover, objectives, section, end, summary grid, one-sentence statements. Usually animated: definitions (example after the meaning), tables (rows revealed, given columns visible), figures (built in the order things happen).
 - A second pass merges steps where several clicks add nothing: another row of the same kind that is read at a glance, the same formula with other numbers, or more than six steps of the same kind (one click for all, or one per meaningful group; for a formula, the first row alone and the rest together). Steps stay separate when their order is the point, or each is a different concept, a question the audience answers first, or one action of a mechanism. Record the number of clicks and the reason.
 - For a project, research or evaluation report, first get the main axis (method or results) and the depth from the user (section 7 of the BRIEF). Default for a technical report to seniors or reviewers: method details, one real worked example and an evidence table, results last.
@@ -67,30 +68,30 @@ Design the argument before the look; decoration does not rescue unclear reasonin
 - Before any layout, write down the question the audience has when the slide appears and the one or two things they must leave with. The rest is supporting detail: setup conditions in one small muted line at the bottom or in the script, secondary evidence in the script under 被問到時.
 - Pair each piece of evidence with the conclusion it supports, in the order evidence, meaning, conclusion; never all evidence first and all conclusions after. The meaning is the step usually missing before 「所以」: one short sentence on what the number means. Test: cover the conclusion; a reader should be able to guess it from the lines above.
 - Show the items, not only a range: 「快 3.4–60.0 %」 hides which programs gained. When per-item values exist, draw one row per item on a shared baseline.
-- Two parts of one slide (two findings, a claim and its evidence) are stacked top to bottom in one column, never left and right halves or side-by-side cards. Several cards, pain points or steps never sit in a horizontal row: use the focus method, the one exception to stacking: a vertical index on the left with the current item highlighted, one item shown large on the right, advancing on click.
-- No tinted or highlighted blocks for emphasis (a colored strip behind 「所以」, a soft-fill box around a sentence, a marker-pen highlight). Use order, size and weight; separate groups with whitespace or a 1.5 px rule.
+- Two parts of one slide (two findings, a claim and its evidence) are stacked top to bottom in one column, never left and right halves or side-by-side cards. Several cards, pain points or steps never sit in a horizontal row: use the `focus` layout, the one exception to stacking (index on the left, the current item large on the right).
+- No tinted or highlighted blocks for emphasis (a colored strip, a soft-fill box, a marker-pen highlight). Use order, size and weight; separate groups with whitespace or a 1.5 px rule.
 - Describe a tool from its source at the release tag the results came from, not from memory or an earlier draft, and name the tag on the slide or in the script. For each input of a rule, say who supplies it (measured by the tool, given by the user, a fixed constant).
 - Explain a formula with one worked example before the general form: inputs marked 示意 on the slide, every intermediate value shown and computed by a script.
-- A decision tree or flowchart with more than about ten nodes goes on one large canvas with a camera: the overview shows each node as a big keyword, each click zooms to one branch with its full text.
-- A timeline of parallel workers draws every point where they wait for each other as a vertical line across the lanes, and the waiting time as its own segment, not a gap.
-- When the user calls a slide bad, make two to four versions that differ in structure or reasoning, not decoration, as screenshots (a short video when animated) on one comparison page, and push nothing until the user picks.
+- When the user calls a slide bad, show two to four versions that differ in structure or reasoning, not decoration, as stills on one page, and push nothing until the user picks.
 
 ## Slides
 - Light backgrounds only, canvas 1920 x 1080. One concept per slide: title plus one component. Per-click explanations go in the right-side note column (330 px, accent left border, NOTE label), only the key point of that step, usually "command or option: what it does"; leave a step empty when the screen already says it, which hides the column. Anything the audience must do appears on the slide itself.
 - No Slidev speaker notes (`<!-- -->`). Longer explanations and the talk script go in `NOTES-<deck>.md`, one section per slide. After inserting, deleting or moving slides, renumber its headings and every 「第 N 張」.
 - Every slide stands on its own, quizzes, statements and takeaways included: the data, numbers, symbols and names needed to read it are on it, never 「上例」 or 「前面的表」. A worked example keeps its data and its working on one slide, given columns visible and results revealed per click; a follow-up variant repeats the full table with the changed value. Only a term's definition may stay on the slide that first used it.
-- Layouts: cover; section divider; objectives or agenda (01/02/03); focus; statement; definition (term left, meaning and example right); two-column compare table; quiz; figure with a one-line takeaway in the accent color; reference table; Bento grid for summaries; end slide naming the next topic or steps.
-- Turn a rule that would be a paragraph into something visible, in this order: a step-by-step diagram; a real example or output first, the rule as its takeaway; short sentences one per click (focus layout); a condition-and-result table; before/after diff or magic move; a quiz whose explanation is the rule. Only when none fits, a statement: the complete conclusion as a one-line heading, at most one short muted sentence below it, directly on the page, left-aligned and vertically centered.
-- Headings, quiz questions, table headers, row labels, focus items and tile labels never wrap: shorten them or widen the column. Small labels (file tags, tile labels, chips, NEXT) are at least 22 px. "Not yet" and "not chosen" use the muted ink color, never opacity.
-- Compare tables: name the first column (項目, 情況); merge two equal cells into one left-aligned cell across both columns, without text announcing it. Rows revealed per click keep their label, background and grid lines from the start.
-- Text that is bold uses a family that has the weight (Noto Sans TC 400 to 700); a one-weight face such as 芫荽 Iansui gets a smeared fake bold. Colors, radii and fonts come from the design-system tokens (--bg, --ink, --accent, --font-sans ...), never hard-coded.
+- Layouts: cover; section divider; objectives or agenda; focus; statement; definition (term left, meaning and example right); compare table; quiz; figure with a one-line takeaway in the accent color; reference table; Bento grid for summaries; end slide naming the next topic.
+- Turn a rule that would be a paragraph into something visible, in this order: a step-by-step diagram; a real example or output first, the rule as its takeaway; short sentences one per click (focus layout); a condition-and-result table; before/after diff; a quiz whose explanation is the rule. Only when none fits, a statement: the conclusion as a one-line heading, at most one short muted sentence below it, left-aligned and vertically centered.
+- Headings, quiz questions, table headers, row labels, focus items and tile labels never wrap: shorten them or widen the column. "Not yet" and "not chosen" use the muted ink color, never opacity.
+- Compare tables: name the first column (項目, 情況); two equal cells become one cell across both columns.
+- Text that is bold uses a family that has the weight (Noto Sans TC 400 to 700); a one-weight face such as 芫荽 Iansui gets a smeared fake bold. Colors, radii and fonts come from the design-system tokens, never hard-coded.
 - Formulas use KaTeX, also the ones the checker only warns about (plain prose excepted) (`$…$`; in an SVG, a `foreignObject` with `tex('…$x$…')` from `utils/tex.js`), at the body size and in the ink and accent tokens. Name quantities with short words, `\text{waiting} = \text{cycles} - \text{busy}`, unless the field always uses the letter (n, p) and the slide says what it is.
 
 ## Animation
-- When the point is something moving (a job travelling, a schedule filling up), build a Motion Canvas animation (load the `motion-canvas` skill) and embed it. When the point is measured results, animate the data itself (`references/data-animation.md`).
-- A component that follows the clicks reads `useClicks(key)` from `slides/utils/clicks.js` in seanyeh77/ibtrace-overhead-slides, never `useSlideContext().$clicks`: after a page transition the first click would jump. Never name a variable `$clicks`: the build fails. Every position is a function of the click count, so going back works.
-- Also available: Magic Move, line highlight (one continuous band), terminal typing (about 15 ms per character, a long command within 0.8 s), code-to-diagram sync, before/after diff, annotated commands. No countdown timers.
-- Step-by-step diagrams carry "Step x of y" and a caption, and end with the contrast case when there is one: what goes wrong without the key action, the changed element in the accent color. A quiz on that point comes right after it. Circled numbers and arrow characters are not used in slide text.
+- A slide about a process (a request, a lookup, a state change) follows one real example from an actual run: each step shows what it receives, what it works on and what it hands on, and the result moves to become the next input. Build it with `ProcessStage` and `usePhases` from `templates/slidev/`, and write the example, the run it comes from and what each step turns into what in the OUTLINE. Everything else only fades: text, tables, quizzes. Measured results animate the data itself (`references/data-animation.md`).
+- Never: 3D scenes, a camera that pans or zooms, a box on top of another box, more than one thing moving per click, more than 3.5 s of automatic play per click. A second click during play goes straight to the next step.
+- For a new deck, show two directions for its most important slide as still pictures (start, mid-step, end) and let the user pick before building the rest.
+- A component that follows the clicks reads `useClicks(key)` from `utils/clicks.js` (copied by `new_deck.py`), never `useSlideContext().$clicks`, and never names a variable `$clicks`. Every position is a function of the click count, so going back works. Every property a click changes is in a CSS transition, from `styles/motion.css` or the component's own style; a component that plays in timed phases sets `data-busy` on its root while it plays.
+- Also available: Motion Canvas (`motion-canvas` skill), Magic Move, line highlight (one continuous band), terminal typing (about 15 ms per character, a long command within 0.8 s; a terminal that fills the slide uses `.term.big` (40 px), every other terminal is 29 px), code-to-diagram sync, before/after diff, annotated commands. No countdown timers.
+- Step-by-step diagrams carry "Step x of y" and a caption, and end with the contrast case when there is one: what goes wrong without the key action, the changed element in the accent color. A quiz on that point comes right after it.
 - Diagrams fill at least 70 % of the content width (1760 px) or height (about 720 px), box text 24 px or more. With many rows, tighten the row pitch (down to 56 px, boxes 44 px) instead of scaling the picture down.
 - Never animate the same content twice: after a line-by-line reveal, later slides show those lines at once. A complete file appears in full on one slide only, the earlier one; explanation from the later one goes to the script.
 
@@ -100,7 +101,7 @@ Design the argument before the look; decoration does not rescue unclear reasonin
 - The final click state shows every command typed on the slide. Output matches the audience's environment, and examples that stand for different data look different.
 - Commands run in order from the state earlier slides leave: create every file a slide reads with a command, cover what a repeat run causes (a name already in use), show how to leave interactive sessions (`exit`). Use small, fast downloads.
 - Errors people really hit become 「常見錯誤」 slides: the real error first, then the fix. Two approaches are compared with the same command or metric and the same columns, ideally on the same subject.
-- Quiz (A/B/C/D, show of hands, no Slido; its data in a small table between question and options): asked only after every concept, rule and term it depends on has been shown, options included (add a definition slide right before it when needed), and setting up content that comes later, never a joke. The question fits on one line (down to 46 px). The next click gives the correct option an accent border, soft accent fill and filled letter key, mutes the others, and fades in a short explanation.
+- Quiz (A/B/C/D, show of hands, no Slido; its data in a small table between question and options): asked only after every concept, rule and term it depends on has been shown, options included (add a definition slide right before it when needed), and setting up content that comes later, never a joke. The question fits on one line (down to 46 px). The next click marks the correct option in the accent, mutes the others and fades in a short explanation.
 
 ## Flow
 - When code or text does not fit, trim or shorten it first; shrink the font only as a fallback.
@@ -109,15 +110,14 @@ Design the argument before the look; decoration does not rescue unclear reasonin
 - Discuss with the user before restructuring a section or other large changes.
 
 ## Checks before publishing
-- Run the checker once more with `--theme` (and `--old-accent '#0f766e'` for a color older components may hard-code), then switch two or three swatches by hand and look at the diagrams.
-- After every rebuild, restart the preview server and pass `--expect '<text you just changed>'`, so a stale build stops with exit code 2.
-- Look at the screenshots (`--shots`) of changed slides at every click, the final state after typing included: nothing overlaps the title, footer or note column, which the checker does not test.
-- Check every SVG diagram at every click with a geometry script (reference: scripts/check-diagrams.py in seanyeh77/cluster-slurm-slides): a line running inside a box or across a label, overlapping labels, a label sticking out of its box, anything outside the viewBox. Then look at a full-resolution screenshot of the diagram alone, never a contact sheet.
+- Run the checker once more with `--theme`, then switch two swatches by hand and look at the diagrams.
+- After every rebuild, restart the preview server and pass `--expect '<text you just changed>'`: a stale build then fails.
+- The checker fails a click that changes the picture with no intermediate state (snap), moves anything that stays on screen by more than 1 px (shift), or puts one box over another (overlap). Still look at the screenshots (`--shots`) of changed slides at every click: nothing overlaps the title, footer or note column.
+- Check every SVG diagram at every click with a geometry script (reference: scripts/check-diagrams.py in seanyeh77/cluster-slurm-slides): a line running inside a box or across a label, overlapping labels, a label sticking out of its box, anything outside the viewBox. Then look at a full-resolution screenshot of the diagram alone.
 - `check_zh.py` gives two false alarms on a Slidev file: the half-width colon in `::note::`, and missing spaces inside a later slide's frontmatter. Every other report counts.
 - In Vue template attribute props, write `&amp;lt;` to show a literal `<`.
-- After scripted edits, review the diff: only the intended slide changed.
 - Test every interactive feature in a real browser, and that arrow keys and space still change slides after using it.
-- When asked for a review, run several cheap reviewers in parallel, one role each: a learner without background, design system, accessibility (WCAG 2.2 AA), a presenter on a projector, interaction. Verify every finding against screenshots and source, then list the confirmed ones by severity and the rejected ones with the reason.
+- When asked for a review, run cheap reviewers in parallel, one role each: a learner without background, design system, accessibility, a presenter on a projector, interaction. Verify every finding against screenshots and source; list the confirmed ones by severity, the rejected ones with the reason.
 
 <!-- shared:deck-look -->
 ## Look shared by every deck

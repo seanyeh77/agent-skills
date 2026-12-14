@@ -30,7 +30,7 @@ Throughout, "audience" means whoever reads or watches: students, reviewers, team
 - Fill tables of results from the data files with a script (print every number from the JSON or CSV, then copy), not by retyping from memory or from another report.
 - When results on one slide or table come from different versions of a method, program or rule set, say which version each comes from on that slide (title or note), for example "P and S2 under rules /4, S1 under /5".
 - Commands, output and measured numbers shown in a document or slide come from an actual run, never invented: run the commands when possible, keep example output faithful to current versions, and keep the same object's IDs, sizes and names consistent everywhere it appears.
-- Numbers drawn only to illustrate a mechanism (an example timeline, an example interval) are marked as an illustration on the slide itself (示意圖), so nobody reads them as measurements.
+- Invented numbers that could be read as measurements (times, sizes, rates, counts with units) carry 示意 in the figure's caption row. Structure diagrams and plain labels such as block numbers do not.
 <!-- /shared:every-output -->
 
 <!-- shared:titles -->
@@ -40,7 +40,7 @@ Throughout, "audience" means whoever reads or watches: students, reviewers, team
 - Every symbol and legend entry is explained on the same slide, in one short line (note column, caption, or beside the figure): ▲ ▼ =, arrows, colours, units, icons, code letters. The script, an earlier slide or the presenter's voice do not count.
 - Terms and abbreviations are defined once, at first use (a note on that slide, or a definition slide), and not at all when the audience already knows them (their own product, standard words of their field such as EMS or PUE for a data-centre audience).
 - Prefer a self-explanatory name over a code letter: "Suggest only" and "Original control", not "B" and "A". A letter that is kept is explained on the same slide.
-- English labels in a diagram get a Chinese gloss where they first appear, in the figure's one-line caption (「Classify 分類、Candidates 候選」), since the drawing stays English only.
+- An English label in a diagram gets a Chinese gloss only when the deck has not defined it yet and the audience would not know it, in the caption of the step that first uses it. No separate gloss line under the figure.
 - Check: list every symbol, term and abbreviation with the line or slide that explains it, then remove definitions the audience does not need.
 <!-- /shared:titles -->
 
@@ -59,7 +59,7 @@ Throughout, "audience" means whoever reads or watches: students, reviewers, team
 
 ## Marks on screenshots
 - A highlight frame fits what it points at: start from a rough box, then shrink it to the content's ink bounds with an even small margin. Use hand-set coordinates only where the automatic fit fails (busy backgrounds), and mark them as such.
-- Frame accuracy is measured, not eyeballed: map each frame back to source pixels through the picture's crop and measure the margin to the nearest ink on all four sides. Margins on one frame agree within about 2 px; frames on one slide stay at least 4 px apart (two 2.25 pt lines closer than that merge into one thick bar); a frame edge never sits on a divider hairline (start just below it, or include it with a margin); pale bars and chips (grey on white) are missed by a grey-level threshold, so set those edges by hand and check at 200 dpi. A rough search box that stops inside the target (the "now" marker circle at its edge) makes the frame cut it: widen the search box, not the pad. Repeat the audit after every fix until it finds nothing; each fix can break a neighbour (a moved badge landed on the next frame).
+- Frame accuracy is measured, not eyeballed: map each frame back to source pixels through the picture's crop and measure the margin to the nearest ink on all four sides. Margins on one frame agree within about 2 px; frames on one slide stay at least 4 px apart (two 2.25 pt lines closer than that merge into one thick bar); a frame edge never sits on a divider hairline (start just below it, or include it with a margin); pale bars and chips (grey on white) are missed by a grey-level threshold, so set those edges by hand and check at 200 dpi. A rough search box that stops inside the target (the "now" marker circle at its edge) makes the frame cut it: widen the search box, not the pad. Repeat the audit after every fix until it finds nothing; each fix can break a neighbour.
 - Number badges never cover content or each other: place them in the gutter beside the picture; when another frame lies between, or the frame is far from the edge, put the badge at the frame's top-left corner; when two badges collide, move one to the top-right corner.
 - Whatever the text says the system does must be visible on screen. Every point named in the caption has a mark, and a zoom slide when it is small. When the system shows it subtly (a thin dashed outline), say what it looks like.
 

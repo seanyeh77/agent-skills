@@ -1,0 +1,51 @@
+/* How the picture changes on a click. Every property a click changes has a transition here, so no
+ * step switches like a frame, and nothing that stays on screen moves.
+ *   - something new: fades in;  a text that is replaced: the old one fades out, then the new one in;
+ *   - a mark (stroke, fill, row background): its color changes over --mv-fade;
+ *   - something that moves: over --mv-move.
+ * The selectors start with .slidev-layout so that they win over the theme wherever this file is imported. */
+:root { --mv-fade: .35s; --mv-move: .6s; --mv-ease: cubic-bezier(.2, .7, .2, 1); }
+
+/* One of several texts in the same place (grid cell 1 / 1): the place is as large as the largest. */
+.slidev-layout .mv-stack { display: grid; }
+.slidev-layout .mv-stack > * { grid-area: 1 / 1; }
+.slidev-layout .mv-one { opacity: 0; visibility: hidden; transition: opacity .15s, visibility 0s .15s; }
+.slidev-layout .mv-one.cur { opacity: 1; visibility: visible; transition: opacity .3s .15s, visibility 0s .15s; }
+
+/* Cells of compare and RevealTable keep their background and grid lines; only the content fades in. */
+.slidev-layout :is(.cmp-in, .rt-in) { transition: opacity var(--mv-fade); }
+.slidev-layout :is(.cmp-in, .rt-in).wait { opacity: 0; }
+.slidev-layout table.rt td { transition: background-color var(--mv-fade); }
+
+/* Diagrams */
+.slidev-layout .sd svg :is(rect, circle, path, text, .f) {
+  transition: opacity .45s, stroke var(--mv-fade), stroke-width var(--mv-fade), fill var(--mv-fade);
+}
+.slidev-layout .sd svg rect.mv-x {
+  transition: opacity .45s, x var(--mv-move) var(--mv-ease), width var(--mv-move) var(--mv-ease);
+}
+.slidev-layout .sd svg text.mv-one { transition: opacity .15s, visibility 0s .15s; }
+.slidev-layout .sd svg text.mv-one.cur { transition: opacity .3s .15s, visibility 0s .15s; }
+
+.slidev-layout .slidev-vclick-target:not(.slidev-vclick-anim-none) { transition: opacity var(--mv-fade); }
+
+/* The letter of a quiz option, and code lines that are highlighted or not */
+.slidev-layout .qz-k { transition: color var(--mv-fade), background-color var(--mv-fade), border-color var(--mv-fade); }
+.slidev-layout .slidev-code span { transition: color var(--mv-fade), background-color var(--mv-fade); }
+
+/* Focus layout: both columns keep their width and height on every click. */
+.slidev-layout .fc-t::after { /* room for the bold form of the title */
+  content: attr(data-t); display: block; height: 0; overflow: hidden; visibility: hidden; font-weight: 600;
+}
+.slidev-layout .fc-n { color: var(--ink-muted); transition: color .3s; } /* own color: an inherited one would lag behind */
+.slidev-layout .fc-index li.on .fc-n { color: var(--accent-text); }
+.slidev-layout .fc-stack { border-left: 3px solid var(--ink); }
+.slidev-layout .fc-stack > .fc-main { border-left: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .slidev-layout :is(.mv-one, .mv-one.cur, .cmp-in, .rt-in, table.rt td, .slidev-vclick-target, .qz-k, .slidev-code span, .fc-n),
+  .slidev-layout .sd svg :is(rect, circle, path, text, .f, .mv-x, .mv-one, .mv-one.cur) { transition: none !important; }
+}
+
+/* Arrowheads take the color of their line (gray where the browser does not know context-stroke). */
+.slidev-layout .sd svg marker path.ah { fill: #333; fill: context-stroke; transition: none; }
