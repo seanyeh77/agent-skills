@@ -82,6 +82,19 @@ class Lane(unittest.TestCase):
         self.assertEqual(self.sh("git branch --format='%(refname:short)'").split(), ["lane-b", "main"])
         self.sh('bash "$LANE" rm nosuch', 1)
 
+    def test_a_plan_must_say_what_will_be_asked(self):
+        self.assertIn("no --plan", self.sh('bash "$LANE" new main z'))
+        for text in ("# Plan\n\n## 驗收題目\n\n## Next\n- not here\n", "# Plan\n- a list, no section\n"):
+            with open(self.top + "/plan.md", "w") as f:
+                f.write(text)
+            self.assertIn("驗收題目", self.sh('bash "$LANE" new --plan ../plan.md main a', 1))
+            self.assertNotIn("lane-a", self.sh("git branch"))
+        self.sh('bash "$LANE" new --plan ../nosuch.md main a', 1)
+        with open(self.top + "/plan.md", "w") as f:
+            f.write("# Plan\n\n## 驗收題目\n\n1. Does a reader who follows the guide lose data?\n")
+        a, = self.new("--plan ../plan.md --copy node_modules main a")
+        self.assertIn(self.top + "/plan.md", a["done"])
+
     def test_wrong_input_makes_nothing(self):
         self.new("main a")
         for args in ("main b a", "main b b", "main ../b", "nosuch b", "main", ""):

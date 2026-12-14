@@ -21,6 +21,8 @@ TROUBLE = re.compile(r"(?m)^(.*(Traceback \(most recent|command not found|No suc
 ASKED = re.compile(r"[?？][\s*_）)」]*$")
 BIG = 150_000          # tokens; the first size at which the plugin's hook speaks
 AUTO = re.compile(r"<task-notification>|\[SYSTEM NOTIFICATION|Another Claude session sent|<agent-message")
+FROM = re.compile(r'<agent-message from="(\w+)"|<task-id>(\w+)</task-id>')
+KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 
 
 def when(s):
@@ -46,8 +48,57 @@ def union(spans):
     return total
 
 
+def alone(spans):
+    """Seconds in which exactly one of the spans is open."""
+    total, open_, before = 0.0, 0, None
+    for t, step in sorted([(x, 1) for x, _ in spans] + [(y, -1) for _, y in spans]):
+        if open_ == 1:
+            total += t - before
+        open_, before = open_ + step, t
+    return total
+
+
 def mins(s):
     return "%d:%02d" % divmod(int(round(s)), 60)
+
+
+def agent(path, since, until, tests):
+    """One subagent's transcript: the spans it worked in (a hand-back ends one, the next message starts another), its
+    context, and how often a wait outlived the prompt cache, so that the whole context was paid for again."""
+    spans, start, last, seen, sizes, written, again, again_tokens, ran, handed = [], None, None, set(), [], 0, 0, 0, 0, set()
+    for t, d in load(path):
+        msg = d.get("message") or {}
+        content = msg.get("content")
+        if not since <= t <= until or d.get("type") not in ("user", "assistant") or not isinstance(content, (str, list)):
+            continue
+        if isinstance(content, list) and content and all(b.get("tool_use_id") in handed for b in content):
+            continue                              # the answer to its own hand-back: no new work
+        start, last = t if start is None else start, t
+        u = msg.get("usage") or {}
+        if d["type"] == "assistant" and u and msg.get("id") not in seen:
+            seen.add(msg.get("id"))
+            read, new = u.get("cache_read_input_tokens") or 0, u.get("cache_creation_input_tokens") or 0
+            if sizes and new >= 20_000 and read < sizes[-1] / 2:
+                again, again_tokens = again + 1, again_tokens + new
+            sizes.append(sum(u.get(k) or 0 for k in KEYS))
+            written += u.get("output_tokens") or 0
+        for b in content if isinstance(content, list) else []:
+            if b.get("type") == "tool_use":
+                ran += bool(re.search(tests, (b.get("input") or {}).get("command") or ""))
+                if b.get("name") == "SubagentHandback":
+                    handed.add(b.get("id"))
+                    spans.append((start, t))
+                    start = None
+    if start is not None:
+        spans.append((start, last))
+    name = ""
+    try:
+        with open(path[:-len(".jsonl")] + ".meta.json") as f:
+            name = json.load(f).get("description") or ""
+    except (OSError, ValueError):
+        pass
+    return dict(id=os.path.basename(path)[len("agent-"):-len(".jsonl")], name=name, spans=spans, sizes=sizes or [0],
+                written=written, again=again, again_tokens=again_tokens, tests=ran)
 
 
 def main():
@@ -55,7 +106,8 @@ def main():
     ap.add_argument("path", nargs="?")
     ap.add_argument("--since", type=lambda s: D.datetime.fromisoformat(s).timestamp(), default=0)
     ap.add_argument("--until", type=lambda s: D.datetime.fromisoformat(s).timestamp(), default=float("inf"))
-    ap.add_argument("--tests", default=r"\b(pytest|vitest|jest|unittest|(pnpm|npm|yarn|go|cargo) (run )?test)\b|tests?/\S*run\S*\.sh")
+    ap.add_argument("--tests", default=r"\b(pytest|vitest|jest|unittest|manage\.py test|(pnpm|npm|yarn|go|cargo) (run )?test)\b|tests?/\S*run\S*\.sh"
+                                    r"|(^|[;&|'\"]\s*|python3?\s+|bash\s+)(\S*/)?(check|smoke|run_tests)\.(py|sh)\b")
     a = ap.parse_args()
     if not a.path:
         # Claude Code names the project folder after the path, every other character replaced by a dash.
@@ -69,9 +121,10 @@ def main():
     out_tokens, sizes, compactions = {}, {}, 0
     wait = collections.Counter()
     first = last = None
-    said, big_at, outputs = "", None, []
+    said, big_at, outputs, waits = "", None, [], []
+    side = os.sep + "subagents" + os.sep in os.path.abspath(a.path)     # a subagent's own transcript: every row is a sidechain
     for t, d in load(a.path):
-        if d.get("isSidechain") or not a.since <= t <= a.until:
+        if (d.get("isSidechain") and not side) or not a.since <= t <= a.until:
             continue
         if d.get("isCompactSummary"):
             compactions += 1
@@ -82,11 +135,15 @@ def main():
             continue
         blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
         results = [b for b in blocks if b.get("type") == "tool_result"]
-        auto = AUTO.search(" ".join(b.get("text", "") for b in blocks if b.get("type") == "text")[:300])
+        head = " ".join(b.get("text", "") for b in blocks if b.get("type") == "text")[:300]
+        auto = AUTO.search(head)
         if d.get("isMeta") and not auto and not results:  # the text of a skill, a note before a local command: ends no wait
             continue
         if d["type"] == "user" and not results and last is not None:
             wait["background" if auto else "question" if ASKED.search(said) else "report"] += max(0.0, t - last)
+            if auto:
+                who = FROM.search(head)
+                waits.append((t - last, (who[1] or who[2]) if who else ""))
         first, last = t if first is None else first, t if last is None else max(last, t)
         for b in blocks:
             if d["type"] == "assistant" and b.get("type") == "text":
@@ -101,6 +158,9 @@ def main():
             if b.get("tool_use_id") not in calls:
                 continue
             t0, name, label, _ = calls[b["tool_use_id"]]
+            if name == "AskUserQuestion":         # the user is answering: not a tool at work
+                wait["question"] += t - t0
+                continue
             tools.append((t0, t, name, label))
             c = b.get("content")
             c = c if isinstance(c, str) else " ".join(x.get("text", "") for x in c or [] if isinstance(x, dict))
@@ -129,14 +189,22 @@ def main():
           % tuple(map(mins, (total, model, in_tools, wait["background"], wait["question"] + wait["report"]))))
     print("user = after a question %s + after a report %s" % (mins(wait["question"]), mins(wait["report"])))
 
-    agents = []
-    for p in glob.glob(a.path[:-len(".jsonl")] + "/subagents/**/*.jsonl", recursive=True):
-        ts = [t for t, _ in load(p) if a.since <= t <= a.until]
-        if ts:
-            agents.append((min(ts), max(ts)))
+    agents = [g for g in (agent(p, a.since, a.until, a.tests) for p in sorted(
+        glob.glob(a.path[:-len(".jsonl")] + "/subagents/**/*.jsonl", recursive=True))) if g["spans"]]
     if agents:
-        spent, wall = sum(y - x for x, y in agents), union(agents)
-        print("agents: %d, %s of work in %s of time (%.1f at once)" % (len(agents), mins(spent), mins(wall), spent / wall if wall else 1))
+        spans = [x for g in agents for x in g["spans"]]
+        spent, wall = sum(y - x for x, y in spans), union(spans)
+        print("agents: %d, %s of work in %s of time (%.1f at once; alone for %s)"
+              % (len(agents), mins(spent), mins(wall), spent / wall if wall else 1, mins(alone(spans))))
+        print("  worked  context      written  paid again        tests")
+        for g in sorted(agents, key=lambda g: g["spans"][0][0]):
+            print("  %6s  %3dk to %3dk  %6d  %d x = %7d  %5d  %s" % (
+                mins(sum(y - x for x, y in g["spans"])), g["sizes"][0] // 1000, max(g["sizes"]) // 1000, g["written"],
+                g["again"], g["again_tokens"], g["tests"], g["name"][:50]))
+        names = {g["id"]: g["name"] for g in agents}
+        print("longest waits for something in the background:")
+        for n, who in sorted(waits, reverse=True)[:3]:
+            print("  %6s  until %s" % (mins(n), (names.get(who) or who or "a notification")[:60]))
     ordered = sorted(sizes.values()) or [0]
     print("tokens: %d written, context median %d, largest %d, %d compactions"
           % (sum(out_tokens.values()), ordered[len(ordered) // 2], ordered[-1], compactions))
