@@ -24,7 +24,7 @@ python3 <skill 資料夾>/scripts/session_stats.py [對話紀錄.jsonl] --since 
 
 有裝 [cck](https://github.com/xian208/cck) 的話，`cck tokens` 可以再細看 token 花在哪裡（這是選用工具，沒有就跳過）。
 
-數字和印象不合時，抽一段紀錄核對；紀錄是內部格式，可能隨版本改變。
+數字和印象不合時，抽一段紀錄核對；紀錄是內部格式，可能隨版本改變。1.10.0 以前的 model 多算了等代理回報的時間（一次實測 110 分，其實 13 分），舊紀錄的 model 和 background 不能拿來比較。
 
 **2. 列出每個錯，以及在哪一步才發現**：
 
@@ -60,5 +60,5 @@ python3 <skill 資料夾>/scripts/session_stats.py [對話紀錄.jsonl] --since 
 ## 修改
 
 - 單一專案適用的規則寫在該專案的 `CLAUDE.md`。
-- 通用的：先向使用者說明改什麼和依據，同意後在 `github.com/seanyeh77/agent-skills` 修改本檔，升 `plugin.json` 的 `version`，用 `scripts/push.sh` 推送（先跑檢查，沒過就不推）。
+- 通用的：先向使用者說明改什麼和依據，同意後在 `github.com/seanyeh77/agent-skills` 修改本檔，升 `plugin.json` 的 `version`，照該 repo 的 `CLAUDE.md` 推送。
 - 這是公開 repo，不寫專案名稱、路徑、客戶或內部資料。數字標明是單一專案實測或估計。

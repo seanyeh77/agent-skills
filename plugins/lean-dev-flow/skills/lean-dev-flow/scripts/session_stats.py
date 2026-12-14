@@ -82,9 +82,11 @@ def main():
             continue
         blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
         results = [b for b in blocks if b.get("type") == "tool_result"]
-        if d["type"] == "user" and not results and not d.get("isMeta") and last is not None:
-            text = " ".join(b.get("text", "") for b in blocks if b.get("type") == "text")
-            wait["background" if AUTO.search(text) else "question" if ASKED.search(said) else "report"] += max(0.0, t - last)
+        auto = AUTO.search(" ".join(b.get("text", "") for b in blocks if b.get("type") == "text")[:300])
+        if d.get("isMeta") and not auto and not results:  # the text of a skill, a note before a local command: ends no wait
+            continue
+        if d["type"] == "user" and not results and last is not None:
+            wait["background" if auto else "question" if ASKED.search(said) else "report"] += max(0.0, t - last)
         first, last = t if first is None else first, t if last is None else max(last, t)
         for b in blocks:
             if d["type"] == "assistant" and b.get("type") == "text":
