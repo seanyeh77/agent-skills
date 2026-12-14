@@ -29,7 +29,10 @@ claude plugin install lean-dev-flow@seanyeh77-skills
 claude plugin marketplace update seanyeh77-skills
 ```
 
-`lean-dev-flow` 另外裝了一個 hook：對話超過約 15 萬、25 萬 token 時，各提醒 Claude 一次（交出讀檔工作、準備交接）。它只讀本機的對話紀錄，不對外傳送。在環境變數設 `LEAN_DEV_FLOW_CONTEXT=off` 可關閉，設 `100000,200000` 可改門檻。需要 `python3`，沒有就不動作。
+`lean-dev-flow` 另外裝了兩個 hook，都只讀本機的檔案，不對外傳送，需要 `python3`，沒有就不動作：
+
+- 對話超過約 15 萬、25 萬 token 時，各提醒 Claude 一次（交出讀檔工作、準備交接）。在環境變數設 `LEAN_DEV_FLOW_CONTEXT=off` 可關閉，設 `100000,200000` 可改門檻。
+- 開始或 `/clear` 時，載入的 skill 若比本機的另一份舊，印一行說明怎麼更新。在環境變數 `LEAN_DEV_FLOW_SOURCE` 填這個 repo 的 clone 路徑，也會和它的 `origin/main` 比；設 `off` 可關閉。本機還沒有任何一份新版時，它不會知道。
 
 它也附新專案的範本（`skills/lean-dev-flow/templates/`）：`CLAUDE.md`、同時跑測試並檢查時間和項數的腳本、推送前查密鑰、失敗會自動退回的部署骨架。在 Linux 上測過，還沒在 macOS 試過。
 
@@ -60,7 +63,7 @@ plugins/<plugin>/shared/*.md           多個 skill 共用的文字，由 script
 
 ```bash
 scripts/check.sh   # 格式、字數上限、hook 測試、版本號
-scripts/push.sh    # 檢查通過才推送
+scripts/push.sh    # 列出會發佈的 commit 和代碼；帶代碼再跑，檢查通過才推送
 ```
 
 維護方式（回顧、規則的增減、發佈）寫在 [CLAUDE.md](CLAUDE.md)，每個 skill 都一樣。

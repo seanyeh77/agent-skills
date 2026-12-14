@@ -1,5 +1,5 @@
 {
-  "description": "Says once when the conversation passes 150k and 250k tokens. Off: LEAN_DEV_FLOW_CONTEXT=off",
+  "description": "Says once when the conversation passes 150k and 250k tokens (off: LEAN_DEV_FLOW_CONTEXT=off), and at the start when a loaded skill is an old copy (off: LEAN_DEV_FLOW_SOURCE=off)",
   "hooks": {
     "PostToolUse": [
       {
@@ -7,6 +7,18 @@
           {
             "type": "command",
             "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/context_nudge.py\" 2>/dev/null || exit 0",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/stale_skill.py\" 2>/dev/null || exit 0",
             "timeout": 5
           }
         ]
