@@ -57,7 +57,25 @@ One layer of three phases, the mark going from the first cell to the second, the
 ## Write a new process slide
 
 1. Run the real command. Keep its output, the date and the machine in a comment and in the NOTES. No real run, no process slide.
-2. List what the real system does, step by step, its checks and what happens when they fail included, and test a failure. Only then choose the layers: what each receives, which structure it looks at, what it hands on. One result must be the next input, word for word. A check that can stop the process is a layer of its own or is named in a caption. This fills the four process columns of the OUTLINE.
+2. Get the ledger (below), so that the steps, checks and failures of the real system are known before the picture. Test a failure. Only then choose the layers: what each receives, which structure it looks at, what it hands on. One result must be the next input, word for word. A check that can stop the process is a layer of its own or is named in a caption. This fills the three process columns of the OUTLINE.
 3. Make a component that fills the props of `ProcessStage` and draws one `ps-work` per layer. Every part is a function of `layer` and `phase`, nothing else. One thing moves at a time.
 4. Classes for this slide only get their own prefix (`fsi-` in `FsInside.vue`, `opr-` in `OpenRead.vue`). Never name a variable `$clicks`.
 5. Look at every step at its end state, once in mid-play, and after going back two steps.
+
+## The ledger: FACTS-<deck>.json
+
+What a correct slide must contain, written by an agent that has not seen the slide, its OUTLINE row or the NOTES: the author leaves out what the author does not think of. `new_deck.py --check` asks for it when the OUTLINE has process slides (a figure whose title names a process or whose change moves, or a row of the section 過程頁). `check_facts.py <slides_dir> <deck>` compares it with the slides and NOTES without a browser; its first lines give the form of the file.
+
+Prompt for a fresh agent, with nothing else from the conversation:
+
+```text
+Deck: <title>. Audience: <who, what they know>. You have not seen the slides; do not open any file of the deck.
+For each slide title below, list what a correct slide about it must contain: the steps, what the system checks,
+and what happens when a check fails. 5 to 9 items per slide, from how the real system works.
+Write FACTS-<deck>.json: {"slides": [{"n", "title", "items": [{"say", "kind": "step|check|failure", "must", "any"}]}]}.
+must: false only for a detail the slide may leave out, with "reason". any: 3 to 8 strings, Chinese and English, one of
+which a slide that says this would contain. Specific ones: not a word of the title or of the deck's subject.
+Slides: <n. title, one per line>
+```
+
+When the comparison reports an item, change the slide. Three other answers are allowed: add a string that means the same, when the slide does say it; `must: false` with the reason, when the item is wrong or belongs to another slide; correct the title or number after slides moved. Show the user the `must: false` items once. Never rewrite the ledger from the slide.

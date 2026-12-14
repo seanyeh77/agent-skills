@@ -9,7 +9,7 @@ For any deck: lectures and workshops, talks, project and competition reports, pr
 
 - **Start** every new deck with `uv run --no-project python scripts/new_deck.py <slides_dir> <name> --title '...'`. It writes the headmatter, the BRIEF, OUTLINE and NOTES files and any missing wiring and click components. The user fills the BRIEF and approves the OUTLINE (checked with `--check OUTLINE-<name>.md`) before any slide is built.
 - **Finish** with the checker on the built deck. A deck is not finished while it exits with 1:
-  `npx slidev build --base ./ && npx vite preview --outDir dist --port 4173 &` then `python3 scripts/check_slides.py http://localhost:4173/ --outline OUTLINE-<deck>.md --shots shots/` (needs Playwright for Python and a Chromium).
+  `npx slidev build --base ./ && npx vite preview --outDir dist --port 4173 &` then `python3 scripts/check_slides.py http://localhost:4173/ --outline OUTLINE-<deck>.md --shots shots/` (needs Playwright and a Chromium), and `check_facts.py`.
 - Read the matching file in `references/` before that work; the two scripts also name the ones that apply:
 
 | Before | Read |
@@ -86,7 +86,7 @@ Design the argument before the look; decoration does not rescue unclear reasonin
 - Formulas use KaTeX, also the ones the checker only warns about (plain prose excepted) (`$…$`; in an SVG, a `foreignObject` with `tex('…$x$…')` from `utils/tex.js`), at the body size and in the ink and accent tokens. Name quantities with short words, `\text{waiting} = \text{cycles} - \text{busy}`, unless the field always uses the letter (n, p) and the slide says what it is.
 
 ## Animation
-- A slide about a process (a request, a lookup, a state change) follows one real example from an actual run: each step shows what it receives, what it works on and what it hands on, and the result moves to become the next input. Build it with `ProcessStage` and `usePhases` from `templates/slidev/`, and fill its OUTLINE columns first: the example and its run, what becomes what, the real system's checks and failures. Everything else only fades: text, tables, quizzes. Measured results animate the data itself (`references/data-animation.md`).
+- A slide about a process (a request, a lookup, a state change) follows one real example from an actual run: each step shows what it receives, what it works on and what it hands on, and the result moves to become the next input. Build it with `ProcessStage` and `usePhases` from `templates/slidev/`, fill its OUTLINE columns first, and have the ledger of facts written blind (`process-slide.md`). Everything else only fades: text, tables, quizzes. Measured results animate the data itself (`references/data-animation.md`).
 - Never: 3D scenes, a camera that pans or zooms, a box on top of another box, more than one thing moving per click, more than 3.5 s of automatic play per click. A second click during play goes straight to the next step.
 - For a new deck or process slide, show two directions as stills (start, mid-step, end) of the key slide; the user picks before you build.
 - A component that follows the clicks reads `useClicks(key)` from `utils/clicks.js` (copied by `new_deck.py`), never `useSlideContext().$clicks`, and never names a variable `$clicks`. Every position is a function of the click count, so going back works. Every property a click changes is in a CSS transition, from `styles/motion.css` or the component's own style; a component that plays in timed phases sets `data-busy` on its root while it plays.
