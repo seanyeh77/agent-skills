@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # One private lane per agent: worktree, branch, temp folder, port. Run it inside the git repository.
-#   lane.sh new [--copy PATH]... BASE NAME...   prints one block per agent to paste into its brief
+#   lane.sh new [--plan FILE] [--copy PATH]... BASE NAME...   prints one block per agent to paste into its brief
 #   lane.sh rm NAME...                          removes lanes whose work is committed and merged, refuses the others
 # --copy takes an ignored file or folder of this checkout along, such as node_modules. A real copy: a link is not matched
 # by the pattern "node_modules/". Do not copy a Python venv, it contains its own path.
+# --plan names the plan. It must have a section 驗收題目 (the questions the review will ask, written before the work) with
+# at least one item: every block then tells its agent to answer them, so the implementer and the reviewer get the same.
 # Lanes are in ${LANE_ROOT:-~/.cache/lanes}, outside the session's shared temp folder. Ports start at ${LANE_PORT:-4300}.
 set -euo pipefail
 die(){ echo "lane.sh: $*" >&2; exit 1; }
-usage(){ sed -n '2,4s/^# *//p' "$0" >&2; exit 1; }
+usage(){ sed -n '2,3s/^# *//p' "$0" >&2; exit 1; }
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 common=$(cd "$(git rev-parse --git-common-dir)" && pwd -P) || die "not in a git repository"
 repo=$(git rev-parse --show-toplevel 2>/dev/null) || repo=$common
 all=${LANE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/lanes}
@@ -19,9 +22,22 @@ drop(){ # what "new" made, when it cannot finish
 }
 
 new(){
-  local copies=() base n p port others
-  while [ "${1:-}" = --copy ]; do [ $# -gt 1 ] || usage; copies+=("${2%/}"); shift 2; done
+  local copies=() base n p port others plan=
+  while :; do
+    case ${1:-} in
+      --copy) [ $# -gt 1 ] || usage; copies+=("${2%/}"); shift 2 ;;
+      --plan) [ $# -gt 1 ] || usage; plan=$2; shift 2 ;;
+      *) break ;;
+    esac
+  done
   [ $# -gt 1 ] || usage
+  if [ -z "$plan" ]; then echo "lane.sh: no --plan: the briefs do not say which questions the work must answer" >&2
+  else
+    [ -f "$plan" ] || die "--plan $plan: no such file"
+    awk '/^#+ /{on = /驗收題目|[Aa]cceptance questions/} on && /^ *([-*] |[0-9]+[.、] )/{n++} END{exit !n}' "$plan" \
+      || die "--plan $plan: no section 驗收題目 with at least one item (write the questions the review will ask first)"
+    plan=$(cd "$(dirname "$plan")" && pwd -P)/$(basename "$plan")
+  fi
   base=$(git rev-parse -q --verify "$1^{commit}") || die "no commit $1"
   shift
   [ -z "$(printf '%s\n' "$@" | sort | uniq -d)" ] || die "the same name twice"
@@ -53,6 +69,8 @@ lane $n (work only here)
   temp:     $root/$n/tmp (export TMPDIR to it, write to no shared temp folder)
   port:     $port
 EOF
+    echo "  waiting:  $here/bg.sh run NAME COMMAND..., then $here/bg.sh wait NAME (returns when it ends); hand back before a command of over 5 minutes"
+    [ -z "$plan" ] || echo "  done:     every item under 驗收題目 in $plan answered with a command and its result"
   done
   echo "after merging: lane.sh rm $*"
 }

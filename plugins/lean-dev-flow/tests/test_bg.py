@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""python3 test_bg.py: bg.sh returns when the command ends, not when a time is up."""
+import os, subprocess, tempfile, time, unittest
+
+BG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "lean-dev-flow", "scripts", "bg.sh")
+
+
+class Bg(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+
+    def sh(self, *args):
+        r = subprocess.run(["bash", BG, *args], env={**os.environ, "BG_DIR": self.dir.name}, capture_output=True, text=True)
+        return r.returncode, r.stdout + r.stderr
+
+    def test_wait_returns_at_the_end_with_the_status(self):
+        self.sh("run", "a", "bash", "-c", "echo one; sleep 1; echo FAIL two; exit 3")
+        t = time.monotonic()
+        rc, out = self.sh("wait", "a", "60")
+        self.assertEqual(rc, 3, out)
+        self.assertLess(time.monotonic() - t, 10)
+        self.assertIn("FAIL two", out)
+        self.assertIn("ended rc=3", out)
+
+    def test_still_running_and_killed(self):
+        self.sh("run", "b", "sleep", "30")
+        self.assertEqual(self.sh("run", "b", "true")[0], 2)          # the same name while it runs
+        rc, out = self.sh("wait", "b", "1")
+        self.assertEqual((rc, "still running" in out), (75, True), out)
+        with open(self.dir.name + "/b.pid") as f:
+            subprocess.run(["pkill", "-P", f.read().strip()])
+            f.seek(0)
+            os.kill(int(f.read()), 9)
+        rc, out = self.sh("wait", "b", "5")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("killed", out)
+
+    def test_wrong_input(self):
+        for args in ((), ("wait", "nosuch"), ("run", "../x", "true"), ("run", "a")):
+            self.assertEqual(self.sh(*args)[0], 2, args)
+
+
+if __name__ == "__main__":
+    unittest.main()

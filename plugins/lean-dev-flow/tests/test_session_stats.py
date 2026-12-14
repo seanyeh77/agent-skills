@@ -63,8 +63,8 @@ class Agents(unittest.TestCase):
                 return subprocess.run([sys.executable, SCRIPT, d + "/t.jsonl", *args], cwd=d + "/r", capture_output=True, text=True, check=True).stdout
             out = stats("--git", "base")
             self.assertIn("agents: 2, 11:00 of work", out)
-            self.assertIn("not counted, started after the last commit: agent-3", out)
-            self.assertRegex(out, r"4:00 +10:00 +0:00 +300 +81  the long one  <- ended last")
+            self.assertIn("not counted, started after the last commit: 3", out)
+            self.assertRegex(out, r"10:00 +0k to +0k +300 +0 x = +0 +0  the long one  <- ended last")
             self.assertIn("tokens: 10 written", out)            # the last row of a message counts, not the sum of its rows
             self.assertIn("context at the first answer: 1011", out)
             self.assertIn("1 of 2 answers above 150k", out)

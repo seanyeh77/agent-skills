@@ -39,7 +39,8 @@ class Usage(unittest.TestCase):
         ], [ev(5, "assistant", use("Read", file_path="/s/lean-dev-flow/references/maintain.md")),
             ev(5, "assistant", use("Agent", prompt="lean-dev-flow/references/docs.md"))])
         self.assertIn("1 sessions, 1 wrote project files, 0 of those loaded none", out)
-        self.assertRegex(out, r"context +50k +before first write +refs 1/4 +check - +replies 1\n")
+        refs = len(os.listdir(HERE + "/../plugins/lean-dev-flow/skills/lean-dev-flow/references"))
+        self.assertRegex(out, r"context +50k +before first write +refs 1/%d +check - +replies 1\n" % refs)
         self.assertNotIn("SECRET", out)
 
     def test_late_typed_load_and_check(self):
