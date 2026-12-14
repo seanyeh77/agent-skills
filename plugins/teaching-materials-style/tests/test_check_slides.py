@@ -361,6 +361,15 @@ class Files(unittest.TestCase):
                 self.assertEqual(self.both(TABLE.replace("static: cover", cell), {1: 0, 2: 2}), (["static without reason"], 1))
         self.assertEqual(self.both(TABLE.replace("static: cover", "static：封面"), {1: 0, 2: 2}), ([], 0))
 
+    def test_change_column(self):
+        head = "| # | title | animated | 變化 | clicks |\n|---|---|---|---|---|\n| 1 | Cover | static: cover |  | 0 |\n"
+        for cell, want in (("出現", ([], 0)), ("標示、移動", ([], 0)), ("move", ([], 0)), ("", (["change"], 1)), ("出現、飛入", (["change"], 1))):
+            with self.subTest(cell):
+                self.assertEqual(self.both(head + f"| 2 | Flow | animated | {cell} | 2 |\n", {1: 0, 2: 2}), want)
+
+    def test_both_scripts_know_the_same_words(self):
+        self.assertEqual(cs.CHANGES, set(nd.CHANGES) | set(nd.CHANGES.values()))
+
     def test_a_question_is_no_title(self):
         self.assertEqual(self.both(TABLE.replace("Flow", "怎麼運作？"), {1: 0, 2: 2}), ([], 1))
 

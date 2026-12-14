@@ -45,7 +45,9 @@ animation, no [data-busy], no change for 250 ms; at least --settle, at most 6 s 
   outline      the deck does not match its per-slide animation analysis (OUTLINE-<deck>.md, given with
                --outline): a different number of slides, a slide marked animated with no click step, a slide
                with click steps marked static, a static slide with no reason, a click count different from the
-               OUTLINE's steps column (header containing 步數 or clicks), or no --outline at all
+               OUTLINE's steps column (header containing 步數 or clicks), an animated slide whose 變化
+               column is empty or holds a word outside the six (tables without that column are not
+               checked for it), or no --outline at all
   reduced      (with --reduced-motion) a step ends in another picture for a viewer with reduced motion
   theme        (with --theme) no accent picker in the nav bar, or a color that does not follow the viewer's
                accent: the deck is loaded with a test accent (紅 #c53228) and every element, SVG included,
@@ -782,9 +784,13 @@ async def run(base, shots, chrome, settle, expect=None, variant='teaching', ends
     return problems
 
 
+# The words of the OUTLINE column 變化, Chinese or English; new_deck.py has the same list.
+CHANGES = {'出現', '標示', '移動', '成長', '數值', '輸入', 'appear', 'mark', 'move', 'grow', 'value', 'type'}
+
+
 def outline_rows(path):
-    """Rows of the OUTLINE table: {slide number: (animation cell, steps cell or None)}."""
-    rows, col, scol, num = {}, None, None, 0
+    """Rows of the OUTLINE table: {slide number: (animation cell, steps cell or None, 變化 cell or None)}."""
+    rows, col, scol, vcol, num = {}, None, None, None, 0
     for line in open(path, encoding='utf-8'):
         if not line.lstrip().startswith('|'):
             if rows:
@@ -797,13 +803,15 @@ def outline_rows(path):
                 col = hits[0]
                 st = [i for i, c in enumerate(cells) if '步數' in c or 'clicks' in c.lower()]
                 scol = st[0] if st else None
+                vcol = next((i for i, c in enumerate(cells) if '變化' in c), None)
             continue
         if set(''.join(cells)) <= set('-: '):
             continue
         num += 1
         n = int(cells[0]) if cells[0].isdigit() else num
         steps = cells[scol] if scol is not None and scol < len(cells) else None
-        rows[n] = (cells[col] if col < len(cells) else '', steps)
+        change = None if vcol is None else cells[vcol] if vcol < len(cells) else ''
+        rows[n] = (cells[col] if col < len(cells) else '', steps, change)
     return rows
 
 
@@ -823,7 +831,7 @@ def outline_problems(path, maxclick):
     if len(rows) != len(maxclick):
         add(0, 'slide count', f'OUTLINE has {len(rows)} rows, the deck has {len(maxclick)} slides')
     for n in sorted(maxclick):
-        cell, steps = rows.get(n, (None, None))
+        cell, steps, change = rows.get(n, (None, None, None))
         has = maxclick[n] > 0
         if steps not in (None, '') and steps.isdigit() and int(steps) != maxclick[n]:
             add(n, 'steps', f'OUTLINE says {steps} click(s), the slide has {maxclick[n]}')
@@ -833,6 +841,9 @@ def outline_problems(path, maxclick):
         elif low == 'animated':
             if not has:
                 add(n, 'no click step', 'marked animated, but the slide has no click step')
+            words = re.findall(r'[^、,，/／;；\s]+', change or '')
+            if change is not None and (not words or any(w.lower() not in CHANGES for w in words)):
+                add(n, 'change', f'變化 says "{change}", use one or more of 出現, 標示, 移動, 成長, 數值, 輸入')
         elif low.startswith('static'):
             reason = re.sub(r'^static\s*[:：]?\s*', '', cell, flags=re.I).strip()
             if not reason or reason in ('理由', '<理由>', '<reason>'):  # same test as new_deck.py --check
@@ -841,7 +852,7 @@ def outline_problems(path, maxclick):
                 add(n, 'static with clicks', 'marked static, but the slide has click steps: update the OUTLINE')
         else:
             add(n, 'not analysed', cell or '(empty)')
-    animated = sum(1 for c, _ in rows.values() if c.lower() == 'animated')
+    animated = sum(1 for c, *_ in rows.values() if c.lower() == 'animated')
     print(f'OUTLINE: {animated} of {len(rows)} slides animated (for information)', file=sys.stderr)
     return out
 
