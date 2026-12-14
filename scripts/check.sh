@@ -11,26 +11,46 @@ claude plugin validate . >/dev/null || fail "claude plugin validate . (run it to
 # Limits only go down: after shortening a skill, lower its number. Do not raise one.
 limit(){
   case $1 in
-    teaching-materials-style) echo 63400 ;; # far too long, see CLAUDE.md
+    slidev-decks) echo 39500 ;; # far too long, see CLAUDE.md
+    pptx-decks) echo 27000 ;;
+    motion-canvas) echo 9400 ;;
+    teaching-materials-style) echo 6600 ;;
     ui-design-system) echo 12200 ;;
     bash-terminal-progress-ui) echo 11400 ;;
     *) echo 6000 ;;
   esac
 }
-chars(){ python3 -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read()))' "$1"; }
+# After a conversation is compacted only about the first 5,000 tokens of a skill are kept: say which sections
+# start after that. Estimate: 4 ASCII characters or 1 other character per token.
+measure(){ python3 -c '
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+tokens, lost, code = 0, [], False
+for line in text.splitlines(True):
+    code ^= line.startswith("```")
+    if line.startswith("## ") and not code and tokens > 5000:
+        lost.append(line[3:].strip())
+    tokens += sum(0.25 if c < "\x80" else 1 for c in line)
+print(len(text))
+print("about %d tokens" % tokens + ("; lost after compaction: " + " | ".join(lost) if lost else ""))' "$1"; }
 sizes=
-for p in plugins/*/; do
-  name=$(basename "$p"); s=${p}skills/$name/; f=${s}SKILL.md
+for s in plugins/*/skills/*/; do
+  name=$(basename "$s"); f=${s}SKILL.md
   [ -f "$f" ] || { fail "$f does not exist"; continue; }
-  n=$(chars "$f"); max=$(limit "$name"); sizes+="  $name: $n of $max characters"$'\n'
+  m=$(measure "$f"); n=${m%%$'\n'*}; max=$(limit "$name")
+  sizes+="  $name: $n of $max characters, ${m#*$'\n'}"$'\n'
+  grep -qxE "name: \"?$name\"?" "$f" || fail "$f: the name in the frontmatter is not $name"
   [ "$n" -le "$max" ] || fail "$f has $n characters, the limit is $max: merge or remove rules"
   # A reference that SKILL.md does not name is never read.
   for r in "$s"references/*.md; do
     [ -e "$r" ] || continue
     grep -qF "$(basename "$r")" "$f" || fail "$f does not mention $r"
   done
-  grep -qF "\"./plugins/$name\"" .claude-plugin/marketplace.json || fail "$name is not in marketplace.json"
 done
+for p in plugins/*/; do
+  grep -qF "\"./${p%/}\"" .claude-plugin/marketplace.json || fail "$p is not in marketplace.json"
+done
+python3 scripts/sync_shared.py --check || fail "shared text (see above)"
 
 # Files that lean-dev-flow names must exist.
 s=plugins/lean-dev-flow/skills/lean-dev-flow/

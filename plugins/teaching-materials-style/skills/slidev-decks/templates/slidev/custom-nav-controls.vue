@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Accent picker at the right end of the Slidev nav bar (teaching-materials-style, Setup).
+// Accent picker at the right end of the Slidev nav bar (slidev-decks, Setup).
 // Copy to the deck root as custom-nav-controls.vue (Slidev renders it in the nav bar) with
 // utils/accent.ts next to it.
 // The dot is a focusable div, not a <button>: Slidev turns its arrow-key shortcuts off while

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check a built Slidev deck against the teaching-materials-style slide rules.
+"""Check a built Slidev deck against the slidev-decks skill rules.
 
 Walks every slide and every click step with the arrow key and reports:
   outside      element runs past the slide edge

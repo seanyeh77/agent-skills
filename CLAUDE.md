@@ -26,8 +26,8 @@
 
 ## 修改與發佈
 
-1. 改 skill，升它的 `plugin.json` 的 `version`。
+1. 改 skill。`<!-- shared:… -->` 之間的文字改 plugin 的 `shared/`，再跑 `scripts/sync_shared.py`。然後升它的 `plugin.json` 的 `version`。
 2. `scripts/check.sh` 通過後 commit，使用者同意後用 `scripts/push.sh` 推送。
 3. 字數上限在 `scripts/check.sh`，只降不升。
 
-`teaching-materials-style` 太長：對話壓縮後每個 skill 只保留前 5,000 token，後面的規則會消失。優先把它可檢查的規則搬進 `check_slides.py` 後從文字刪掉。
+對話壓縮後每個 skill 只保留前 5,000 token，後面的規則會消失；`scripts/check.sh` 會列出哪些章節在那之後。重要的放前面，共用的文字放最後。`slidev-decks` 和 `pptx-decks` 仍然太長：優先把可檢查的規則搬進檢查腳本（Slidev 是 `check_slides.py`），再從文字刪掉。

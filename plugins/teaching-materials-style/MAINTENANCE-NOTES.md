@@ -1,6 +1,6 @@
 # Maintenance notes: teaching-materials-style
 
-For whoever edits this skill. Nothing here is needed to make a deck, so `SKILL.md` does not point to this file. It holds the reasons and history that used to stand between the rules: read the matching entry before changing or removing a rule.
+For whoever edits the skills of this plugin (`slidev-decks`, `pptx-decks`, `motion-canvas`, and `teaching-materials-style` for documents and diagrams; one skill until 1.17.0). Nothing here is needed to make a deck, so no `SKILL.md` points to this file. It holds the reasons and history that used to stand between the rules: read the matching entry before changing or removing a rule.
 
 ## Slidev decks
 
@@ -19,8 +19,8 @@ For whoever edits this skill. Nothing here is needed to make a deck, so `SKILL.m
 
 - `check_slides.py` strips the zero-width characters that KaTeX's text contains before measuring, so a formula is not reported as wrapped or empty. `setup/katex.ts` turns the hidden MathML copy off, because the checker would report it as clipped text.
 - `--expect` exists because screenshots from a stale build once showed text that had already been fixed.
-- Address of the checker for a machine without the skill: https://raw.githubusercontent.com/seanyeh77/agent-skills/main/plugins/teaching-materials-style/skills/teaching-materials-style/scripts/check_slides.py
-- Address of the skill folder with the templates: https://github.com/seanyeh77/agent-skills/tree/main/plugins/teaching-materials-style/skills/teaching-materials-style
+- Address of the checker for a machine without the skill: https://raw.githubusercontent.com/seanyeh77/agent-skills/main/plugins/teaching-materials-style/skills/slidev-decks/scripts/check_slides.py
+- Address of the skills with their templates: https://github.com/seanyeh77/agent-skills/tree/main/plugins/teaching-materials-style/skills
 
 ## Motion Canvas
 

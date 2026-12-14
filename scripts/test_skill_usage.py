@@ -45,7 +45,7 @@ class Usage(unittest.TestCase):
     def test_late_typed_load_and_check(self):
         out = self.run_on([
             ev(1, "assistant", use("Write", file_path="/work/a.md"), 9000),
-            ev(2, "user", "<command-name>/teaching-materials-style</command-name>"),
+            ev(2, "user", "<command-name>/slidev-decks</command-name>"),
             ev(3, "assistant", use("Bash", command="python3 s/check_slides.py deck"), 9000),
         ])
         self.assertRegex(out, r"after first write +refs - +check 1 +replies 0\n")

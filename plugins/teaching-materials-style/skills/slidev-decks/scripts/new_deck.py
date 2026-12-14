@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scaffold a new Slidev deck with the teaching-materials-style defaults and its planning files.
+"""Scaffold a new Slidev deck with the slidev-decks defaults and its planning files.
 
     uv run --no-project python new_deck.py <slides_dir> <name> [--title TITLE] [--class CLS]
     uv run --no-project python new_deck.py --check OUTLINE-<name>.md
