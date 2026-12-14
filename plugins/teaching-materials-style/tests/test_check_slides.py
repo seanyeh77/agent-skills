@@ -4,7 +4,7 @@
 Starts itself again through uv when Playwright is missing, and uses the newest Chromium in Playwright's
 cache, or the one named in CHROME. Without uv or Chromium it fails; a skipped check must not look like a pass.
 """
-import contextlib, functools, glob, http.server, importlib.util, io, json, os, shutil, subprocess, sys, tempfile, threading, unittest
+import contextlib, functools, glob, http.server, importlib.util, io, json, os, shutil, subprocess, sys, tempfile, threading, time, unittest
 from pathlib import Path
 
 PLAYWRIGHT = "playwright==1.66.0"
@@ -174,6 +174,150 @@ class Browser(unittest.TestCase):
         self.each("reference", bad=[p % "把上例的數字代入", p % "見前面的表"], good=[p % "以上例子都適用"])
         self.assertIn("reference", cs.WARNINGS)
 
+    def click(self, body, action, settle=300):
+        """Motion findings [kind, detail, text] of one click: `action` is the script the click runs."""
+        self.page.set_content('<body style="margin:0;font-size:40px">' + SLIDE % body)
+        self.page.evaluate(cs.MOTION_JS)
+        self.page.evaluate("__motion.start()")
+        self.page.evaluate("() => { const $ = (s) => document.querySelector(s); " + action + " }")
+        return [r[:3] for r in self.page.evaluate("(ms) => __motion.finish(ms)", settle)]
+
+    def clicks(self, body, action):
+        return sorted({r[0] for r in self.click(body, action)})
+
+    COLOR = '<p id="a" style="color:#0000;%s">text</p>'
+    SHOW = "$('#a').style.color = '#171512'"
+
+    def test_snap_color(self):
+        self.assertEqual(self.click(self.COLOR % "", self.SHOW), [["snap", "color of p", "text"]])
+        self.assertEqual(self.clicks(self.COLOR % "transition:color .1s", self.SHOW), ["snap"])
+        self.assertEqual(self.clicks(self.COLOR % "transition:color .35s", self.SHOW), [])
+        # inherited: the transition is on the parent
+        self.assertEqual(self.clicks('<div id="a" style="color:#999;transition:color .35s"><p>text</p></div>', self.SHOW), [])
+
+    def test_snap_opacity(self):
+        for css, want in (("", ["snap"]), ("transition:opacity .1s", ["snap"]), ("transition:opacity .35s", [])):
+            with self.subTest(css):
+                self.assertEqual(self.clicks(f'<div id="a" style="opacity:0;{css}"><p>text</p></div>', "$('#a').style.opacity = 1"), want)
+                self.assertEqual(self.clicks(f'<div id="a" style="{css}"><p>text</p></div>', "$('#a').style.opacity = 0"), want)
+        # what leaves may be a little faster than what comes
+        for old, new, want in ((1, 0, []), (0, 1, ["snap"])):
+            self.assertEqual(self.clicks(f'<p id="a" style="opacity:{old};transition:opacity .12s">text</p>', f"$('#a').style.opacity = {new}"), want)
+        # a whole group is one finding, named after the element that changed
+        self.assertEqual(self.click('<div id="a" class="g" style="opacity:0"><p>one</p><p>two</p></div>', "$('#a').style.opacity = 1"),
+                         [["snap", "opacity of div.g", "onetwo"]])
+
+    def test_snap_fill_stroke_and_background(self):
+        svg = '<svg width="1800" height="800"><rect id="a" width="900" height="500" style="fill:#eee;stroke:#333;stroke-width:2;%s"/></svg>'
+        for change in ("fill = '#6eea9e'", "stroke = '#c53228'", "strokeWidth = '5px'"):
+            with self.subTest(change):
+                self.assertEqual(self.clicks(svg % "", "$('#a').style." + change), ["snap"])
+                self.assertEqual(self.clicks(svg % "transition:all .35s", "$('#a').style." + change), [])
+        box = '<div id="a" style="width:300px;height:99px;background:#fff;%s"></div>'
+        self.assertEqual(self.clicks(box % "", "$('#a').style.background = '#6eea9e'"), ["snap"])
+        self.assertEqual(self.clicks(box % "transition:background-color .35s", "$('#a').style.background = '#6eea9e'"), [])
+
+    def test_snap_of_elements_that_come_and_go(self):
+        style = "<style>@keyframes in { from { opacity: 0 } } .in { animation: in .3s }</style>"
+        add = "$('#a').insertAdjacentHTML('beforeend', '<p class=\"%s\">new</p>')"
+        self.assertEqual(self.click('<div id="a"><p>old</p></div>', add % ""), [["snap", "opacity of p", "new"]])
+        self.assertEqual(self.clicks(style + '<div id="a"><p>old</p></div>', add % "in"), [])
+        self.assertEqual(self.clicks('<p>old</p><p id="a" style="display:none">new</p>', "$('#a').style.display = ''"), ["snap"])
+        self.assertEqual(self.clicks('<svg width="1800" height="800">\n <text y="50">one</text>\n <!----> <text y="99" id="a" style="display:none">two</text>\n</svg>',
+                                     "$('#a').style.display = ''"), ["snap"])
+        self.assertEqual(self.clicks('<p>old</p><p id="a">gone</p>', "$('#a').remove()"), ["snap"])
+
+    def test_no_snap_for_script_driven_fade(self):
+        fade = "const t0 = performance.now(); const f = () => { const k = Math.min(1, (performance.now() - t0) / %d); $('#a').style.opacity = k; if (k < 1) requestAnimationFrame(f) }; f()"
+        self.assertEqual(self.clicks('<p id="a" style="opacity:0">text</p>', fade % 400), [])
+        self.assertEqual(self.clicks('<p id="a" style="opacity:0">text</p>', fade % 60), ["snap"])
+
+    def test_text_replacement_is_no_snap(self):
+        self.assertEqual(self.clicks('<p id="a">Step 1 of 4</p>', "$('#a').textContent = 'Step 2 of 4'"), [])
+        self.assertEqual(self.clicks('<p id="a">one <b>bold</b> caption</p>', "$('#a').innerHTML = 'another <code>caption</code> here'"), [])
+        self.assertEqual(self.clicks('<div class="term"><pre id="a" class="term-body"><div>$ ls</div></pre></div>', "$('#a').innerHTML = '<div>$ ls</div><div>a.txt</div>'"), [])
+        self.assertEqual(self.clicks('<canvas id="a" width="900" height="600"></canvas>', "$('#a').style.opacity = .5"), [])
+        stack = """<style>.o{grid-area:1/1;opacity:0;visibility:hidden;transition:opacity .15s, visibility 0s .15s}
+          .cur{opacity:1;visibility:visible;transition:opacity .3s .15s, visibility 0s .15s}</style>
+          <div style="display:grid"><p class="o cur" id="a">one line</p><p class="o" id="b">another line</p></div>"""
+        self.assertEqual(self.clicks(stack, "$('#a').classList.remove('cur'); $('#b').classList.add('cur')"), [])
+
+    def test_shift(self):
+        fig = '<div id="a" style="height:200px;%s"></div><p>caption</p>'
+        self.assertEqual(self.click(fig % "", "$('#a').style.height = '225px'"), [["shift", "p moves 25 px", "caption"]])
+        # pushed slowly by something else is still pushed
+        self.assertEqual(self.clicks(fig % "transition:height .35s", "$('#a').style.height = '225px'"), ["shift"])
+        self.assertEqual(self.clicks(fig % "", "$('#a').style.height = '200.6px'"), [])
+        self.assertEqual(self.clicks(fig % "", "$('#a').style.height = '225px'; $('p').textContent = 'other'"), [])
+
+    def test_shift_of_a_frame_whose_words_change(self):
+        focus = '<div style="display:grid;grid-template-columns:%s 1fr"><p id="a">one</p><div id="b" style="border-left:3px solid #333">first</div></div>'
+        change = "$('#a').style.fontWeight = 700; $('#b').textContent = 'second'"
+        self.assertEqual(self.clicks(focus % "max-content", change), ["shift"])
+        self.assertEqual(self.clicks(focus % "440px", change), [])
+        # drawn again, with an animation of its own
+        again = "$('#a').style.fontWeight = 700; $('#b').outerHTML = '<div style=\"border-left:3px solid #333;animation:in .25s\">second</div>'"
+        style = "<style>@keyframes in { from { opacity: 0; transform: translateY(12px) } }</style>"
+        self.assertEqual(self.clicks(style + focus % "max-content", again), ["shift"])
+        self.assertEqual(self.clicks(style + focus % "440px", again), [])
+
+    def test_dense_figure_is_a_warning(self):
+        fig = '<div class="sd" style="font-size:24px"><p>WORDS</p><p style="visibility:hidden">' + "word " * 200 + '</p></div>'
+        self.each("dense", bad=[fig.replace("WORDS", "word " * 120)], good=[fig.replace("WORDS", "word " * 100)])
+        self.assertIn("dense", cs.WARNINGS)
+
+    def test_movement_on_purpose_is_no_shift(self):
+        bar = '<svg width="1800" height="800"><rect id="a" y="9" height="80" style="x:0px;width:200px;%s"/></svg>'
+        move = "$('#a').style.x = '600px'; $('#a').style.width = '300px'"
+        self.assertEqual(self.clicks(bar % "transition:x .6s, width .6s", move), [])
+        self.assertEqual(self.clicks(bar % "", move), ["shift"])
+        card = '<div id="a" style="%s"><p>text</p></div>'
+        self.assertEqual(self.clicks(card % "transition:transform .35s", "$('#a').style.transform = 'translateX(200px)'"), [])
+        self.assertEqual(self.clicks('<div data-busy id="a" style="height:200px"></div><div data-busy><p>text</p></div>',
+                                     "$('#a').style.height = '300px'; setTimeout(() => document.querySelectorAll('[data-busy]').forEach(e => e.removeAttribute('data-busy')), 300)"), [])
+
+    def test_text_that_stays_in_a_changing_box_is_no_shift(self):
+        line = '<pre class="slidev-code"><span id="a" style="display:block;transition:background-color .35s"><span>return 0</span></span></pre>'
+        self.assertEqual(self.clicks(line, "$('#a').style.cssText += 'margin:0 -32px;padding:0 32px;background:#e3f2ef'"), [])
+        for align in ("left", "center"):
+            self.assertEqual(self.clicks(f'<p id="a" style="text-align:{align}">the same text</p>', "$('#a').style.fontWeight = 700"), [])
+
+    def test_checks_wait_for_the_end_of_a_playback(self):
+        play = "setTimeout(() => { $('#b').style.opacity = 1; $('#a').removeAttribute('data-busy') }, 2000)"
+        body = '<div id="a" data-busy><p id="b" style="opacity:0;transition:opacity .35s">result</p></div>'
+        t0 = time.monotonic()
+        self.assertEqual(self.clicks(body, play), [])
+        self.assertTrue(2.3 < time.monotonic() - t0 < 5)
+        self.assertEqual(self.page.evaluate("getComputedStyle(document.querySelector('#b')).opacity"), "1")
+        # timed phases without data-busy: up to 250 ms apart they are followed too
+        phases = "let n = 0; const id = setInterval(() => { $('#a').textContent = 'phase ' + ++n; if (n === 8) clearInterval(id) }, 200)"
+        self.assertEqual(self.clicks('<p id="a">phase 0</p>', phases), [])
+        self.assertEqual(self.page.inner_text("#a"), "phase 8")
+
+    def test_a_blinking_cursor_does_not_hold_the_check(self):
+        t0 = time.monotonic()
+        self.assertEqual(self.clicks('<style>@keyframes b { 50% { opacity: 0 } }</style><p>$ <i style="display:inline-block;width:20px;height:40px;background:#027874;animation:b 1s step-end infinite"></i></p>', ""), [])
+        self.assertLess(time.monotonic() - t0, 2)
+
+    def test_overlap(self):
+        def two(a, b):
+            box = '<div style="position:absolute;width:300px;height:200px;font-size:40px;%s">text</div>'
+            return box % ("left:100px;top:100px;background:#eee;" + a) + box % ("left:350px;top:250px;" + b)
+        self.each("overlap", bad=[two("", "background:#fff;border:2px solid #333"), two("", "background:#ddd")],
+                  good=[two("", "border:5px solid #027874"), two("", "background:#ddd;opacity:0"), two("", "background:#ddd;left:399px"),
+                        two("", "background:#ddd;visibility:hidden"), two("", ""),
+                        '<div style="position:absolute;inset:0;background:#fff"></div><div style="position:absolute;bottom:0;width:900px;height:7px;background:#027874"></div>',
+                        '<div style="background:#eee;width:500px;height:300px"><div style="background:#fff;width:300px;height:200px"></div></div>',
+                        # the marker around a cell
+                        '<div style="position:relative"><div style="width:300px;height:96px;background:#eee"></div>'
+                        '<div style="position:absolute;inset:0 auto auto 0;width:300px;height:96px;border:5px solid #027874"></div></div>'])
+        self.assertNotIn("overlap", cs.WARNINGS)
+
+    def test_terminal_sizes(self):
+        def term(cls, px):
+            return f'<div class="term{cls}"><pre class="term-body" style="font-size:{px}px">$ ls</pre></div>'
+        self.each("size", bad=[term("", 40), term(" big", 29), term(" big", 46)], good=[term("", 29), term(" big", 40)])
+
     def test_theme_pass_reads_every_color_form(self):
         for c in ("#0f766e", "color-mix(in srgb, #0f766e 80%, black)", "color-mix(in srgb, #0f766e 40%, transparent)",
                   "oklch(from #0f766e l c h)"):
@@ -288,6 +432,26 @@ class Files(unittest.TestCase):
         r = run("good", "--theme")
         self.assertIn("no accent picker", r.stdout)
         self.assertEqual([x["kind"] for x in json.loads(run("bad", "--json").stdout)], ["small", "small"])
+
+        # Slide 2 of "moves": a result that switches on at click 1 and a figure that grows at both clicks.
+        # "still" shows another end state to a viewer with reduced motion.
+        moves = """<meta charset=utf-8><body style="margin:0;font-size:40px">
+          <div class="slidev-page-1" style="width:1920px;height:1080px"><p>slide 1</p></div>
+          <div class="slidev-page-2" style="width:1920px;height:1080px;display:none"><p id="r" style="opacity:0;transition:opacity %s">result</p><div id="f" style="height:100px"></div><p>caption</p></div>
+          <script>
+          const states = ['1', '2', '2?clicks=1', '2?clicks=2'], $ = (s) => document.querySelector(s); let i = 0
+          addEventListener('keydown', () => { if (i === 3) return; i++; location.hash = '#/' + states[i]
+            if (i === 1) { $('.slidev-page-1').style.display = 'none'; $('.slidev-page-2').style.display = '' }
+            if (i === 2) $('#r').style.opacity = 1
+            if (i > 1 && %s) $('#f').style.height = 100 + 20 * i * i + 'px' })
+        </script>"""
+        (self.dir / "moves").mkdir(); (self.dir / "still").mkdir()
+        (self.dir / "moves" / "index.html").write_text(moves % ("0s", "true"), encoding="utf-8")
+        (self.dir / "still" / "index.html").write_text(moves % (".35s", "matchMedia('(prefers-reduced-motion: reduce)').matches"), encoding="utf-8")
+        self.assertEqual([(x["slide"], x["click"], x["kind"], x["detail"], x["text"]) for x in json.loads(run("moves", "--json").stdout)],
+                         [(2, "1,2", "shift", "p moves 100 px", "caption"), (2, "1", "snap", "opacity of p", "result")])
+        self.assertEqual(run("still").returncode, 0)
+        self.assertEqual({x["kind"] for x in json.loads(run("still", "--reduced-motion", "--json").stdout)}, {"reduced"})
 
 
 if __name__ == "__main__":

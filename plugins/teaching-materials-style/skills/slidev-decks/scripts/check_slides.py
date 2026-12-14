@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Check a built Slidev deck against the slidev-decks skill rules.
 
-Walks every slide and every click step with the arrow key and reports:
+Walks every slide and every click step with the arrow key, waits until each step has played to its end (no running
+animation, no [data-busy], no change for 250 ms; at least --settle, at most 6 s longer) and reports:
   outside      element runs past the slide edge
   clipped      content cut off inside a box with hidden overflow
   wrap         heading, quiz question, table header, row label (tables and rows layouts), focus item,
@@ -9,9 +10,18 @@ Walks every slide and every click step with the arrow key and reports:
   dim          visible text with opacity below 0.95
   small        visible text under 22 px (footer and chapter label excepted)
   table        table header smaller than its body, colored or thick-ruled table header
-  size         title, code block or terminal text off the size spec (54, 31, 29 px)
+  size         title, code block or terminal text off the size spec (54, 31, 29 px; 40 px in .term.big)
   diagram      diagram or picture smaller than 70 % of the content width and height (in the definition layout,
                of the right-hand column)
+  snap         a click changes the opacity, color, background, fill, stroke or stroke width of something visible
+               in less than 150 ms (120 ms for something that leaves). Not reported: words replaced by other
+               words, terminal output, canvas, iframe, ::before, ::after
+  shift        something that stays on screen with the same text moves by more than 1 px, or the frame around
+               changed words does. Not reported: an element that animates its own position, and [data-busy]
+  overlap      two filled boxes over each other by more than 2 px, neither inside the other in the page.
+               Not checked: frames without a fill, inline labels, inside an SVG
+  busy         [data-busy] is still set 6 s after the step began: a playback that never ends
+  dense        (warning) more than 450 characters visible at once in a step-by-step figure (.sd)
   statement    statement sentence wrapped in a card, shadow, box or colored bar
   quiz-icon    icon or check mark on a quiz option
   symbol       special symbols: circled numbers, arrows, check marks outside code and terminal output; full-width brackets or slash
@@ -36,13 +46,14 @@ Walks every slide and every click step with the arrow key and reports:
                --outline): a different number of slides, a slide marked animated with no click step, a slide
                with click steps marked static, a static slide with no reason, a click count different from the
                OUTLINE's steps column (header containing 步數 or clicks), or no --outline at all
+  reduced      (with --reduced-motion) a step ends in another picture for a viewer with reduced motion
   theme        (with --theme) no accent picker in the nav bar, or a color that does not follow the viewer's
                accent: the deck is loaded with a test accent (紅 #c53228) and every element, SVG included,
                still drawn in the hue of the default accent (or of --old-accent) is reported
 
 Usage:
   npx slidev build --base ./ && npx vite preview --outDir dist --port 4173 &
-  python3 check_slides.py http://localhost:4173/ --outline OUTLINE-<deck>.md [--shots shots/] [--json] [--expect TEXT] [--theme [--old-accent HEX]] [--variant ui]
+  python3 check_slides.py http://localhost:4173/ --outline OUTLINE-<deck>.md [--shots shots/] [--json] [--expect TEXT] [--theme [--old-accent HEX]] [--variant ui] [--reduced-motion]
 
 Warnings are printed but do not fail the deck. The last line is always the count, after the next steps.
 
@@ -230,7 +241,8 @@ CHECK_JS = r"""
   // sizes from the spec (px on the 1920 canvas): title 54, code 31, terminal 29
   const lay = page.querySelector('.slidev-layout');
   const content = lay && !/tb-(cover|section|statement|end|bento|obj)\b/.test(lay.className);
-  const spec = [[content ? '.slidev-layout > h1, .tb-head > h1, .tb-title > h1' : null, 54, 'title'], ['.slidev-code', 31, 'code'], ['.term-body', 29, 'terminal']];
+  const spec = [[content ? '.slidev-layout > h1, .tb-head > h1, .tb-title > h1' : null, 54, 'title'], ['.slidev-code', 31, 'code'],
+    ['.term-body:not(.term.big .term-body)', 29, 'terminal'], ['.term.big .term-body', 40, 'big terminal']];
   for (const [sel, want, name] of spec) {
     if (!sel) continue;
     const el = [...page.querySelectorAll(sel)].find(e => e.getBoundingClientRect().width && visible(e));
@@ -248,6 +260,27 @@ CHECK_JS = r"""
     const col = d.closest('.def-body');
     const areaW = col ? col.getBoundingClientRect().width / sc : 1760;
     if (w < areaW * 0.7 && h < 720 * 0.7) out.push(['diagram', Math.round(w) + ' x ' + Math.round(h) + ' px, under 70 % of the content area', d.getAttribute('src') || 'svg']);
+  }
+  // Two filled boxes over each other. A frame without a fill may mark what is under it; inline labels are text.
+  const boxes = [];
+  for (const el of page.querySelectorAll('*')) {
+    if (el.closest('svg') && el.tagName !== 'svg') continue;
+    const c = getComputedStyle(el);
+    if (c.display.startsWith('inline') || alpha(c.backgroundColor) < 0.5 || !visible(el) || opacityOf(el) < 0.05) continue;
+    const r = el.getBoundingClientRect();
+    const b = { el, l: r.left, t: r.top, r: r.right, b: r.bottom };
+    for (let e = el.parentElement; e && page.contains(e); e = e.parentElement) {
+      if (getComputedStyle(e).overflow === 'visible') continue;
+      const q = e.getBoundingClientRect();
+      b.l = Math.max(b.l, q.left); b.t = Math.max(b.t, q.top); b.r = Math.min(b.r, q.right); b.b = Math.min(b.b, q.bottom);
+    }
+    // the background of the whole slide is no box
+    if (b.r - b.l > 2 && b.b - b.t > 2 && (b.r - b.l) * (b.b - b.t) < S.width * S.height * 0.95) boxes.push(b);
+  }
+  for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) {
+    if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+    const w = (Math.min(a.r, b.r) - Math.max(a.l, b.l)) / sc, h = (Math.min(a.b, b.b) - Math.max(a.t, b.t)) / sc;
+    if (w > 2 && h > 2) out.push(['overlap', cls(b.el) + ' over ' + cls(a.el) + ', ' + Math.round(w) + ' x ' + Math.round(h) + ' px', short(b.el)]);
   }
   if (page.querySelector('.qz-opt svg, .qz-check')) out.push(['quiz-icon', '', '']);
   const txt = page.innerText || '';
@@ -286,9 +319,274 @@ CHECK_JS = r"""
     !e.closest('.katex, .slidev-code, .term-body, pre, code, .slidev-nav') && visible(e) &&
     [...e.childNodes].some(c => c.nodeType === 3 && fx.test(c.textContent)));
   for (const e of plain.slice(0, 6)) out.push(['formula', 'plain-text math, consider KaTeX', short(e)]);
+  // Characters in a step-by-step figure at this step. The user rejected a figure with up to 662 and picked one with
+  // at most 253 for the same content: 450 lies between them.
+  const fig = page.querySelector('.sd');
+  if (fig) {
+    let chars = 0;
+    for (const el of [fig, ...fig.querySelectorAll('*')]) {
+      if (!ownTextOf(el) || el.closest('style, script') || !visible(el) || opacityOf(el) < 0.05) continue;
+      for (const c of el.childNodes) if (c.nodeType === 3) chars += zw(c.textContent).replace(/\s+/g, '').length;
+    }
+    if (chars > 450) out.push(['dense', chars + ' characters in the figure, the limit is 450', '']);
+  }
   const ev = txt.match(/本課程|學員|講師|助教|休息 ?\d+ ?分鐘|今天 ?\d+ ?小時/);
   if (ev) out.push(['event-word', ev[0], '']);
   return out;
+}
+"""
+
+
+# How the picture changes on a click. Installed once per page load: start() before the key press, finish() after it.
+# finish() returns when the step has played to its end, with [kind, detail, text, detail without size, size].
+MOTION_JS = r"""
+() => {
+""" + COLOR_JS + r"""
+  const MIN = 145;      // ms: a change of 150 ms is seen as a change, one of 100 ms as a switch
+  const MIN_OUT = 115;  // ms, for something that leaves: it may make room a little faster (120 ms) than it came
+  const MIN_SEEN = 100; // ms between the first and last intermediate value, for changes a script drives
+  const EVERY = 50;     // ms between samples while a script changes the page
+  const QUIET = 250;    // ms without a change before a step counts as finished
+  const MAX = 6000;     // ms
+  const zw = (t) => String(t || '').replace(/[​-‍⁠﻿]/g, '');
+  const short = (el) => zw(el.textContent).trim().replace(/\s+/g, ' ').slice(0, 40);
+  const ownText = (el) => [...el.childNodes].filter(c => c.nodeType === 3).map(c => zw(c.textContent)).filter(t => t.trim()).join('|');
+  const name = (el) => {
+    const c = String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || '').trim().split(/\s+/)[0];
+    return el.tagName.toLowerCase() + (c ? '.' + c : '');
+  };
+  const SKIP = /^(canvas|iframe|video|style|script|defs|marker|clippath|mask|title|desc)$/i;
+  const SHAPE = /^(rect|circle|ellipse|path|line|polyline|polygon|text|tspan|image|use)$/i;
+  const current = () => {
+    const m = location.hash.match(/^#\/(\d+)/);
+    if (m && document.querySelector('.slidev-page-' + m[1])) return document.querySelector('.slidev-page-' + m[1]);
+    return [...document.querySelectorAll('[class*="slidev-page-"]')].find(e => /slidev-page-\d/.test(e.className) && e.getBoundingClientRect().width) || null;
+  };
+
+  const numberOf = (page) => page && (String(page.className).match(/slidev-page-(\d+)/) || [])[1];
+
+  // Everything the viewer can see on the slide: {element: opacity, colors, own text, place}. What is not in it is invisible.
+  const read = (page) => {
+    const all = new Map();
+    if (!page) return all;
+    const S = page.getBoundingClientRect(), sc = S.width / 1920 || 1, range = document.createRange();
+    const walk = (el, path, above, parent) => {
+      if (SKIP.test(el.tagName)) return;
+      const cs = getComputedStyle(el);
+      const op = above * +cs.opacity;
+      if (cs.display === 'none' || op < 0.01) return;
+      const texts = [...el.childNodes].filter(c => c.nodeType === 3 && zw(c.textContent).trim());
+      const svg = el instanceof SVGElement && el.tagName !== 'svg';
+      const r = { el, path, parent, op: cs.visibility === 'visible' ? op : 0, text: ownText(el), color: cs.color };
+      if (svg) Object.assign(r, { fill: cs.fill, stroke: cs.stroke, sw: parseFloat(cs.strokeWidth) || 0 });
+      else r.bg = cs.backgroundColor;
+      const border = !svg && ['Top', 'Right', 'Bottom', 'Left'].some(k => parseFloat(cs['border' + k + 'Width']) > 0 && alpha(cs['border' + k + 'Color']) > 0.05);
+      r.box = svg ? SHAPE.test(el.tagName) : border || alpha(r.bg) > 0.05 || cs.backgroundImage !== 'none' || el.tagName === 'IMG';
+      // Text is measured by its glyphs: a highlighted code line grows while its text stays. A box around text
+      // only counts when its words changed (frame); otherwise the text tells whether it moved.
+      let b = null;
+      if (texts.length) {
+        const q = texts.flatMap(t => { range.selectNodeContents(t); return [...range.getClientRects()]; }).filter(x => x.width);
+        if (q.length) b = [Math.min(...q.map(x => x.left)), Math.min(...q.map(x => x.top)), Math.max(...q.map(x => x.right)), Math.max(...q.map(x => x.bottom))];
+      } else if (r.box && !zw(el.textContent).trim()) {
+        const q = el.getBoundingClientRect();
+        if (q.width || q.height) b = [q.left, q.top, q.right, q.bottom];
+      }
+      if (r.box && !svg && !cs.display.startsWith('inline') && zw(el.textContent).trim()) {
+        const q = el.getBoundingClientRect();
+        r.frame = [(q.left - S.left) / sc, (q.top - S.top) / sc];
+        r.full = zw(el.textContent);
+      }
+      r.at = b && [(b[0] - S.left) / sc, (b[1] - S.top) / sc, (b[2] - S.left) / sc, (b[3] - S.top) / sc];
+      all.set(el, r);
+      let i = 0;
+      for (const c of el.children) walk(c, path + '/' + c.tagName + i++, op, el);
+    };
+    walk(page, '', 1, null);
+    return all;
+  };
+
+  let run = null;
+  const noteAnimation = (el, props, ms, endless) => {
+    if (!run) return;
+    if (endless) { run.endless.add(el); return; }
+    if (!run.moves.has(el)) run.moves.set(el, {});
+    const m = run.moves.get(el);
+    for (const k of props) m[k] = Math.max(m[k] || 0, ms);
+  };
+  const readAnimations = () => {
+    let running = false;
+    for (const a of document.getAnimations()) {
+      const el = a.effect && a.effect.target;
+      if (!el || a.effect.pseudoElement || !(a.playState === 'running' || a.pending)) continue;
+      const t = a.effect.getComputedTiming();
+      const props = a.transitionProperty ? [a.transitionProperty]
+        : [...new Set(a.effect.getKeyframes().flatMap(k => Object.keys(k)))].filter(k => !['offset', 'computedOffset', 'easing', 'composite'].includes(k)).map(k => k.replace(/[A-Z]/g, c => '-' + c.toLowerCase()));
+      noteAnimation(el, props, t.duration, t.iterations === Infinity);
+      if (t.iterations !== Infinity && run.page && run.page.contains(el)) running = true;
+    }
+    return running;
+  };
+  // On a busy machine a whole transition may pass between two frames; its end event still tells how long it was.
+  addEventListener('transitionend', (e) => { if (!e.pseudoElement) noteAnimation(e.target, [e.propertyName], e.elapsedTime * 1000); }, true);
+  addEventListener('animationend', (e) => { if (!e.pseudoElement) noteAnimation(e.target, ['*'], e.elapsedTime * 1000); }, true);
+
+  const onMutations = (list) => {
+    if (!run) return;
+    for (const m of list) {
+      const t = m.target;
+      if (m.type === 'attributes' && t.getAttribute(m.attributeName) === m.oldValue) continue;
+      run.dirty = true;
+      const el = t.nodeType === 1 ? t : t.parentElement;
+      if (m.type === 'attributes' && m.attributeName !== 'class') run.driven.set(el, (run.driven.get(el) || 0) + 1);
+      if (run.page && run.page.contains(el) && !SKIP.test(el.tagName)) run.changed = performance.now();
+    }
+  };
+  const tick = () => {
+    const me = run;
+    if (!me || me.done) return;
+    const now = performance.now();
+    me.page = current();
+    if (readAnimations()) me.changed = now;
+    me.busy = false;
+    for (const el of me.page ? [me.page, ...me.page.querySelectorAll('[data-busy]')] : []) {
+      if (el.hasAttribute('data-busy') && el.dataset.busy !== 'false') { me.busyEls.add(el); me.busy = true; }
+    }
+    if (me.dirty && now - me.sampled >= EVERY && numberOf(me.page) === me.number) {
+      me.dirty = false;
+      me.sampled = now;
+      me.samples.push([document.timeline.currentTime, read(me.page)]);
+    }
+    if (me.until !== undefined && (now > me.until && !me.busy && now - me.changed > QUIET || now > me.until + MAX)) {
+      me.done = true;
+      me.end();
+    } else requestAnimationFrame(tick);
+  };
+
+  const start = () => {
+    const page = current(), now = performance.now();
+    run = { page, number: numberOf(page), before: read(page), samples: [], moves: new Map(), endless: new Set(), driven: new Map(), busyEls: new Set(),
+            sampled: now, changed: now, dirty: false, busy: false };
+    run.watch = new MutationObserver(onMutations);
+    run.watch.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeOldValue: true });
+    requestAnimationFrame(tick);
+  };
+
+  const OPACITY = ['*', 'opacity', 'transform', 'translate', 'scale', 'clip-path'];
+  const KIND = { color: ['*', 'color'], background: ['*', 'background-color'], fill: ['*', 'fill', 'color'], stroke: ['*', 'stroke', 'color'], 'stroke-width': ['*', 'stroke-width'] };
+  const MOVE = ['transform', 'translate', 'scale', 'rotate', 'offset-distance', 'left', 'top', 'right', 'bottom', 'x', 'y', 'cx', 'cy'];
+  const MOVE_SELF = [...MOVE, 'width', 'height', 'd', 'r'];
+
+  const compare = () => {
+    const { before, samples, moves, endless, driven, busyEls } = run;
+    const page = run.page, out = [];
+    // by number, not by element: the first page change of a deck draws every page again
+    if (!page || !before.size || numberOf(page) !== run.number) return out;
+    const after = read(page);
+    const up = (el, f) => { for (let e = el; e && e !== page.parentElement; e = e.parentElement) if (f(e)) return true; return false; };
+    const took = (el, props, self, min = MIN) => {
+      const has = (e) => moves.has(e) && props.some(k => moves.get(e)[k] >= min);
+      return self ? has(el) : up(el, has);
+    };
+    // intermediate values in the samples, for changes driven by a script
+    const seen = (el, between) => {
+      const t = samples.filter(([, m]) => m.has(el) && between(m.get(el))).map(x => x[0]);
+      return t.length > 1 && t[t.length - 1] - t[0] >= MIN_SEEN;
+    };
+    const px = (c) => { const v = rgba(c); return v ? [v[0] * v[3], v[1] * v[3], v[2] * v[3], v[3] * 255] : [0, 0, 0, 0]; };
+    const dist = (a, b) => a === b ? 0 : Math.max(...px(a).map((v, i) => Math.abs(v - px(b)[i])));
+
+    // Same element before and after. One that was drawn again (v-html, a new key) is paired by its place in the tree.
+    const gone = new Map();
+    for (const [el, r] of before) if (!page.contains(el)) gone.set(r.path, r);
+    const pairs = [];
+    for (const [el, a] of after) {
+      let b = before.get(el);
+      if (!b && gone.has(a.path)) { b = gone.get(a.path); gone.delete(a.path); }
+      pairs.push([b, a]);
+    }
+    const pairOf = new Map(pairs.map(([b, a]) => [a.el, b]));
+    for (const [el, b] of before) if (page.contains(el) && !after.has(el)) pairs.push([b, null]);
+    for (const b of gone.values()) pairs.push([b, null]);
+
+    const codeLike = '.term-body, .shiki-magic-move-container';
+    const found = new Set();
+    const add = (kind, what, el, size) => {
+      const key = kind + what;
+      if (!found.has(key)) out.push([kind, what, short(el), size || 0]);
+      found.add(key);
+    };
+    for (const [b, a] of pairs) {
+      const r = a || b, el = r.el;
+      const bo = b ? b.op : 0, ao = a ? a.op : 0;
+      if (Math.max(bo, ao) < 0.05 || up(el, e => endless.has(e)) || !(r.text || r.box)) continue;
+      const sameText = b && a && b.text === a.text;
+      if (Math.abs(ao - bo) > 0.05) {
+        // the topmost element whose opacity changed along
+        let top = r;
+        const side = a ? after : before;
+        while (top.parent && side.has(top.parent)) {
+          const p = side.get(top.parent), q = a ? pairOf.get(p.el) : after.get(p.el);
+          if (Math.abs(p.op - (q ? q.op : 0)) <= 0.05) break;
+          top = p;
+        }
+        const parent = top.parent, gains = a && !b && !before.has(el), leaves = b && !a && !page.contains(el);
+        // words that replace other words, and what a terminal prints
+        if ((gains || leaves) && (el.closest(codeLike) || (parent && pairOf.get(parent) && pairOf.get(parent).text !== ownText(parent)))) continue;
+        if (!took(el, OPACITY, false, ao < 0.05 ? MIN_OUT : MIN) && !seen(el, m => m.op > Math.min(ao, bo) + 0.02 && m.op < Math.max(ao, bo) - 0.02)) add('snap', 'opacity of ' + name(top.el), top.el);
+        continue;
+      }
+      if (!a || !b) continue;
+      const svg = a.fill !== undefined;
+      const colors = [];
+      if (a.text && sameText && !svg) colors.push(['color', 'color']);
+      if (!svg) colors.push(['background', 'bg']);
+      if (svg && a.box && (!a.text || sameText)) colors.push(['fill', 'fill'], ['stroke', 'stroke']);
+      for (const [kind, k] of colors) {
+        if (dist(a[k], b[k]) <= 8 || (k === 'stroke' && !a.sw && !b.sw)) continue;
+        if (!took(el, KIND[kind], kind === 'background') && !seen(el, m => dist(m[k], a[k]) > 4 && dist(m[k], b[k]) > 4)) add('snap', kind + ' of ' + name(el), el);
+      }
+      const drawn = (m) => alpha(m.stroke) > 0.05;
+      if (svg && a.box && Math.abs(a.sw - b.sw) > 0.5 && drawn(a) && drawn(b)
+          && !took(el, KIND['stroke-width']) && !seen(el, m => m.sw !== a.sw && m.sw !== b.sw)) add('snap', 'stroke-width of ' + name(el), el);
+
+      if (bo < 0.05 || ao < 0.05 || up(el, e => busyEls.has(e))) continue;
+      // something drawn again comes in with its own animation, which does not carry it from its old place
+      const same = b.el === el;
+      let kept = el;
+      while (kept && !before.has(kept)) kept = kept.parentElement;
+      const moved = (d) => {
+        if (d <= 1 || same && took(el, MOVE_SELF, true) || kept && took(kept, MOVE)) return;
+        if (up(el, e => (driven.get(e) || 0) > 2) && a.at && b.at && seen(el, m => m.at && [0, 1].some(i => Math.abs(m.at[i] - a.at[i]) > 1 && Math.abs(m.at[i] - b.at[i]) > 1))) return;
+        const was = out.find(r => r[0] === 'shift' && r[1] === name(el) + ' moves');
+        if (was) was[3] = Math.max(was[3], d);
+        else add('shift', name(el) + ' moves', el, d);
+      };
+      if (a.frame && b.frame && a.full !== b.full) moved(Math.max(...[0, 1].map(i => Math.abs(a.frame[i] - b.frame[i]))));
+      if (!a.at || !b.at || !sameText) continue;
+      // bold text or a longer bar grows from its edge or its center: that edge or center has to stay
+      const off = (i) => Math.min(Math.abs(a.at[i] - b.at[i]), Math.abs(a.at[i + 2] - b.at[i + 2]), Math.abs(a.at[i] + a.at[i + 2] - b.at[i] - b.at[i + 2]) / 2);
+      moved(Math.max(off(0), off(1)));
+    }
+    return out;
+  };
+
+  const finish = async (settle) => {
+    const me = run;
+    await new Promise(ok => { me.end = ok; me.until = performance.now() + settle; });
+    me.watch.disconnect();
+    const out = compare();
+    if (me.busy) out.push(['busy', 'data-busy is still set ' + (MAX + settle) / 1000 + ' s after the click', '', 0]);
+    return out.map(([k, d, t, n]) => [k, n ? d + ' ' + +n.toFixed(1) + ' px' : d, t, d, n]);
+  };
+  // The end state as text, to compare a run with reduced motion
+  const state = () => {
+    const all = read(current());
+    const endless = new Set(document.getAnimations().filter(a => a.effect && a.effect.getComputedTiming().iterations === Infinity).map(a => a.effect.target));
+    return [...all.values()].filter(r => r.op >= 0.05 && (r.text || r.box) && !endless.has(r.el))
+      .map(r => [name(r.el), r.text, r.op.toFixed(1), r.fill || '', r.stroke || '', r.bg || '', r.color, (r.at || []).map(Math.round).join(' ')]);
+  };
+  window.__motion = { start, finish, state };
 }
 """
 
@@ -385,9 +683,46 @@ async def theme_pass(base, chrome, settle, old):
     return problems
 
 
-async def run(base, shots, chrome, settle, expect=None, variant='teaching'):
+def slide_and_click(url, n):
+    """Slide number and click of a deck address; n when the address holds a name instead of a number."""
+    m = url.split('#/')[1].split('?')[0]
+    return int(m) if m.isdigit() else n, url.split('clicks=')[1] if 'clicks=' in url else '0'
+
+
+async def reduced_pass(base, chrome, settle, ends):
+    """Walk the deck as a viewer with reduced motion: every step must end in the same picture as in `ends`."""
     from playwright.async_api import async_playwright
     problems = {}
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(**({'executable_path': chrome} if chrome else {}))
+        pg = await browser.new_page(viewport={'width': 1920, 'height': 1080}, reduced_motion='reduce')
+        await pg.goto(base.rstrip('/') + '/#/1', wait_until='networkidle')
+        await pg.evaluate("try { localStorage.setItem('deck-transition', 'none') } catch (e) {}")
+        await pg.reload(wait_until='networkidle')
+        await pg.evaluate(MOTION_JS)
+        await pg.wait_for_timeout(settle)
+        n, click = 1, '0'
+        for _ in range(len(ends)):
+            got, want = await pg.evaluate('__motion.state()'), ends.get((n, click), [])
+            if got != want:
+                odd = next((x for x in got + want if (x in got) != (x in want)), ['', ''])
+                problems[(n, 'reduced', f'with reduced motion the step ends differently: {odd[0]}', odd[1][:40])] = click
+            url = pg.url
+            await pg.evaluate('__motion.start()')
+            await pg.keyboard.press('ArrowRight')
+            await pg.evaluate('(ms) => __motion.finish(ms)', settle)
+            if pg.url == url:
+                break
+            n, click = slide_and_click(pg.url, n)
+        await browser.close()
+    return problems
+
+
+async def run(base, shots, chrome, settle, expect=None, variant='teaching', ends=None):
+    from playwright.async_api import async_playwright
+    problems = {}
+    dense = {}
+    motion = {}  # (slide, kind, detail without size): [text, largest size, its detail, clicks]
     found = expect is None
     async with async_playwright() as p:
         kw = {'executable_path': chrome} if chrome else {}
@@ -396,6 +731,7 @@ async def run(base, shots, chrome, settle, expect=None, variant='teaching'):
         await pg.goto(base.rstrip('/') + '/#/1', wait_until='networkidle')
         await pg.evaluate("try { localStorage.setItem('deck-transition', 'none') } catch (e) {}")
         await pg.reload(wait_until='networkidle')
+        await pg.evaluate(MOTION_JS)
         await pg.wait_for_timeout(settle)
         n, guard = 1, 0
         maxclick = {}
@@ -409,21 +745,36 @@ async def run(base, shots, chrome, settle, expect=None, variant='teaching'):
                 print(f'slide {n}: not found', file=sys.stderr)
                 return None
             url = pg.url
-            click = url.split('clicks=')[1] if 'clicks=' in url else '0'
+            click = slide_and_click(url, n)[1]
             maxclick[n] = max(maxclick.get(n, 0), int(click) if click.isdigit() else 0)
             for item in res:
+                if item[0] == 'dense':  # once per slide, for its fullest step
+                    chars = int(item[1].split()[0])
+                    if chars > dense.get(n, (0,))[0]:
+                        dense[n] = (chars, click, item[1])
+                    continue
                 key = (n, item[0], item[1], item[2])
                 problems.setdefault(key, click)
             if shots:
                 await pg.screenshot(path=os.path.join(shots, f's{n:03d}_{click}.png'))
+            if ends is not None:
+                ends[(n, click)] = await pg.evaluate('__motion.state()')
+            await pg.evaluate('__motion.start()')
             await pg.keyboard.press('ArrowRight')
-            await pg.wait_for_timeout(settle)
-            new = pg.url
-            if new == url:
+            moved = await pg.evaluate('(ms) => __motion.finish(ms)', settle)
+            if pg.url == url:
                 break
-            m = new.split('#/')[1].split('?')[0]
-            n = int(m) if m.isdigit() else n
+            n, click = slide_and_click(pg.url, n)
+            for kind, detail, text, what, size in moved:
+                m = motion.setdefault((n, kind, what), [text, size, detail, []])
+                m[3].append(click)
+                if size > m[1]:
+                    m[:3] = text, size, detail
         await browser.close()
+    for n, (_, click, detail) in dense.items():
+        problems[(n, 'dense', detail, '')] = click
+    for (n, kind, _), (text, _, detail, clicks) in motion.items():
+        problems[(n, kind, detail, text)] = ','.join(clicks)
     if not found:
         print(f'--expect: {expect!r} is on no slide: the server may be serving a stale build', file=sys.stderr)
         return None
@@ -496,7 +847,7 @@ def outline_problems(path, maxclick):
 
 
 REFERENCES_URL = 'https://github.com/seanyeh77/agent-skills/blob/main/plugins/teaching-materials-style/skills/slidev-decks/references/'
-WARNINGS = {'formula', 'contrast-bg', 'reference'}
+WARNINGS = {'formula', 'contrast-bg', 'reference', 'dense'}
 
 
 def next_steps(problems, warnings, theme, shots):
@@ -528,18 +879,20 @@ def main():
     ap.add_argument('url', help='address of the built deck, for example http://localhost:4173/')
     ap.add_argument('--shots', help='folder for a screenshot of every slide and click')
     ap.add_argument('--chrome', help='path to a Chrome or Chromium binary')
-    ap.add_argument('--settle', type=int, default=900, help='wait after each step in ms (default 900)')
+    ap.add_argument('--settle', type=int, default=900, help='shortest wait after each step in ms (default 900)')
     ap.add_argument('--json', action='store_true', help='print the problems as JSON')
     ap.add_argument('--expect', help='text that must appear on some slide (exit 2 if not: stale build)')
     ap.add_argument('--theme', action='store_true', help='also check that every accent color follows the viewer\'s choice')
+    ap.add_argument('--reduced-motion', action='store_true', help='also check that every step ends the same for viewers with reduced motion')
     ap.add_argument('--outline', help='OUTLINE-<deck>.md with the per-slide animation analysis (required)')
     ap.add_argument('--variant', choices=['teaching', 'ui'], default='teaching', help='ui: the ui-design-system look, which allows shadows and rounded corners')
     ap.add_argument('--old-accent', action='append', default=[], help='an older accent the deck may still hard-code (hex), repeatable')
     a = ap.parse_args()
     if a.shots:
         os.makedirs(a.shots, exist_ok=True)
+    ends = {} if a.reduced_motion else None
     try:
-        problems = asyncio.run(run(a.url, a.shots, a.chrome, a.settle, a.expect, a.variant))
+        problems = asyncio.run(run(a.url, a.shots, a.chrome, a.settle, a.expect, a.variant, ends))
     except Exception as e:  # noqa: BLE001
         print(f'could not check the deck: {e}', file=sys.stderr)
         sys.exit(2)
@@ -551,6 +904,12 @@ def main():
             problems.update(asyncio.run(theme_pass(a.url, a.chrome, a.settle, a.old_accent)))
         except Exception as e:  # noqa: BLE001
             print(f'could not run the theme pass: {e}', file=sys.stderr)
+            sys.exit(2)
+    if a.reduced_motion:
+        try:
+            problems.update(asyncio.run(reduced_pass(a.url, a.chrome, a.settle, ends)))
+        except Exception as e:  # noqa: BLE001
+            print(f'could not run the pass with reduced motion: {e}', file=sys.stderr)
             sys.exit(2)
     allrows = [{'slide': k[0], 'click': v, 'kind': k[1], 'detail': k[2], 'text': k[3]} for k, v in sorted(problems.items())]
     rows = [r for r in allrows if r['kind'] not in WARNINGS]
