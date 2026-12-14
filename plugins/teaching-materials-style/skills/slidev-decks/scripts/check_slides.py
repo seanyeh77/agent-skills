@@ -63,6 +63,7 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 
 # Any CSS color as [r, g, b, alpha] (0-255, alpha 0-1), or null for none, url() and the like. Painted on a
 # canvas, because Chromium also returns color(srgb ...) and oklch(...) from getComputedStyle, not only rgb().
@@ -489,6 +490,7 @@ def outline_problems(path, maxclick):
     return out
 
 
+REFERENCES_URL = 'https://github.com/seanyeh77/agent-skills/blob/main/plugins/teaching-materials-style/skills/slidev-decks/references/'
 WARNINGS = {'formula', 'contrast-bg', 'reference'}
 
 
@@ -506,6 +508,14 @@ def next_steps(problems, warnings, theme, shots):
     out.append('by hand: every SVG diagram at every click: lines through boxes, overlapping labels, text size and contrast')
     out.append('by hand: conclusions follow from what the slide shows, every number has a source, check_zh.py on the text')
     return out
+
+
+def reference_line(variant):
+    """What to read before the next step. The checker is also downloaded as a single file: then the address."""
+    name = 'ui-variant.md' if variant == 'ui' else 'publish.md'
+    local = Path(__file__).resolve().parent.parent / 'references' / name
+    where = local if local.exists() else REFERENCES_URL + name
+    return f'read {where}: ' + ('the UI look' if variant == 'ui' else 'before deploying, or with several decks in one repo')
 
 
 def main():
@@ -549,6 +559,8 @@ def main():
             print(f"warning: slide {r['slide']:>3} click {r['click']:>2}  {r['kind']:<10} {r['detail']}  {r['text']}")
         for line in next_steps(len(rows), len(warns), a.theme, a.shots):
             print(line)
+        if not rows or a.variant == 'ui':
+            print(reference_line(a.variant))
         # last line: the CI of existing decks reads it with tail -1
         print(f'{len(rows)} problem(s), {len(warns)} warning(s)')
     sys.exit(1 if rows else 0)

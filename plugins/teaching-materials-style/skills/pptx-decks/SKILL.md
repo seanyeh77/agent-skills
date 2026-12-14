@@ -5,7 +5,9 @@ description: SeanYeh's house style for PowerPoint (.pptx) decks: use whenever he
 
 # PowerPoint decks (pptx)
 
-For decks delivered as .pptx, typically a briefing that walks through a product with real screenshots. The look (palette, fonts, sizes, no AI-style decoration) and the rules for symbols and terms follow the shared deck rules at the end of this file, translated to PowerPoint; the other rules cover what PowerPoint and screenshots add. Build with a generator script (for example pptxgenjs plus a post-processing step for animations), not by hand, so every fix is reproducible; the by-hand steps below are for checking, or for a user who edits the deck themselves.
+For decks delivered as .pptx, typically a briefing that walks through a product with real screenshots. The look (palette, fonts, sizes, no AI-style decoration) and the rules for symbols and terms follow the shared rules (Titles and wording; Look shared by every deck), translated to PowerPoint; the other rules cover what PowerPoint and screenshots add. Build with a generator script (for example pptxgenjs plus a post-processing step for animations), not by hand, so every fix is reproducible; steps by hand are for checking, or for a user who edits the deck themselves.
+
+Late in a long conversation only the first part of this file is still in view. When you cannot see its last section, Diagrams, read this file again before building or delivering.
 
 <!-- shared:step-by-step -->
 ## Step by step, or complete from the start (Slidev and PowerPoint)
@@ -28,6 +30,17 @@ Throughout, "audience" means whoever reads or watches: students, reviewers, team
 - Commands, output and measured numbers shown in a document or slide come from an actual run, never invented: run the commands when possible, keep example output faithful to current versions, and keep the same object's IDs, sizes and names consistent everywhere it appears.
 - Numbers drawn only to illustrate a mechanism (an example timeline, an example interval) are marked as an illustration on the slide itself (示意圖), so nobody reads them as measurements.
 <!-- /shared:every-output -->
+
+<!-- shared:titles -->
+## Titles and wording
+- Titles are top-left by default, with the content centered in the remaining space (on some slides the title sits right above the content); never centered, concise and formal, never colloquial, never questions. Section dividers are centered horizontally: large section number in the accent color, subsections on the right. Jokes and analogies go in the body, dialogue boxes or the script file.
+- All on-slide text (item titles, body, note column, takeaways, tables) uses formal written wording, not vivid colloquial phrases ("版本衝突", not "版本會打架").
+- Every symbol and legend entry is explained on the same slide, in one short line (note column, caption, or beside the figure): ▲ ▼ =, arrows, colours, units, icons, code letters. The script, an earlier slide or the presenter's voice do not count.
+- Terms and abbreviations are defined once, at first use (a note on that slide, or a definition slide), and not at all when the audience already knows them (their own product, standard words of their field such as EMS or PUE for a data-centre audience).
+- Prefer a self-explanatory name over a code letter: "Suggest only" and "Original control", not "B" and "A". A letter that is kept is explained on the same slide.
+- English labels in a diagram get a Chinese gloss where they first appear, in the figure's one-line caption (「Classify 分類、Candidates 候選」), since the drawing stays English only.
+- Check: list every symbol, term and abbreviation with the line or slide that explains it, then remove definitions the audience does not need.
+<!-- /shared:titles -->
 
 ## Content
 - An external briefing explains how the system works, not only how to operate it: a data-flow diagram (where requests enter, which services they pass, where data is stored, how results return), the model deployment architecture (training source, inference engine, file format, whether a model change needs a redeploy, resource limits), and the external API (main endpoints, authentication and scopes, event notifications such as webhooks, plus a sequence diagram of one complete call). Check every architectural claim against the code or config, not memory.
@@ -87,20 +100,6 @@ Order of steps
 - Numbered marks on a screenshot follow the order of use in the product (the order a user would click), or top-left to bottom-right when there is no such order; the badges, the caption list and the zoom slides use that same order.
 - Staggered items on one click (coverage circles) go in a fixed spatial order, for example left to right.
 
-How to build it
-- In PowerPoint by hand (to check a generated deck, or for a user who edits it themselves):
-  - Animations tab: add the entrance effect, then in the Animation Pane set Start (On Click for the first element of a step, With Previous for the rest of that step), Duration and Delay as in the table above. Check the pane lists the steps in the intended order and numbers them 1, 2, 3 without gaps.
-  - Morph: duplicate the overview slide, change only the picture's crop and size on the copy, and set Transitions > Morph (Effect Options: Objects) on the copy, duration 0.50. If PowerPoint does not match the picture across the two slides, give it the same name on both, prefixed with `!!` in the Selection Pane.
-  - Agenda: Insert > Zoom > Section Zoom, one per chapter, with sections defined first (not Summary Zoom); tick Return to Zoom so each chapter returns to the agenda.
-- From a generator script (pptxgenjs cannot write animations, so a post-processing step adds them to the slide XML):
-  - Name each animated shape by its step: `anim-<step>-<n>` for a fade, `anim-<step>-<n>-zoom-<delay ms>` for a staggered zoom, `anim-<step>-<n>-path-<key>` for a fade plus motion path whose points are stored under `<key>`. The post-processor groups shapes by step, makes the first of each step On Click and the rest With Previous, and writes the durations above.
-  - Motion paths are computed from the same coordinates the arrows are drawn with, as fractions of the slide width and height relative to the shape's start, so the token follows the arrows exactly.
-  - Morph: the generator gives the picture the same object name on the overview and zoom slides and lists the zoom slides; the post-processor adds the Morph transition with a Fade fallback.
-  - Agenda (verified in PowerPoint: no repair prompt, zoom-in animation plays, returns to the agenda after each chapter): every chapter starts with a chapter page (big accent number, a vertical rule, the chapter title, and the list of pages it holds); the agenda zooms into these. Write one Section Zoom per chapter, as in the user's template deck, not PowerPoint's Summary Zoom (PowerPoint re-lays its tiles out over the text beside them): each tile is its own `mc:AlternateContent` with `Requires="psez"` (namespace `http://schemas.microsoft.com/office/powerpoint/2016/sectionzoom`) holding a `p:graphicFrame` (`graphicFrameLocks noGrp noChangeAspect`) whose `psez:sectionZm` has one `psez:sectionZmObj sectionId="{section GUID}"` with `psez:zmPr returnToParent="1" transitionDur="500"` (ms), a `p166:blipFill` (namespace `.../powerpoint/2016/6/main`, the thumbnail) and a `p166:spPr` repeating the frame's absolute box with a 1.5 pt `#e2dfdc` line; the fallback is a `p:pic` with the same id, box and image and an `a:hlinkClick action="ppaction://hlinksldjump"` to the chapter page. The thumbnail is the rendered chapter page (render the deck once, cut those pages, rebuild). The chapter name sits in a normal text box under each tile (number in the accent colour, name bold, 22 pt). Sections go in `p:presentation/p:extLst` as `p14:sectionLst` (uri `{521415D9-36F7-43E2-AB2F-B90AF26B5E84}`), cover and agenda together in the opening section, each chapter starting with its chapter page, then the appendix; every slide in exactly one section, in order. Do not write a zoom from memory: copy the structure of a file PowerPoint or the template produced.
-  - The helper creates takeaway text with animation off. Switch it on, as its own last step, only on a stepped slide whose conclusion rests on those steps.
-  - Motion path XML that PowerPoint accepts (found by saving a generated deck in PowerPoint and diffing): the fade-in of a shape has `grpId="0"` and its path effect on the same shape `grpId="1"`, with one `<p:bldP spid=".." grpId=".."/>` per (shape, group) for shapes that have a text body. With both effects on `grpId="0"` the path did not run: the token stayed at its start and was visible before the click. `presetID="0" presetClass="path"`, `path="M 0 0 L dx dy E"` (a corner adds `L x y`, and `ptsTypes` has one `A` per point), `<p:rCtr>` is the centre of the path's bounding box as an integer in 1/100000 of the slide (x="5550", never "0.0555"; a decimal is invalid and makes PowerPoint offer a repair). Two tokens on one slide are two path steps, each its own click, both after every fade of what they travel along.
-  - Morph: one object keeps one `!!` name on every slide of a sequence (`!!screen`, `!!frame-1`, `!!badge-1`), so frames glide from mark to mark instead of fading out and in. Do not reuse a name for a different picture unless a cross-fade is wanted.
-
 Never animated
 - Title, chapter label, progress bar and footer.
 - The takeaway line of a slide that is complete from the start. On a stepped slide it appears after the evidence it rests on.
@@ -112,6 +111,14 @@ Checks
 - Contrast: compute the ratio of every text colour against the fill it sits on (the slide background, a shape or a table cell), accent text on accent-soft included; all must be 4.5:1 or more. Check the generated XML, not the design tokens.
 - List the animations of every slide next to the idea each one carries: an idea with two entries is a duplicate.
 - LibreOffice opening the file proves little: it accepts XML that PowerPoint rejects and cannot play Morph or motion paths. Validate every slide XML against the ECMA-376 schema (pml-slide.xsd; the Apache POI `ooxml-schemas` jar carries the XSDs). Then open the deck in PowerPoint, play every animated slide, and save a copy from PowerPoint: diffing that copy against the generated file shows what PowerPoint rewrote or dropped. State plainly in the hand-off what was not played.
+
+## Animation: traps when generating the XML
+pptxgenjs cannot write animations; a post-processing step adds them. Read `references/animation-xml.md` before writing or changing that step, and also before adding Morph or agenda zooms by hand. Other viewers show no error when one of these is wrong:
+- Never write a zoom from memory: copy the structure of a file PowerPoint or the user's template produced. The agenda uses one Section Zoom per chapter, never Summary Zoom.
+- A fade-in and a motion path on the same shape have `grpId="0"` and `grpId="1"`, with one `<p:bldP>` each when the shape has a text body; with both on 0 the path does not run.
+- `<p:rCtr>` takes integers in 1/100000 of the slide (`x="5550"`); a decimal makes PowerPoint offer a repair.
+- Morph: one object keeps one `!!` name on every slide of a sequence (`!!screen`, `!!frame-1`).
+- Takeaway text has animation off by default. Switch it on, as its own last step, only on a stepped slide whose conclusion rests on those steps.
 
 <!-- shared:deck-look -->
 ## Look shared by every deck
@@ -141,12 +148,6 @@ Tables and decoration:
   - Evidence tables (one row per item, 6 to 8 columns of measurements) may use 30 px for header and body with the full content width and no note column; explain the columns in one line under the table. More than 8 columns or 10 rows: split the table.
   - Frame: teaching theme 1.5 px line-color outer border, square corners, no shadow; UI variant no outer border, radius-lg and the card shadow.
 - Avoid patterns that read as generic AI-generated design, in every theme: a lone sentence in a centered white card with a shadow; badges, chips or labels announcing a conclusion (「兩者相同」, 「正解」, 「重點」); check marks or icons on answers; gradients, glows and emoji as decoration; decorative icons next to headings. Emphasis comes from layout, size and the one accent color.
-
-## Titles and wording
-- Titles never centered. Default top-left, content centered in the remaining space; on some slides the title sits right above the content. Section dividers centered horizontally: large section number in the accent color, subsections on the right.
-- Titles concise and formal, never colloquial, never questions. Jokes and analogies go in the body, dialogue boxes or the script file.
-- Every symbol and legend entry on a slide is explained on that same slide, in one short line (note column, caption, or beside the figure): ▲ ▼ =, arrows, colours, units, icons, code letters. A reader who lands on the slide must be able to read its symbols alone; the script, an earlier slide or the presenter's voice do not count. Terms and abbreviations are defined once, at first use (a note on the first slide that uses them, or a definition slide), not repeated on every slide, and not at all when the audience already knows them (their own product, or standard words of their field such as EMS or PUE for a data-centre audience). Prefer a self-explanatory name over a code letter or label: show "Suggest only" and "Original control", not "B" and "A" that the audience has to look up; if a letter is kept, the same slide says what it stands for. English labels in a diagram get a Chinese gloss where they first appear, in the figure's one-line caption (「Classify 分類、Candidates 候選、Probe runs 探測執行」), since the drawing stays English only. Check by listing every symbol, term and abbreviation with the line or slide that explains it, then remove definitions the audience does not need.
-- All on-slide text (item titles, body, note column, takeaways, tables) uses formal written wording, not vivid colloquial phrases ("版本衝突", not "版本會打架").
 <!-- /shared:deck-look -->
 
 <!-- shared:diagrams -->

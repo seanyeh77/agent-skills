@@ -217,6 +217,28 @@ class Files(unittest.TestCase):
                     self.assertEqual(any("--theme" in x for x in lines), not theme)
                     self.assertEqual(any("warning" in x for x in lines), bool(warnings))
 
+    def test_outline_check_names_the_references(self):
+        head = "| # | 標題 | animated | 步數 | 資料來源 |\n|---|---|---|---|---|\n"
+        for row, names in (("| 1 | 結果 | animated | 1 | results/a.csv |", ["data-animation.md"]),
+                           ("| 1 | 在終端機啟動 | animated | 1 | 示意 |", ["command-page.md"]),
+                           ("| 1 | 結果 | static: 一個數字 | 0 | results/a.csv |", []),
+                           ("| 1 | 流程 | animated | 1 | 示意 |", [])):
+            with self.subTest(row):
+                p = self.dir / "OUTLINE.md"
+                p.write_text(head + row + "\n", encoding="utf-8")
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(nd.check_outline(p), 0)
+                self.assertEqual([n for n in ("data-animation.md", "command-page.md") if n in out.getvalue()], names)
+                self.assertTrue(out.getvalue().endswith("0 個問題\n"))
+
+    def test_named_references_exist(self):
+        for variant in ("teaching", "ui"):
+            path = cs.reference_line(variant).split(": ")[0].removeprefix("read ")
+            self.assertTrue(Path(path).exists(), path)
+        for name in ("data-animation.md", "command-page.md", "publish.md", "wiring.md"):
+            self.assertTrue((nd.REFERENCES / name).exists(), name)
+
     def test_new_outline_names_no_local_path(self):
         self.assertNotIn(str(Path.home()), nd.outline_md("T", "t"))
         self.assertNotIn(str(SCRIPTS), nd.outline_md("T", "t"))

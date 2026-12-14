@@ -11,8 +11,8 @@ claude plugin validate . >/dev/null || fail "claude plugin validate . (run it to
 # Limits only go down: after shortening a skill, lower its number. Do not raise one.
 limit(){
   case $1 in
-    slidev-decks) echo 39300 ;; # far too long, see CLAUDE.md
-    pptx-decks) echo 27000 ;;
+    slidev-decks) echo 24600 ;;
+    pptx-decks) echo 23400 ;;
     motion-canvas) echo 9400 ;;
     teaching-materials-style) echo 6600 ;;
     ui-design-system) echo 12200 ;;
@@ -33,6 +33,35 @@ for line in text.splitlines(True):
     tokens += sum(0.25 if c < "\x80" else 1 for c in line)
 print(len(text))
 print("about %d tokens" % tokens + ("; lost after compaction: " + " | ".join(lost) if lost else ""))' "$1"; }
+# The deck skills are longer than that. Every section must end before token 4,700 (the count is an estimate),
+# except the ones named here: a script checks them, or they are values to look up again. Each line after the
+# first is a trap that no script finds, so it must stay in front of them too.
+late(){
+  case $1 in
+    slidev-decks) printf '%s\n' 'Checks before publishing|Look shared by every deck|Diagrams (any tool)' \
+      'scripts/new_deck.py' 'scripts/check_slides.py' 'read this file again' '$clicks' 'fake bold' 'never skipped' 'stands on its own' 'evidence, meaning, conclusion' ;;
+    pptx-decks) printf '%s\n' 'Look shared by every deck|Diagrams (any tool)' \
+      'read this file again' 'After Previous' 'Entrance effects only' 'grpId="0"' 'p:rCtr' 'never Summary Zoom' '10 pt or more' ;;
+  esac
+}
+front(){ python3 -c '
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+names, *traps = sys.argv[2].splitlines()
+names, tokens, kept, bad = names.split("|"), 0, "", []
+for part in re.split(r"(?m)^(?=## )", text):
+    name = part.splitlines()[0][3:].strip()
+    tokens += sum(0.25 if c < "\x80" else 1 for c in part)
+    if name in names:
+        names.remove(name)
+        continue
+    kept += part
+    if tokens > 4700:
+        bad.append("section \"%s\" ends at token %d, after 4700: shorten what stands before it" % (name, tokens))
+bad += ["no section \"%s\", update late() in check.sh" % n for n in names]
+bad += ["\"%s\" is gone from the first part" % t for t in traps if t not in kept]
+print("\n".join(bad))
+sys.exit(bool(bad))' "$1" "$2"; }
 sizes=
 for s in plugins/*/skills/*/; do
   name=$(basename "$s"); f=${s}SKILL.md
@@ -41,6 +70,7 @@ for s in plugins/*/skills/*/; do
   sizes+="  $name: $n of $max characters, ${m#*$'\n'}"$'\n'
   grep -qxE "name: \"?$name\"?" "$f" || fail "$f: the name in the frontmatter is not $name"
   [ "$n" -le "$max" ] || fail "$f has $n characters, the limit is $max: merge or remove rules"
+  if [ -n "$(late "$name")" ]; then r=$(front "$f" "$(late "$name")") || fail "$f: $r"; fi
   # A reference that SKILL.md does not name is never read.
   for r in "$s"references/*.md; do
     [ -e "$r" ] || continue

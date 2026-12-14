@@ -48,7 +48,7 @@ class Usage(unittest.TestCase):
             ev(2, "user", "<command-name>/slidev-decks</command-name>"),
             ev(3, "assistant", use("Bash", command="python3 s/check_slides.py deck"), 9000),
         ])
-        self.assertRegex(out, r"after first write +refs - +check 1 +replies 0\n")
+        self.assertRegex(out, r"after first write +refs \S+ +check 1 +replies 0\n")
 
     def test_shell_write_counts(self):
         load = ev(2, "assistant", use("Skill", skill="lean-dev-flow"), 9000)

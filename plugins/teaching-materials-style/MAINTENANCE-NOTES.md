@@ -2,6 +2,13 @@
 
 For whoever edits the skills of this plugin (`slidev-decks`, `pptx-decks`, `motion-canvas`, and `teaching-materials-style` for documents and diagrams; one skill until 1.17.0). Nothing here is needed to make a deck, so no `SKILL.md` points to this file. It holds the reasons and history that used to stand between the rules: read the matching entry before changing or removing a rule.
 
+## Order and length (1.20.0)
+
+- **Why this order.** After a conversation is compacted only the first 5,000 tokens or so of a skill stay. Rules that need judgement come first; values and what a script checks come last. `late()` in `scripts/check.sh` enforces it, with a list of traps that must stay in the first part.
+- **Rules with two copies.** `useClicks`, fake bold and the PowerPoint XML traps stand in `SKILL.md` as one line and in `references/` in full: no script finds them, and references are often not read.
+- **Scripts name the references** at the step where they apply, as a separate line, never inside `next_steps()` (at most 5 lines) and never after the count.
+- **Comparison.** One brief, three decks: the old skill cut at 5,000 tokens, the new one cut, the new one in full. All ended with 0 problems after 12 to 14 minutes and looked alike. Both agents with a cut text read the rest again, so this shows no loss, not a gain. The small text found on the first run came mostly from docker-workshop components (NOTE label 20 px, file tag 17 px).
+
 ## Slidev decks
 
 - **Light backgrounds only.** Dark styles such as terminal or blueprint were tried and rejected.

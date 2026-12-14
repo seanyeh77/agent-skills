@@ -25,7 +25,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TEMPLATES = HERE.parent / 'templates' / 'slidev'
+REFERENCES = HERE.parent / 'references'
 ANIM_HEADER = 'animated'  # the OUTLINE column whose header contains this word
+
+
+def reference_lines(wanted):
+    """One line per reference file that applies now. Pointers in SKILL.md alone are often not followed."""
+    return [f'先讀 {REFERENCES / name}：{why}' for name, why in wanted]
 
 
 # ---------------------------------------------------------------- deck files
@@ -232,7 +238,7 @@ def wiring(root: Path):
             notices.append('setup/main.* 已存在，沒有修改。請在其中 import { trackNavDir } from \'../utils/nav-dir\'，'
                            '並在 defineAppSetup(({ router }) => { ... }) 裡呼叫 trackNavDir(router)。')
     # math: KaTeX renders HTML only (no hidden MathML copy), and SVG diagrams get a tex() helper
-    # for formulas inside a foreignObject (SKILL.md, Math)
+    # for formulas inside a foreignObject (SKILL.md, Slides)
     if not list((root / 'setup').glob('katex.*')):
         create[root / 'setup' / 'katex.ts'] = TEMPLATES / 'katex.ts'
     if not list((root / 'utils').glob('tex.*')):
@@ -279,12 +285,17 @@ def check_outline(path: Path):
         print(f'{path}: 找不到含「{ANIM_HEADER}」的欄位。')
         return 1
     problems, animated, static = [], 0, 0
+    src = next((j for j, c in enumerate(header) if '資料來源' in c), None)
+    measured = terminal = False
     for i, cells in rows:
         num = cells[0] if cells else '?'
         title = cells[1] if len(cells) > 1 else ''
         label = f'第 {i} 行（#{num} {title}）'.replace('（# ）', '').replace(' ）', '）')
         val = cells[col] if col < len(cells) else ''
         low = val.lower()
+        source = cells[src] if src is not None and src < len(cells) else ''
+        measured |= low == 'animated' and bool(re.search(r'\.(csv|tsv|json|jsonl|xlsx|parquet|db)\b', source, re.I))
+        terminal |= bool(re.search(r'terminal|終端機|指令', ' '.join(cells), re.I))
         if low == 'animated':
             animated += 1
         elif low.startswith('static'):
@@ -311,6 +322,10 @@ def check_outline(path: Path):
         print(p)
     ratio = f'{animated / total * 100:.0f} %' if total else '無'
     print(f'{len(rows)} 張：animated {animated}，static {static}，animated 比例 {ratio}（只供參考）')
+    for line in reference_lines(
+            [('data-animation.md', '有逐步出現的實測數字')] * measured
+            + [('command-page.md', '有終端機指令，觀眾要照著打時')] * terminal):
+        print(line)
     if problems:
         print('下一步：修好上面的問題，再執行一次 --check。')
     else:
@@ -342,7 +357,7 @@ def main():
 
     create, notices, scopes, has_nav, has_vt = wiring(root)
     classes = [a.cls or a.name]
-    # never borrow another deck's class: shared rules belong in the shared stylesheet (SKILL.md, multi-deck rule)
+    # never borrow another deck's class: shared rules belong in the shared stylesheet (references/publish.md)
     if scopes:
         notices.append(f'既有的 view-transition CSS 只作用在 class {", ".join("." + s for s in scopes)}，新簡報不會套用。'
                        '請拿掉這些規則前面的 class，改成全部簡報共用；不要把別份簡報的 class 加到新簡報上。')
@@ -360,6 +375,7 @@ def main():
             print(f'  {p}', file=sys.stderr)
         sys.exit(1)
 
+    other_decks = sorted(p.stem[8:] for p in root.glob('OUTLINE-*.md'))
     made = []
     for p, content in {**deck, **create}.items():
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -380,6 +396,10 @@ def main():
         print('沒有 components/Note.vue，範例頁的筆記用一般文字。')
     for n in notices:
         print('注意：' + n)
+    for line in reference_lines(
+            [('publish.md', '這個目錄已有別份簡報（' + '、'.join(other_decks) + '）')] * bool(other_decks)
+            + [('wiring.md', '有接線要手動加')] * any('沒有修改' in n or 'view-transition' in n for n in notices)):
+        print(line)
     print(f'\n下一步：使用者填 BRIEF-{a.name}.md，依它寫 OUTLINE-{a.name}.md 並交使用者核准，'
           f'用 --check 檢查大綱，核准後才開始做投影片。')
 
