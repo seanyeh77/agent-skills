@@ -4,7 +4,7 @@
 Starts itself again through uv when Playwright is missing, and uses the newest Chromium in Playwright's
 cache, or the one named in CHROME. Without uv or Chromium it fails; a skipped check must not look like a pass.
 """
-import contextlib, functools, glob, http.server, importlib.util, io, os, shutil, subprocess, sys, tempfile, threading, unittest
+import contextlib, functools, glob, http.server, importlib.util, io, json, os, shutil, subprocess, sys, tempfile, threading, unittest
 from pathlib import Path
 
 PLAYWRIGHT = "playwright==1.66.0"
@@ -42,9 +42,9 @@ class Browser(unittest.TestCase):
         cls.addClassCleanup(cls.browser.close)
         cls.page = cls.browser.new_page(viewport={"width": 1920, "height": 1080})
 
-    def kinds(self, body):
+    def kinds(self, body, variant="teaching"):
         self.page.set_content('<body style="margin:0">' + SLIDE % body)
-        return [r[0] for r in self.page.evaluate(cs.CHECK_JS, 1)]
+        return [r[0] for r in self.page.evaluate(cs.CHECK_JS, [1, variant])]
 
     def theme(self, body, hue=175):
         self.page.set_content('<body style="margin:0">' + SLIDE % body)
@@ -54,7 +54,7 @@ class Browser(unittest.TestCase):
         for c in ("#171512", "#000", "#f00", "#808000", "rgb(255,136,0)", "rgba(0,0,0,.5)", "oklch(0.5 0.1 200)",
                   "color-mix(in srgb, #027874 50%, transparent)"):
             with self.subTest(c):
-                self.assertEqual(self.kinds(f'<p style="color:{c};font-size:12px">text</p>'), ["small"])
+                self.assertIn("small", self.kinds(f'<p style="color:{c};font-size:12px">text</p>'))
                 self.assertEqual(self.kinds(f'<p style="color:{c};font-size:40px;opacity:.5">text</p>'), ["dim"])
 
     def test_transparent_text_is_left_out(self):
@@ -68,7 +68,7 @@ class Browser(unittest.TestCase):
     def test_colored_table_header(self):
         for c in ("#027874", "rgba(2,120,116,0.5)", "color-mix(in srgb, #027874 50%, transparent)", "oklch(0.5 0.1 200)"):
             with self.subTest(c):
-                self.assertEqual(self.table(c), ["table"])
+                self.assertIn("table", self.table(c))
         for c in ("#eeecea", "transparent", "color(srgb 0.933 0.925 0.918)", "rgba(2,120,116,0)", "rgba(2,120,116,0.1)"):
             with self.subTest(c):
                 self.assertEqual(self.table(c), [])
@@ -93,6 +93,71 @@ class Browser(unittest.TestCase):
         for cls in ("term-body", "slidev-code", "shiki-magic-move-container"):
             with self.subTest(cls):
                 self.assertEqual(self.kinds(f'<div class="{cls}" style="font-size:{29 if cls == "term-body" else 31}px">✔ Container web Started</div>'), [])
+
+    def each(self, kind, bad=(), good=(), variant="teaching"):
+        for body in bad:
+            with self.subTest("bad", body=body):
+                self.assertEqual(self.kinds(body, variant), [kind])
+        for body in good:
+            with self.subTest("good", body=body):
+                self.assertEqual(self.kinds(body, variant), [])
+
+    def test_contrast(self):
+        p = '<p style="font-size:40px;color:%s;background:%s">text</p>'
+        self.each("contrast", bad=[p % ("#aca49a", "#fff"), p % ("#fff", "transparent"), p % ("rgba(0,0,0,.4)", "#fff"),
+                                   p % ("#777", "none"), p % ("#171512", "#027874"),
+                                   p % ("rgba(255,255,255,.4)", "#171512"),
+                                   '<div style="background:#171512"><div style="background:rgba(255,255,255,.05)">' + p % ("#555", "none") + "</div></div>"],
+                  good=[p % ("#6d645a", "#fcfbfb"), p % ("#fff", "#027874"), p % ("#767676", "#fff"),
+                        '<div style="background:#171512">' + p % ("#eee", "none") + "</div>",
+                        '<div style="background:linear-gradient(90deg,#eee 0 50%,#ddd 50% 100%)">' + p % ("#171512", "#fff") + "</div>",
+                        '<div style="position:relative;height:30px;background:#e7e7e7"><span style="position:absolute;top:60px;font-size:40px;color:#66707c">50 %</span></div>',
+                        '<div class="slidev-code" style="font-size:31px;color:#d73a49;background:#e3f2ef">return</div>',
+                        '<pre class="term-body" style="font-size:29px;color:#aaa">$ ls</pre>'])
+
+    def test_contrast_over_an_image_is_a_warning(self):
+        self.each("contrast-bg", bad=['<div style="background:linear-gradient(90deg,#eee 0 50%,#ddd 50% 100%)"><p style="font-size:40px">text</p></div>'])
+        self.assertIn("contrast-bg", cs.WARNINGS)
+        self.assertNotIn("contrast", cs.WARNINGS)
+
+    BOX = '<div style="width:200px;height:200px;margin:50px;%s"></div>'
+    SHADOWS = ("box-shadow:0 2px 8px #0003", "box-shadow:0 0 0 2px #fff, 0 4px 12px rgba(0,0,0,.2)", "filter:drop-shadow(0 0 4px #000)")
+    CORNERS = ("border-radius:6px;background:#eee", "border-radius:0 0 8px 0;border:1px solid #000", "border-radius:50%;background:#027874")
+    FADING = ("background:linear-gradient(#fff,#eee)", "background:radial-gradient(red 0%, color-mix(in srgb, red 50%, blue) 60%)",
+              "background:linear-gradient(90deg, #fff 0 40%, #eee 60% 100%)")
+
+    def test_decoration(self):
+        self.each("decor", bad=[self.BOX % x for x in self.SHADOWS + self.CORNERS + self.FADING]
+                  + ['<p style="font-size:40px;text-shadow:0 0 4px #999">text</p>',
+                     '<p style="font-size:40px"><code style="border-radius:4px;background:#eee">ls</code> <code style="border-radius:4px;background:#eee">cd</code></p>'],
+                  good=[self.BOX % x for x in ("box-shadow:-32px 0 #e3f2ef, 32px 0 #e3f2ef", "box-shadow:0 0 0 2px #fff, 0 0 0 4px #027874",
+                                               "border-radius:8px", "border-radius:8px;border:1px solid transparent",
+                                               "background:linear-gradient(135deg, #adf0c7 0 8px, #e7e7e7 8px 16px)")]
+                  + ['<i style="display:block;width:22px;height:22px;border-radius:50%;background:#e2dfdc"></i>'])
+
+    def test_decoration_in_the_ui_variant(self):
+        self.each("decor", bad=[self.BOX % x for x in self.FADING], good=[self.BOX % x for x in self.SHADOWS + self.CORNERS], variant="ui")
+
+    def test_emoji(self):
+        p = '<p style="font-size:40px">%s</p>'
+        self.each("emoji", bad=[p % "go 🚀", p % "careful ⚠️", p % "⭐", '<svg width="1800" height="800"><text y="50">🔥</text></svg>'],
+                  good=[p % "# 1 * 2 © ™ ® ↔ ▶", '<pre class="term-body" style="font-size:29px">🚀 started</pre>'])
+
+    def test_title(self):
+        def slide(layout, text, style=""):
+            return f'<div class="slidev-layout {layout}"><h1 style="font-size:54px;margin:80px;{style}">{text}</h1></div>'
+        mid = "text-align:center"
+        self.each("title", bad=[slide("textbook", "Why containers?"), slide("textbook", "為什麼需要容器？"), slide("tb-cover", "什麼是容器？"),
+                                slide("textbook", "Containers", mid)],
+                  good=[slide("textbook", "為什麼需要容器"), slide("textbook", "Containers"), slide("tb-section", "Containers", mid),
+                        slide("tb-cover", "Containers", mid), slide("end", "Containers", mid), slide("textbook", "長" * 32),
+                        '<p style="font-size:40px">Which one is right?</p>'])
+
+    def test_wording(self):
+        p = '<p style="font-size:40px">%s</p>'
+        self.each("wording", bad=[p % "同左", p % "兩者相同。", p % "<b>兩者相同</b>"], good=[p % "不同左右", p % "兩者相同的部分合併計算", p % "同一組", p % "重點整理"])
+        self.each("reference", bad=[p % "把上例的數字代入", p % "見前面的表"], good=[p % "以上例子都適用"])
+        self.assertIn("reference", cs.WARNINGS)
 
     def test_theme_pass_reads_every_color_form(self):
         for c in ("#0f766e", "color-mix(in srgb, #0f766e 80%, black)", "color-mix(in srgb, #0f766e 40%, transparent)",
@@ -137,6 +202,19 @@ class Files(unittest.TestCase):
                 self.assertEqual(self.both(TABLE.replace("static: cover", cell), {1: 0, 2: 2}), (["static without reason"], 1))
         self.assertEqual(self.both(TABLE.replace("static: cover", "static：封面"), {1: 0, 2: 2}), ([], 0))
 
+    def test_a_question_is_no_title(self):
+        self.assertEqual(self.both(TABLE.replace("Flow", "怎麼運作？"), {1: 0, 2: 2}), ([], 1))
+
+    def test_next_steps(self):
+        self.assertEqual(len(cs.next_steps(3, 1, False, None)), 1)
+        for warnings in (0, 2):
+            for theme in (False, True):
+                with self.subTest(warnings=warnings, theme=theme):
+                    lines = cs.next_steps(0, warnings, theme, "shots")
+                    self.assertLessEqual(len(lines), 5)
+                    self.assertEqual(any("--theme" in x for x in lines), not theme)
+                    self.assertEqual(any("warning" in x for x in lines), bool(warnings))
+
     def test_new_outline_names_no_local_path(self):
         self.assertNotIn(str(Path.home()), nd.outline_md("T", "t"))
         self.assertNotIn(str(SCRIPTS), nd.outline_md("T", "t"))
@@ -172,6 +250,7 @@ class Files(unittest.TestCase):
         self.assertEqual(run("good", "--expect", "not there").returncode, 2)
         r = run("good", "--theme")
         self.assertIn("no accent picker", r.stdout)
+        self.assertEqual([x["kind"] for x in json.loads(run("bad", "--json").stdout)], ["small", "small"])
 
 
 if __name__ == "__main__":

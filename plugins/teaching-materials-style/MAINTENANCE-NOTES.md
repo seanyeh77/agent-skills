@@ -21,6 +21,11 @@ For whoever edits the skills of this plugin (`slidev-decks`, `pptx-decks`, `moti
 - Colors are read by painting them on a canvas (`COLOR_JS`), never by matching the string. Until 1.18.1 every color whose blue is 0 (black, red, olive) counted as transparent and its text was not checked, and `color-mix()` or `oklch()` colors slipped past the table and theme checks.
 - Symbols are allowed in code and terminal output, which is shown as it is: `docker compose up` really prints a check mark.
 - `check_slides.py` and `new_deck.py --check` each read the OUTLINE on their own, because the checker is also downloaded as a single file. `tests/test_check_slides.py` runs both on the same tables; change them together.
+- New checks in 1.19.0 were tried on thirteen published decks (docker-workshop, cluster-slurm, ibtrace-overhead). A check fails a deck only when it had no false report there; the others warn. Do the same for the next one, with the default wait: at `--settle 450` fades and typed terminals are not finished and the reports are wrong.
+- Contrast leaves out code: github-light tokens on the highlight band reach only 3.0 to 4.2:1, which the user accepted. A parent whose box does not lie behind the text is not its background (a tick label placed below its bar was reported by mistake).
+- Only titles with a question mark count as questions; 「為什麼…」 without one is accepted. 「同一組」 and 「重點」 are not checked, because most uses are right.
+- The number of text sizes per slide is not checked: depending on what counts, 17 to 120 of 156 accepted slides would have been reported.
+- The count must stay the last line: the CI of existing decks reads it with `tail -1`.
 - `--expect` exists because screenshots from a stale build once showed text that had already been fixed.
 - Address of the checker for a machine without the skill: https://raw.githubusercontent.com/seanyeh77/agent-skills/main/plugins/teaching-materials-style/skills/slidev-decks/scripts/check_slides.py
 - Address of the skills with their templates: https://github.com/seanyeh77/agent-skills/tree/main/plugins/teaching-materials-style/skills

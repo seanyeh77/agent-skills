@@ -11,7 +11,7 @@ claude plugin validate . >/dev/null || fail "claude plugin validate . (run it to
 # Limits only go down: after shortening a skill, lower its number. Do not raise one.
 limit(){
   case $1 in
-    slidev-decks) echo 39500 ;; # far too long, see CLAUDE.md
+    slidev-decks) echo 39300 ;; # far too long, see CLAUDE.md
     pptx-decks) echo 27000 ;;
     motion-canvas) echo 9400 ;;
     teaching-materials-style) echo 6600 ;;

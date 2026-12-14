@@ -298,6 +298,8 @@ def check_outline(path: Path):
             problems.append(f'{label}：「{val}」不是 animated 或 static: 理由')
         if not title:
             problems.append(f'{label}：沒有標題')
+        elif re.search('[?？]', title):
+            problems.append(f'{label}：標題不能是問句')
         if low == 'animated' and scol is not None:
             st = cells[scol] if scol < len(cells) else ''
             if not st.isdigit() or int(st) < 1:
@@ -309,6 +311,10 @@ def check_outline(path: Path):
         print(p)
     ratio = f'{animated / total * 100:.0f} %' if total else '無'
     print(f'{len(rows)} 張：animated {animated}，static {static}，animated 比例 {ratio}（只供參考）')
+    if problems:
+        print('下一步：修好上面的問題，再執行一次 --check。')
+    else:
+        print(f'下一步：交使用者核准，核准後才開始做投影片。建置後用 check_slides.py --outline {path.name} 檢查。')
     print(f'{len(problems)} 個問題')
     return 1 if problems else 0
 

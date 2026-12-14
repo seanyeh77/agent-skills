@@ -17,7 +17,17 @@ Walks every slide and every click step with the arrow key and reports:
   symbol       special symbols: circled numbers, arrows, check marks outside code and terminal output; full-width brackets or slash
                inside diagrams (slide text follows zh-TW punctuation, which uses full-width brackets)
   event-word   wording tied to one class or event
-  formula      (warning, not counted) math written as plain text instead of KaTeX: an equation with
+  contrast     text below 4.5:1 against its background. Not checked: code and terminals (the highlight band
+               costs some syntax colors contrast, which is accepted) and text inside an SVG
+  contrast-bg  (warning) text over a background image or gradient: its contrast cannot be computed, look at it
+  decor        blurred shadow, drop-shadow, text-shadow, gradient that fades, rounded corner on something
+               painted. Allowed: hard-edged rings and bands, striped fills, round dots up to 24 px.
+               --variant ui allows shadows and corners. Not checked: ::before, ::after, inside an SVG
+  emoji        emoji outside code and terminal output
+  title        title with a question mark, or centered (cover, section and end slides excepted)
+  wording      a cell or label that only says 同左 or 兩者相同: merge the two cells instead
+  reference    (warning) 上例, 前面的表, 原本的狀態: the slide may lean on data shown on another slide
+  formula      (warning) math written as plain text instead of KaTeX: an equation with
                + − × ÷, ∑ √ ∫, a Δ variable, a letter with ≤ ≥ ≠ ≈, or ^ / _{ } sub- and superscripts
   outline      the deck does not match its per-slide animation analysis (OUTLINE-<deck>.md, given with
                --outline): a different number of slides, a slide marked animated with no click step, a slide
@@ -29,7 +39,9 @@ Walks every slide and every click step with the arrow key and reports:
 
 Usage:
   npx slidev build --base ./ && npx vite preview --outDir dist --port 4173 &
-  python3 check_slides.py http://localhost:4173/ --outline OUTLINE-<deck>.md [--shots shots/] [--json] [--expect TEXT] [--theme [--old-accent HEX]]
+  python3 check_slides.py http://localhost:4173/ --outline OUTLINE-<deck>.md [--shots shots/] [--json] [--expect TEXT] [--theme [--old-accent HEX]] [--variant ui]
+
+Warnings are printed but do not fail the deck. The last line is always the count, after the next steps.
 
 --outline FILE: the deck's OUTLINE, one row per slide with a column whose header contains "animated", each cell
   `animated` or `static: reason`. Writing it is the step that decides, slide by slide, whether steps make the
@@ -78,16 +90,17 @@ COLOR_JS = r"""
 """
 
 CHECK_JS = r"""
-(n) => {
+([n, variant]) => {
 """ + COLOR_JS + r"""
   const page = document.querySelector('.slidev-page-' + n);
   if (!page) return null;
   const S = page.getBoundingClientRect();
   const sc = S.width / 1920;
-  const out = [];
+  const out = [], decorSeen = new Set();
   const zw = (t) => String(t || '').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '');
   const short = (el) => zw(el.textContent).trim().replace(/\s+/g, ' ').slice(0, 40);
   const cls = (el) => String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || el.tagName);
+  const ownTextOf = (el) => [...el.childNodes].some(c => c.nodeType === 3 && zw(c.textContent).trim());
   const visible = (el) => {
     for (let e = el; e && e !== page.parentElement; e = e.parentElement) {
       const c = getComputedStyle(e);
@@ -95,6 +108,31 @@ CHECK_JS = r"""
     }
     return true;
   };
+  const codeLike = 'pre, .slidev-code, .shiki-magic-move-container, .term-body';
+  const lum = (c) => c.slice(0, 3).map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const over = (f, b) => [0, 1, 2].map(i => f[i] * f[3] + b[i] * (1 - f[3]));
+  // the color behind an element's text, or null when an image or gradient is part of it
+  const backOf = (el) => {
+    const layers = [];
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const t = range.getBoundingClientRect(), x = (t.left + t.right) / 2, y = (t.top + t.bottom) / 2;
+    for (let e = el; e; e = e.parentElement) {
+      // a label may be placed outside its parent (a tick below a bar): that parent is not behind it
+      const q = e.getBoundingClientRect();
+      if (page.contains(e) && (x < q.left || x > q.right || y < q.top || y > q.bottom)) continue;
+      const c = getComputedStyle(e), b = rgba(c.backgroundColor);
+      if (c.backgroundImage !== 'none') return null;
+      if (b && b[3] > 0) layers.push(b);
+      if (b && b[3] > 0.99) break;
+    }
+    return layers.reduceRight((under, l) => over(l, under), [255, 255, 255]);
+  };
+  // a gradient fades when two neighbouring stops differ in both color and position (stripes do not)
+  const fades = (img) => (img.match(/gradient\((?:[^()]|\([^()]*\))*\)/g) || []).some(g => {
+    const stops = [...g.matchAll(/((?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^()]*\))\s*([^,)]*)/g)].map(m => [m[1], m[2].trim()]);
+    return stops.some((t, i) => i && t[0] !== stops[i - 1][0] && (t[1] !== stops[i - 1][1] || !t[1]));
+  });
   const opacityOf = (el) => { let o = 1; for (let e = el; e && e !== page; e = e.parentElement) o *= +getComputedStyle(e).opacity; return o; };
 
   for (const el of page.querySelectorAll('*')) {
@@ -106,7 +144,34 @@ CHECK_JS = r"""
     if (op < 0.05) continue;
     if (r.right > S.right + 2 || r.bottom > S.bottom + 2 || r.left < S.left - 2 || r.top < S.top - 2) out.push(['outside', cls(el), short(el)]);
     if (['hidden', 'clip'].includes(cs.overflowX) && el.scrollWidth > el.clientWidth + 2 && !el.closest('.slidev-code')) out.push(['clipped', cls(el), short(el)]);
-    const ownText = [...el.childNodes].some(c => c.nodeType === 3 && zw(c.textContent).trim());
+    const decor = [];
+    if (variant !== 'ui') {
+      // the third length of each shadow is its blur; without blur it is a ring or a band
+      const blurred = (v) => v.split(/,(?![^(]*\))/).some(p => parseFloat((p.replace(/[a-z]+\([^)]*\)/g, '').match(/-?[\d.]+px/g) || [])[2]) > 0);
+      if (cs.boxShadow !== 'none' && blurred(cs.boxShadow)) decor.push('shadow');
+      if (cs.textShadow !== 'none' && ownTextOf(el)) decor.push('text-shadow');
+      if (/drop-shadow/.test(cs.filter)) decor.push('drop-shadow');
+      const radius = Math.max(...['TopLeft', 'TopRight', 'BottomLeft', 'BottomRight'].map(k => parseFloat(cs['border' + k + 'Radius'])));
+      const border = ['Top', 'Right', 'Bottom', 'Left'].some(k => parseFloat(cs['border' + k + 'Width']) > 0 && alpha(cs['border' + k + 'Color']) > 0);
+      const painted = border || alpha(cs.backgroundColor) > 0 || cs.backgroundImage !== 'none' || ['IMG', 'VIDEO'].includes(el.tagName);
+      if (radius > 0 && painted && Math.max(r.width, r.height) / sc > 24.5) decor.push('corner radius ' + cs.borderTopLeftRadius);
+    }
+    if (fades(cs.backgroundImage)) decor.push('gradient');
+    for (const d of decor) {
+      // once per slide and class, not once per inline code
+      const what = d + ' on ' + (el.tagName === 'CODE' ? 'inline code' : cls(el));
+      if (!decorSeen.has(what)) out.push(['decor', what, short(el)]);
+      decorSeen.add(what);
+    }
+    const ownText = ownTextOf(el);
+    if (ownText && op >= 0.95 && alpha(cs.color) > 0 && !el.closest(codeLike)) {
+      const back = backOf(el);
+      if (!back) out.push(['contrast-bg', 'text over an image or gradient', short(el)]);
+      else {
+        const a = lum(over(rgba(cs.color), back)), b = lum(back), ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        if (ratio < 4.5) out.push(['contrast', ratio.toFixed(2) + ':1, ' + cs.color + ' on rgb(' + back.map(Math.round).join(', ') + ')', short(el)]);
+      }
+    }
     if (ownText && alpha(cs.color) > 0) {
       // dimmed code lines are the line-highlight convention, not text dimming
       if (op < 0.95 && !el.closest('.slidev-code, .shiki-magic-move-container')) out.push(['dim', 'opacity ' + op.toFixed(2), short(el)]);
@@ -184,11 +249,29 @@ CHECK_JS = r"""
   const walk = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
   while (walk.nextNode()) {
     const el = walk.currentNode.parentElement;
-    if (!el.closest('svg, style, script, pre, .slidev-code, .shiki-magic-move-container, .term-body') && visible(el)) prose += walk.currentNode.textContent + ' ';
+    if (!el.closest('svg, style, script, ' + codeLike) && visible(el)) prose += walk.currentNode.textContent + ' ';
   }
   const sym = (prose + svgTxt).match(/[①-⑳❶-❿→←✓✔✅]/g) || [];
   const fw = svgTxt.match(/[（）／]/g) || [];
   if (sym.length || fw.length) out.push(['symbol', [...new Set([...sym, ...fw])].join(' '), fw.length ? 'in a diagram' : '']);
+  // emoji by default (not © ™ ▶) or a symbol forced into emoji style; ✅ is already a symbol
+  const emo = (prose + svgTxt).replace(/✅/g, '').match(/\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F/gu) || [];
+  if (emo.length) out.push(['emoji', [...new Set(emo)].join(' '), '']);
+  for (const h of page.querySelectorAll('h1')) {
+    const t = zw(h.textContent).trim();
+    if (!t || !visible(h)) continue;
+    if (/[?？]/.test(t)) out.push(['title', 'a question', short(h)]);
+    if (lay && /(^|\s)(tb-)?(cover|section|end)(\s|$)/.test(lay.className)) continue;
+    const range = document.createRange();
+    range.selectNodeContents(h);
+    const b = range.getBoundingClientRect();
+    if (Math.abs((b.left + b.right) - (S.left + S.right)) / 2 < 30 * sc && b.left - S.left > 200 * sc) out.push(['title', 'centered', short(h)]);
+  }
+  for (const el of page.querySelectorAll('*')) {
+    if (ownTextOf(el) && /^(同左|兩者相同)[。.]?$/.test(zw(el.textContent).trim()) && visible(el)) out.push(['wording', 'merge the cells instead', short(el)]);
+  }
+  const ref = prose.match(/(?<!以)上例|前面的表|原本的狀態/g);
+  if (ref) out.push(['reference', [...new Set(ref)].join(' '), 'is the data on this slide?']);
   // formula written as plain text instead of KaTeX (warning only, not counted as a problem)
   const fx = /(=[^=]*[+−×÷]|[+−×÷][^=]*=|[∑√∫]|Δ[A-Za-z]|\b[A-Za-z]\w?\s*[≤≥≠≈]\s*[\w(−-]|\w\^\{?\w|\w_\{\w)/;
   const plain = [...page.querySelectorAll('svg text, p, li, td, th, span, div')].filter(e =>
@@ -294,7 +377,7 @@ async def theme_pass(base, chrome, settle, old):
     return problems
 
 
-async def run(base, shots, chrome, settle, expect=None):
+async def run(base, shots, chrome, settle, expect=None, variant='teaching'):
     from playwright.async_api import async_playwright
     problems = {}
     found = expect is None
@@ -310,7 +393,7 @@ async def run(base, shots, chrome, settle, expect=None):
         maxclick = {}
         while guard < 3000:
             guard += 1
-            res = await pg.evaluate(CHECK_JS, n)
+            res = await pg.evaluate(CHECK_JS, [n, variant])
             if not found:
                 text = await pg.evaluate("(n) => { const p = document.querySelector('.slidev-page-' + n); return p ? p.innerText : '' }", n)
                 found = expect in text
@@ -404,6 +487,25 @@ def outline_problems(path, maxclick):
     return out
 
 
+WARNINGS = {'formula', 'contrast-bg', 'reference'}
+
+
+def next_steps(problems, warnings, theme, shots):
+    """What to do now, at most 5 lines: fixing first, the manual checks only once the checker is satisfied."""
+    if problems:
+        return ["next: fix these, rebuild, restart the preview, then run again with --expect '<text you changed>'"]
+    out = []
+    if warnings:
+        out.append('next: decide on each warning: fix it, or leave it when it is right as it is')
+    if not theme:
+        out.append('next: run again with --theme (accent picker and colors)')
+    out.append('by hand: ' + (f'look at the screenshots in {shots}' if shots else 'run with --shots DIR and look at the screenshots')
+               + ': each slide alone must show the data, symbols and terms it needs')
+    out.append('by hand: every SVG diagram at every click: lines through boxes, overlapping labels, text size and contrast')
+    out.append('by hand: conclusions follow from what the slide shows, every number has a source, check_zh.py on the text')
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('url', help='address of the built deck, for example http://localhost:4173/')
@@ -414,12 +516,13 @@ def main():
     ap.add_argument('--expect', help='text that must appear on some slide (exit 2 if not: stale build)')
     ap.add_argument('--theme', action='store_true', help='also check that every accent color follows the viewer\'s choice')
     ap.add_argument('--outline', help='OUTLINE-<deck>.md with the per-slide animation analysis (required)')
+    ap.add_argument('--variant', choices=['teaching', 'ui'], default='teaching', help='ui: the ui-design-system look, which allows shadows and rounded corners')
     ap.add_argument('--old-accent', action='append', default=[], help='an older accent the deck may still hard-code (hex), repeatable')
     a = ap.parse_args()
     if a.shots:
         os.makedirs(a.shots, exist_ok=True)
     try:
-        problems = asyncio.run(run(a.url, a.shots, a.chrome, a.settle, a.expect))
+        problems = asyncio.run(run(a.url, a.shots, a.chrome, a.settle, a.expect, a.variant))
     except Exception as e:  # noqa: BLE001
         print(f'could not check the deck: {e}', file=sys.stderr)
         sys.exit(2)
@@ -433,8 +536,8 @@ def main():
             print(f'could not run the theme pass: {e}', file=sys.stderr)
             sys.exit(2)
     allrows = [{'slide': k[0], 'click': v, 'kind': k[1], 'detail': k[2], 'text': k[3]} for k, v in sorted(problems.items())]
-    rows = [r for r in allrows if r['kind'] != 'formula']
-    warns = [r for r in allrows if r['kind'] == 'formula']
+    rows = [r for r in allrows if r['kind'] not in WARNINGS]
+    warns = [r for r in allrows if r['kind'] in WARNINGS]
     if a.json:
         print(json.dumps(rows + [dict(r, warning=True) for r in warns], ensure_ascii=False, indent=1))
     else:
@@ -442,6 +545,9 @@ def main():
             print(f"slide {r['slide']:>3} click {r['click']:>2}  {r['kind']:<10} {r['detail']}  {r['text']}")
         for r in warns:
             print(f"warning: slide {r['slide']:>3} click {r['click']:>2}  {r['kind']:<10} {r['detail']}  {r['text']}")
+        for line in next_steps(len(rows), len(warns), a.theme, a.shots):
+            print(line)
+        # last line: the CI of existing decks reads it with tail -1
         print(f'{len(rows)} problem(s), {len(warns)} warning(s)')
     sys.exit(1 if rows else 0)
 
