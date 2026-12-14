@@ -50,7 +50,7 @@ Shipped with this skill:
 - `python3 check_motion.py http://localhost:4174/ --scene name --shots shots/` for every scene, and once more with `?embed=1` when the animation goes in a deck. It must exit 0: no text outside the canvas or its box, overlapping or under 24 px, no step that never settles, no console error.
 - Look at every step screenshot at full resolution, the opening and the final state included.
 - For a deck, press through the slide with the arrow keys forward and back, enter it from the previous and from the following slide, and confirm the animation follows.
-- Entry check for every animation slide, from the previous slide and from the following one: take a screenshot about 16 ms after arriving and another after 500 ms; the two must be pixel-identical (forward entry shows the opening state, backward entry the final state). Any difference is the entry jump coming back.
+- Entry check for every animation slide, from the previous and the following slide: take screenshots about 16 ms and 500 ms after arriving; the two must be pixel-identical (forward entry shows the opening state, backward entry the final state). Any difference is the entry jump coming back.
 - The final step shows the finished result of the mechanism: compare its numbers (end time, completed jobs, safe sequence) with an independent calculation, so a scene never stops one step early.
 
 <!-- shared:every-output -->
@@ -63,7 +63,7 @@ Throughout, "audience" means whoever reads or watches: students, reviewers, team
 - Fill tables of results from the data files with a script (print every number from the JSON or CSV, then copy), not by retyping from memory or from another report.
 - When results on one slide or table come from different versions of a method, program or rule set, say which version each comes from on that slide (title or note), for example "P and S2 under rules /4, S1 under /5".
 - Commands, output and measured numbers shown in a document or slide come from an actual run, never invented: run the commands when possible, keep example output faithful to current versions, and keep the same object's IDs, sizes and names consistent everywhere it appears.
-- Numbers drawn only to illustrate a mechanism (an example timeline, an example interval) are marked as an illustration on the slide itself (示意圖), so nobody reads them as measurements.
+- Invented numbers that could be read as measurements (times, sizes, rates, counts with units) carry 示意 in the figure's caption row. Structure diagrams and plain labels such as block numbers do not.
 <!-- /shared:every-output -->
 
 <!-- shared:diagrams -->

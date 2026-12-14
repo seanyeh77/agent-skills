@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""python3 test_new_deck.py: what new_deck.py creates, and the columns --check reads beside check_slides.py's."""
+import contextlib, importlib.util, io, re, shutil, subprocess, sys, tempfile, unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+SCRIPT = Path(__file__).resolve().parent.parent / "skills" / "slidev-decks" / "scripts" / "new_deck.py"
+spec = importlib.util.spec_from_file_location("new_deck", SCRIPT)
+nd = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(nd)
+
+
+class Scaffold(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp()).resolve() / "slides"
+        self.addCleanup(shutil.rmtree, self.root.parent, True)
+
+    def run_it(self, name):
+        r = subprocess.run([sys.executable, str(SCRIPT), str(self.root), name, "--title", "Demo"], capture_output=True, text=True)
+        return r.returncode, r.stdout + r.stderr
+
+    def files(self):
+        return {p.relative_to(self.root).as_posix(): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+
+    def test_every_import_resolves(self):
+        self.assertEqual(self.run_it("demo")[0], 0)
+        files = self.files()
+        for f in nd.TEMPLATES.rglob("*.*"):
+            self.assertTrue([k for k in files if k.endswith("/" + f.name) or k == f.name], f.name)
+        for name, text in files.items():
+            for target in re.findall(r"""(?:from|@import|import)\s+['"](\.[^'"]+)['"]""", text.decode()):
+                at = (self.root / name).parent / target
+                self.assertTrue(at.is_file() or at.with_suffix(".ts").is_file(), f"{name}: {target}")
+        used = set(re.findall(r"<([A-Z]\w+)[\s/]", "".join(t.decode() for n, t in files.items() if n.endswith((".md", ".vue")))))
+        own = {Path(n).stem for n in files if n.startswith("components/")}
+        self.assertEqual(used - own - {"Transition", "Teleport"}, set())
+        self.assertTrue(files["styles/index.css"].startswith(b"@import './motion.css';"))
+
+    def test_nothing_is_overwritten(self):
+        self.run_it("demo")
+        (self.root / "components" / "Dg.vue").write_text("mine")
+        (self.root / "styles" / "index.css").write_text(".sd-foot{} .rt th{}")
+        (self.root / "utils" / "hl.js").unlink()
+        before = self.files()
+        for name, code in (("demo", 1), ("other", 0)):
+            with self.subTest(name):
+                got, out = self.run_it(name)
+                self.assertEqual(got, code)
+                after = self.files()
+                self.assertEqual({k: after[k] for k in before}, before)
+                self.assertIn("沒有修改：components/Dg.vue。", out)
+                self.assertIn("@import './motion.css';", out)
+                self.assertNotIn("佈景規則", out)
+        self.assertIn("utils/hl.js", self.files())
+
+
+class Change(unittest.TestCase):
+    HEAD = nd.outline_md("T", "t").split("| 2 |")[0]
+
+    def check(self, change, kind="figure", process=("ls", "2026-12-14", "name to inode"), anim="animated", steps=1):
+        row = f"| 2 | Flow |  |  | {anim} | {change} | {steps} |  | {kind} |  | " + " | ".join(process) + " |\n"
+        return self.run_check(self.HEAD + row)
+
+    def run_check(self, text):
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()) as out:
+            p = Path(d) / "OUTLINE.md"
+            p.write_text(text, encoding="utf-8")
+            return nd.check_outline(p), out.getvalue()
+
+    def test_words(self):
+        for change in ("出現", "標示、移動", "move", "出現／數值"):
+            self.assertEqual(self.check(change)[0], 0, change)
+        self.assertIn("animated 沒有寫變化", self.check("")[1])
+        self.assertIn("變化「飛入」不在六個詞之內", self.check("出現、飛入")[1])
+        self.assertEqual(self.check("", anim="static: 一句話", steps=0, process=("", "", ""))[0], 0)
+
+    def test_process_columns(self):
+        for change in nd.MOVING:
+            code, out = self.check(change, process=("ls", "", ""))
+            self.assertEqual(code, 1)
+            self.assertIn("過程頁沒有寫「哪次執行」「什麼變成什麼」", out)
+        self.assertEqual(self.check("移動", kind="table", process=("", "", ""))[0], 0)
+        self.assertEqual(self.check("標示", process=("", "", ""))[0], 0)
+        self.assertIn("process-slide.md", self.check("移動")[1])
+
+    def test_older_table_without_the_column(self):
+        self.assertEqual(self.run_check("| # | 標題 | animated | 步數 | 版型 |\n|---|---|---|---|---|\n| 1 | Flow | animated | 1 | figure |\n")[0], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

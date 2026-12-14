@@ -10,11 +10,15 @@ Creates in <slides_dir>:
   BRIEF-<name>.md    intake form the user fills in: audience, what they do NOT know, length, ...
   OUTLINE-<name>.md  one row per slide, approved by the user before building
   NOTES-<name>.md    notes file skeleton, one section per slide
-and, only where the directory lacks them, the view-transition and accent-picker wiring from
-templates/slidev/. Never overwrites a file.
+and, only where the directory lacks them, the files of templates/slidev/: the view-transition and
+accent-picker wiring, and the components, layouts, utils and styles/motion.css that animate a click.
+Never overwrites a file: one that is there already and differs from the template is named.
 
 --check validates an OUTLINE file: every row says animated or static, every static has a reason,
-and it prints the share of animated slides for information (there is no minimum).
+and it prints the share of animated slides for information (there is no minimum). In a table with a
+變化 column (every OUTLINE since 1.23.0) an animated row also names its change, and a figure that
+moves, grows, counts or types says which example it follows. Older tables have no such column and are
+checked as before.
 Standard library only.
 """
 import argparse
@@ -27,6 +31,12 @@ HERE = Path(__file__).resolve().parent
 TEMPLATES = HERE.parent / 'templates' / 'slidev'
 REFERENCES = HERE.parent / 'references'
 ANIM_HEADER = 'animated'  # the OUTLINE column whose header contains this word
+# The words of the 變化 column, with the English names SKILL.md uses. check_slides.py has the same list.
+CHANGES = {'出現': 'appear', '標示': 'mark', '移動': 'move', '成長': 'grow', '數值': 'value', '輸入': 'type'}
+MOVING = {'移動', '成長', '數值', '輸入'}
+PROCESS = ('跟著的例子', '哪次執行', '什麼變成什麼')  # in the headers of the three columns for a process
+THEME = ('github.com/seanyeh77/os-slides 的 slides/styles/index.css（Textbook 佈景；'
+         '元件用到其中的 .sd、.term、.cmp、.fc、.rt 等規則）')
 
 
 def reference_lines(wanted):
@@ -36,17 +46,7 @@ def reference_lines(wanted):
 
 # ---------------------------------------------------------------- deck files
 
-def deck_md(title, cls, has_note_component):
-    if has_note_component:
-        note = (
-            "<Note :notes=\"[\n"
-            "  ['第 0 步：進入這張時，右側筆記欄顯示的重點。'],\n"
-            "  ['第 1 步：按一下之後的重點。一步一到兩句。'],\n"
-            "]\" />"
-        )
-    else:
-        note = '這張的重點寫在這裡，一到兩句。較長的說明寫在 NOTES 檔。'
-    clicks = 'clicks: 1\n' if has_note_component else ''
+def deck_md(title, cls):
     return f"""---
 theme: none
 title: {title}
@@ -70,14 +70,18 @@ subtitle: 一句話說明這份簡報要回答的問題
 layout: textbook
 chapter: Chapter · 章節名稱
 class: {cls}
-{clicks}---
+clicks: 1
+---
 
 # 範例頁的標題
 
 這張示範 textbook 版型：標題加一個元件，逐步說明放在右側筆記欄。
 
 ::note::
-{note}
+<Note :notes="[
+  ['第 0 步：進入這張時，右側筆記欄顯示的重點。'],
+  ['第 1 步：按一下之後的重點。一步一到兩句。'],
+]" />
 """
 
 
@@ -139,17 +143,19 @@ def outline_md(title, name):
 
 - 這份大綱先交使用者核准，核准後才開始做投影片。之後要增刪或調整順序，先改這份再改簡報。
 - 一列是一張投影片。動畫欄寫 `animated` 或 `static: 理由`。每一頁先問「內容能不能一步一步拆開」。能，而且拆開更好懂，就標 animated 逐步出現：結論排在它依據的內容之後；標題和第一個部分（或外框）一開始就在畫面上。不能，或拆開沒有幫助，就標 static，整張連同結論一開始就完整；理由要依這一頁的內容寫（例如「例子只是三個產品名稱」），不能只寫版型。animated 的比例只供參考，沒有下限。這份表會交給 `check_slides.py --outline` 與建置出來的簡報逐張對照。
+- 「變化」寫按一下時畫面怎麼變，animated 的列必填，從六個詞選一個或幾個（用「、」分開）：出現、標示、移動、成長、數值、輸入。static 的列留空。
+- 最後三欄只給過程頁（版型是 figure，變化有移動、成長、數值或輸入）：跟著哪一個真實的例子；資料來自哪一次執行（指令、日期、機器）；每一步什麼變成什麼，上一步的結果就是下一步的輸入。圖在講量測結果而不是過程時，第一欄寫「不是過程」，另外兩欄寫資料檔與每一步的數字。
 - 「步數」寫這張的點擊次數（static 寫 0）。步數 2 以上的頁面要用排除法檢查：每一步只是同一種內容換一列且短到一眼可讀、只是同一個公式代入不同數字，或同一種內容超過六步，就合併步驟。「多步驟分析」寫保留或合併的理由。
 - 「聽眾此時的問題」寫這張出現時聽眾心裡的問題，這張要回答它。
 - 「首次出現的名詞」寫這張第一次用到的名詞與全名。`BRIEF-{name}.md` 第 2 節表裡的每個名詞都要在某一列出現，而且出現在第一次使用它的那張。
-- 「元件」寫沿用的元件名稱，或寫「新」。
+- 「版型與元件」先寫版型（figure、textbook、compare、focus……），再寫沿用的元件名稱，或寫「新」。
 - 「資料來源」寫數字所在的檔案路徑，沒有實測數字的寫「示意」。
 - 檢查（`scripts/` 在 slidev-decks skill 的目錄裡）：`{check}`
 
-| # | 標題 | 聽眾此時的問題 | 首次出現的名詞（全名） | 動畫（animated / static: 理由） | 步數（clicks） | 多步驟分析 | 元件 | 資料來源 |
-| --- | --- | --- | --- | --- | ---: | --- | --- | --- |
-| 1 | {title} | 這份簡報要回答什麼？ |  | static: 封面 | 0 |  | cover |  |
-| 2 |  |  |  |  |  |  |  |  |
+| # | 標題 | 聽眾此時的問題 | 首次出現的名詞（全名） | 動畫（animated / static: 理由） | 變化（出現／標示／移動／成長／數值／輸入） | 步數（clicks） | 多步驟分析 | 版型與元件 | 資料來源 | 過程：跟著的例子 | 過程：資料來源（哪次執行） | 過程：每一步什麼變成什麼 |
+| --- | --- | --- | --- | --- | --- | ---: | --- | --- | --- | --- | --- | --- |
+| 1 | {title} | 這份簡報要回答什麼？ |  | static: 封面 |  | 0 |  | cover |  |  |  |  |
+| 2 |  |  |  |  |  |  |  |  |  |  |  |  |
 """
 
 
@@ -220,12 +226,29 @@ def wiring(root: Path):
     # an existing view-transition stylesheet scoped to a deck class (.adv .tb-chap { view-transition-name })
     scopes = sorted(set(re.findall(r'\.([\w-]+)\s+\.tb-chap\s*\{\s*view-transition-name', css_txt)))
 
+    # components that animate a click, and what they import (templates/slidev/<folder>/)
+    differ = []
+    for d in ('utils', 'styles', 'components', 'layouts'):
+        for src in sorted((TEMPLATES / d).iterdir()):
+            target = root / d / src.name
+            if not target.exists():
+                create[target] = src
+            elif target.read_bytes() != src.read_bytes():
+                differ.append(f'{d}/{src.name}')
+    if differ:
+        notices.append(f'和 {TEMPLATES} 的版本不同，沒有修改：{"、".join(differ)}。'
+                       '範本的元件互相依賴，請比對差異，決定要不要更新。')
+    index = root / 'styles' / 'index.css'
+    if not index.exists():
+        create[index] = "@import './motion.css';\n" + ("" if has_vt else "@import './view-transitions.css';\n")
+    elif not re.search(r'import[^;\n]*motion\.css', read_all((root / 'styles').glob('index.*'))):
+        notices.append(f'{index} 已存在，沒有修改。請在第一行加 @import \'./motion.css\';'
+                       '（CSS 的 @import 只能放在其他規則之前）。少了它，每次點擊的變化會沒有漸變，藏起來的文字也會疊在一起。')
+    if not (re.search(r'\.sd-foot\b', css_txt) and re.search(r'\.rt th\b', css_txt)):
+        notices.append(f'styles/ 沒有元件需要的佈景規則：請從這裡複製：{THEME}。')
     if not has_vt:
         create[root / 'styles' / 'view-transitions.css'] = TEMPLATES / 'view-transitions.css'
-        index = root / 'styles' / 'index.css'
-        if not index.exists():
-            create[index] = "@import './view-transitions.css';\n"
-        elif 'view-transitions.css' not in index.read_text(errors='replace'):
+        if index.exists() and 'view-transitions.css' not in index.read_text(errors='replace'):
             notices.append(f'{index} 已存在，沒有修改。請在其中加一行 @import \'./view-transitions.css\';（放在佈景 CSS 之後）。')
     if not has_nav:
         create[root / 'utils' / 'nav-dir.ts'] = TEMPLATES / 'nav-dir.ts'
@@ -247,8 +270,8 @@ def wiring(root: Path):
     create = {p: c for p, c in create.items() if not p.exists()}
     for layout in ('cover', 'textbook'):
         if not (root / 'layouts' / f'{layout}.vue').exists():
-            notices.append(f'找不到 layouts/{layout}.vue：這個目錄還沒有 Textbook 版型，請從參考實作'
-                           '（seanyeh77/docker-workshop 的 slides/）或既有的簡報複製 layouts、components、styles。')
+            notices.append(f'找不到 layouts/{layout}.vue：這個目錄還沒有 Textbook 版型，請從 github.com/seanyeh77/os-slides 的'
+                           ' slides/ 或既有的簡報複製 layouts。')
     if not (root / 'package.json').exists():
         notices.append('找不到 package.json：請先建立 Slidev 專案（@slidev/cli）再建置。')
     return create, notices, scopes, has_nav, has_vt
@@ -264,7 +287,8 @@ def split_row(line):
 def check_outline(path: Path):
     lines = path.read_text(encoding='utf-8').splitlines()
     header, col, rows = None, 0, []
-    scol = mcol = None
+    scol = mcol = vcol = lcol = None
+    pcols = []
     for i, line in enumerate(lines, 1):
         if not line.lstrip().startswith('|'):
             if header is not None and rows:
@@ -277,6 +301,9 @@ def check_outline(path: Path):
                 header, col = cells, hit[0]
                 scol = next((j for j, c in enumerate(cells) if '步數' in c or 'clicks' in c.lower()), None)
                 mcol = next((j for j, c in enumerate(cells) if '多步驟' in c), None)
+                vcol = next((j for j, c in enumerate(cells) if '變化' in c), None)
+                lcol = next((j for j, c in enumerate(cells) if '版型' in c), None)
+                pcols = [next((j for j, c in enumerate(cells) if name in c), None) for name in PROCESS]
             continue
         if all(re.fullmatch(r':?-+:?', c) for c in cells if c):
             continue  # separator
@@ -285,8 +312,8 @@ def check_outline(path: Path):
         print(f'{path}: 找不到含「{ANIM_HEADER}」的欄位。')
         return 1
     problems, animated, static = [], 0, 0
-    src = next((j for j, c in enumerate(header) if '資料來源' in c), None)
-    measured = terminal = False
+    src = next((j for j, c in enumerate(header) if '資料來源' in c and PROCESS[1] not in c), None)
+    measured = terminal = process = False
     for i, cells in rows:
         num = cells[0] if cells else '?'
         title = cells[1] if len(cells) > 1 else ''
@@ -317,6 +344,21 @@ def check_outline(path: Path):
                 problems.append(f'{label}：animated 的步數要寫 1 以上的數字')
             elif int(st) >= 2 and mcol is not None and (cells[mcol] if mcol < len(cells) else '') in ('', '待分析', '待定'):
                 problems.append(f'{label}：多步驟的頁面沒有寫多步驟分析')
+        if low == 'animated' and vcol is not None:
+            cell = cells[vcol] if vcol < len(cells) else ''
+            words = [w for w in re.split(r'[、,，/／;；\s]+', cell) if w]
+            change = {k for k, en in CHANGES.items() if k in words or en in [w.lower() for w in words]}
+            other = [w for w in words if w not in CHANGES and w.lower() not in CHANGES.values()]
+            if not words:
+                problems.append(f'{label}：animated 沒有寫變化（{"、".join(CHANGES)}）')
+            elif other:
+                problems.append(f'{label}：變化「{"、".join(other)}」不在六個詞之內（{"、".join(CHANGES)}）')
+            layout = cells[lcol] if lcol is not None and lcol < len(cells) else ''
+            if change & MOVING and re.search('figure|ProcessStage', layout, re.I):
+                process = True
+                empty = [name for name, j in zip(PROCESS, pcols) if j is None or j >= len(cells) or not cells[j]]
+                if empty:
+                    problems.append(f'{label}：過程頁沒有寫「{"」「".join(empty)}」')
     total = animated + static
     for p in problems:
         print(p)
@@ -324,6 +366,7 @@ def check_outline(path: Path):
     print(f'{len(rows)} 張：animated {animated}，static {static}，animated 比例 {ratio}（只供參考）')
     for line in reference_lines(
             [('data-animation.md', '有逐步出現的實測數字')] * measured
+            + [('process-slide.md', '有會動的圖，在講過程時')] * process
             + [('command-page.md', '有終端機指令，觀眾要照著打時')] * terminal):
         print(line)
     if problems:
@@ -361,9 +404,8 @@ def main():
     if scopes:
         notices.append(f'既有的 view-transition CSS 只作用在 class {", ".join("." + s for s in scopes)}，新簡報不會套用。'
                        '請拿掉這些規則前面的 class，改成全部簡報共用；不要把別份簡報的 class 加到新簡報上。')
-    has_note = (root / 'components' / 'Note.vue').exists()
     deck = {
-        root / f'{a.name}.md': deck_md(title, ' '.join(classes), has_note),
+        root / f'{a.name}.md': deck_md(title, ' '.join(classes)),
         root / f'BRIEF-{a.name}.md': brief_md(title, a.name),
         root / f'OUTLINE-{a.name}.md': outline_md(title, a.name),
         root / f'NOTES-{a.name}.md': notes_md(title, a.name),
@@ -373,6 +415,8 @@ def main():
         print('以下檔案已存在，沒有建立任何檔案（不覆寫）：', file=sys.stderr)
         for p in exist:
             print(f'  {p}', file=sys.stderr)
+        for n in notices:
+            print('注意：' + n, file=sys.stderr)
         sys.exit(1)
 
     other_decks = sorted(p.stem[8:] for p in root.glob('OUTLINE-*.md'))
@@ -388,12 +432,10 @@ def main():
 
     print('建立的檔案：')
     for p in made:
-        tag = '（從 templates/slidev/ 複製或產生的接線）' if p in create else ''
+        tag = '（從 templates/slidev/ 複製或產生）' if p in create else ''
         print(f'  {p.relative_to(root)}{tag}')
     print('既有的接線：' + '、'.join(x for x, ok in (('view-transition CSS', has_vt), ('導覽方向 nav-dir', has_nav)) if ok)
           if (has_vt or has_nav) else '既有的接線：無')
-    if not has_note:
-        print('沒有 components/Note.vue，範例頁的筆記用一般文字。')
     for n in notices:
         print('注意：' + n)
     for line in reference_lines(
