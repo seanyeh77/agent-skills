@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""python3 test_check_slides.py: check_slides.py and new_deck.py --check on small made-up slides.
+
+Starts itself again through uv when Playwright is missing, and uses the newest Chromium in Playwright's
+cache, or the one named in CHROME. Without uv or Chromium it fails; a skipped check must not look like a pass.
+"""
+import contextlib, functools, glob, http.server, importlib.util, io, os, shutil, subprocess, sys, tempfile, threading, unittest
+from pathlib import Path
+
+PLAYWRIGHT = "playwright==1.66.0"
+if importlib.util.find_spec("playwright") is None:
+    if os.environ.get("CHECK_SLIDES_REEXEC") or not shutil.which("uv"):
+        sys.exit("Playwright is missing and uv cannot supply it")
+    os.environ["CHECK_SLIDES_REEXEC"] = "1"
+    os.execvp("uv", ["uv", "run", "-q", "--no-project", "--with", PLAYWRIGHT, "python", *sys.argv])
+
+from playwright.sync_api import sync_playwright  # noqa: E402
+
+sys.dont_write_bytecode = True
+SCRIPTS = Path(__file__).resolve().parent.parent / "skills" / "slidev-decks" / "scripts"
+CACHE = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or Path.home() / ".cache" / "ms-playwright")
+CHROME = os.environ.get("CHROME") or max(glob.glob(str(CACHE / "chromium_headless_shell-*/*/*headless*shell")), default=None)
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+cs, nd = load("check_slides"), load("new_deck")
+SLIDE = '<div class="slidev-page-1" style="position:absolute;left:0;top:0;width:1920px;height:1080px">%s</div>'
+
+
+class Browser(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pw = sync_playwright().start()
+        cls.addClassCleanup(cls.pw.stop)
+        cls.browser = cls.pw.chromium.launch(executable_path=CHROME)
+        cls.addClassCleanup(cls.browser.close)
+        cls.page = cls.browser.new_page(viewport={"width": 1920, "height": 1080})
+
+    def kinds(self, body):
+        self.page.set_content('<body style="margin:0">' + SLIDE % body)
+        return [r[0] for r in self.page.evaluate(cs.CHECK_JS, 1)]
+
+    def theme(self, body, hue=175):
+        self.page.set_content('<body style="margin:0">' + SLIDE % body)
+        return [r[0] for r in self.page.evaluate(cs.THEME_JS, [1, [hue], 4])]
+
+    def test_text_of_any_color_is_checked(self):
+        for c in ("#171512", "#000", "#f00", "#808000", "rgb(255,136,0)", "rgba(0,0,0,.5)", "oklch(0.5 0.1 200)",
+                  "color-mix(in srgb, #027874 50%, transparent)"):
+            with self.subTest(c):
+                self.assertEqual(self.kinds(f'<p style="color:{c};font-size:12px">text</p>'), ["small"])
+                self.assertEqual(self.kinds(f'<p style="color:{c};font-size:40px;opacity:.5">text</p>'), ["dim"])
+
+    def test_transparent_text_is_left_out(self):
+        for c in ("transparent", "rgba(255,0,0,0)", "color-mix(in srgb, #f00 0%, transparent)", "oklch(0.5 0.1 200 / 0)"):
+            with self.subTest(c):
+                self.assertEqual(self.kinds(f'<p style="color:{c};font-size:12px">text</p>'), [])
+
+    def table(self, bg):
+        return self.kinds(f'<table style="font-size:30px"><tr><th style="background:{bg}">Head</th></tr><tr><td>Cell</td></tr></table>')
+
+    def test_colored_table_header(self):
+        for c in ("#027874", "rgba(2,120,116,0.5)", "color-mix(in srgb, #027874 50%, transparent)", "oklch(0.5 0.1 200)"):
+            with self.subTest(c):
+                self.assertEqual(self.table(c), ["table"])
+        for c in ("#eeecea", "transparent", "color(srgb 0.933 0.925 0.918)", "rgba(2,120,116,0)", "rgba(2,120,116,0.1)"):
+            with self.subTest(c):
+                self.assertEqual(self.table(c), [])
+
+    def test_statement_background(self):
+        def body(bg):
+            return f'<div class="slidev-layout statement"><div class="st-body" style="background:{bg};font-size:40px">One</div></div>'
+        self.assertEqual(self.kinds(body("#eee")), ["statement"])
+        self.assertEqual(self.kinds(body("color-mix(in srgb, red 0%, transparent)")), [])
+
+    def test_each_edge_of_the_slide(self):
+        for pos in ("top:-60px;left:100px", "top:1060px;left:100px", "top:100px;left:-60px", "top:100px;left:1880px"):
+            with self.subTest(pos):
+                self.assertEqual(self.kinds(f'<div style="position:absolute;{pos};width:80px;height:80px"></div>'), ["outside"])
+        self.assertEqual(self.kinds('<div style="position:absolute;top:0;left:0;width:1920px;height:1080px"></div>'), [])
+
+    def test_symbols(self):
+        big = "font-size:40px"
+        self.assertEqual(self.kinds(f'<p style="{big}">done ✔</p>'), ["symbol"])
+        self.assertEqual(self.kinds(f'<svg width="1800" height="800"><text y="50" style="{big}">a → b</text></svg>'), ["symbol"])
+        self.assertEqual(self.kinds(f'<p style="{big};display:none">✔</p>'), [])
+        for cls in ("term-body", "slidev-code", "shiki-magic-move-container"):
+            with self.subTest(cls):
+                self.assertEqual(self.kinds(f'<div class="{cls}" style="font-size:{29 if cls == "term-body" else 31}px">✔ Container web Started</div>'), [])
+
+    def test_theme_pass_reads_every_color_form(self):
+        for c in ("#0f766e", "color-mix(in srgb, #0f766e 80%, black)", "color-mix(in srgb, #0f766e 40%, transparent)",
+                  "oklch(from #0f766e l c h)"):
+            with self.subTest(c):
+                self.assertEqual(self.theme(f'<p style="color:{c}">text</p>'), ["theme"])
+                self.assertEqual(self.theme(f'<svg><rect width="9" height="9" style="fill:{c}"/></svg>'), ["theme"])
+        for c in ("#c53228", "#171512", "color-mix(in srgb, #0f766e 10%, transparent)"):
+            with self.subTest(c):
+                self.assertEqual(self.theme(f'<p style="color:{c}">text</p>'), [])
+        # "none" is no color, also right after a real one
+        self.assertEqual(self.theme('<svg><rect width="9" height="9" style="fill:#0f766e"/><rect width="9" height="9" style="fill:none"/></svg>'), ["theme"])
+
+
+TABLE = "| # | title | animated | clicks |\n|---|---|---|---|\n| 1 | Cover | static: cover | 0 |\n| 2 | Flow | animated | 2 |\n"
+
+
+class Files(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def both(self, text, clicks):
+        """Problems according to check_slides.py, and exit code of new_deck.py --check."""
+        p = self.dir / "OUTLINE.md"
+        p.write_text(text, encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return [k[2] for k in cs.outline_problems(str(p), clicks)], nd.check_outline(p)
+
+    def test_outline(self):
+        self.assertEqual(self.both(TABLE, {1: 0, 2: 2}), ([], 0))
+        self.assertEqual(self.both(TABLE, {1: 0, 2: 1})[0], ["steps"])
+        self.assertEqual(self.both(TABLE, {1: 0, 2: 2, 3: 0})[0], ["slide count", "missing row"])
+
+    def test_a_later_table_is_not_slides(self):
+        glossary = "\n## Terms\n\n| term | meaning |\n|---|---|\n| node | a machine |\n| job | a task |\n"
+        self.assertEqual(self.both(TABLE + glossary, {1: 0, 2: 2}), ([], 0))
+
+    def test_static_needs_a_real_reason(self):
+        for cell in ("static", "static:", "static: 理由", "static：<reason>"):
+            with self.subTest(cell):
+                self.assertEqual(self.both(TABLE.replace("static: cover", cell), {1: 0, 2: 2}), (["static without reason"], 1))
+        self.assertEqual(self.both(TABLE.replace("static: cover", "static：封面"), {1: 0, 2: 2}), ([], 0))
+
+    def test_new_outline_names_no_local_path(self):
+        self.assertNotIn(str(Path.home()), nd.outline_md("T", "t"))
+        self.assertNotIn(str(SCRIPTS), nd.outline_md("T", "t"))
+
+    def test_exit_codes_on_a_whole_deck(self):
+        """A page that moves like Slidev: slide 1, then slide 2 with two clicks."""
+        page = """<meta charset=utf-8><body style="margin:0;font-size:40px"><script>
+          const states = ['1', '2', '2?clicks=1', '2?clicks=2']; let i = 0
+          const show = () => { document.body.innerHTML = [1, 2].map(n => `<div class="slidev-page-${n}" style="width:1920px;height:1080px;position:absolute;${+states[i][0] === n ? '' : 'display:none'}"><p>slide ${n}</p>%s</div>`).join('') }
+          show(); addEventListener('keydown', () => { if (i < 3) { i++; location.hash = '#/' + states[i]; show() } })
+        </script>"""
+        (self.dir / "good").mkdir(); (self.dir / "bad").mkdir()
+        (self.dir / "good" / "index.html").write_text(page % "", encoding="utf-8")
+        (self.dir / "bad" / "index.html").write_text(page % '<p style="color:#000;font-size:12px">tiny</p>', encoding="utf-8")
+        (self.dir / "OUTLINE.md").write_text(TABLE, encoding="utf-8")
+
+        class Quiet(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(self.dir)))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+
+        def run(deck, *extra):
+            cmd = [sys.executable, "-B", str(SCRIPTS / "check_slides.py"), f"http://127.0.0.1:{srv.server_port}/{deck}/",
+                   "--settle", "50", "--outline", str(self.dir / "OUTLINE.md"), *(["--chrome", CHROME] if CHROME else []), *extra]
+            return subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        r = run("good")
+        self.assertEqual((r.returncode, r.stdout.splitlines()[-1:]), (0, ["0 problem(s), 0 warning(s)"]), r.stdout + r.stderr)
+        r = run("bad")
+        self.assertEqual((r.returncode, r.stdout.splitlines()[-1:]), (1, ["2 problem(s), 0 warning(s)"]), r.stdout + r.stderr)
+        self.assertEqual(run("good", "--expect", "not there").returncode, 2)
+        r = run("good", "--theme")
+        self.assertIn("no accent picker", r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

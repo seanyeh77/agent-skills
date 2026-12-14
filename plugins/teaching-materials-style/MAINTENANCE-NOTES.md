@@ -18,6 +18,9 @@ For whoever edits the skills of this plugin (`slidev-decks`, `pptx-decks`, `moti
 ## Checkers
 
 - `check_slides.py` strips the zero-width characters that KaTeX's text contains before measuring, so a formula is not reported as wrapped or empty. `setup/katex.ts` turns the hidden MathML copy off, because the checker would report it as clipped text.
+- Colors are read by painting them on a canvas (`COLOR_JS`), never by matching the string. Until 1.18.1 every color whose blue is 0 (black, red, olive) counted as transparent and its text was not checked, and `color-mix()` or `oklch()` colors slipped past the table and theme checks.
+- Symbols are allowed in code and terminal output, which is shown as it is: `docker compose up` really prints a check mark.
+- `check_slides.py` and `new_deck.py --check` each read the OUTLINE on their own, because the checker is also downloaded as a single file. `tests/test_check_slides.py` runs both on the same tables; change them together.
 - `--expect` exists because screenshots from a stale build once showed text that had already been fixed.
 - Address of the checker for a machine without the skill: https://raw.githubusercontent.com/seanyeh77/agent-skills/main/plugins/teaching-materials-style/skills/slidev-decks/scripts/check_slides.py
 - Address of the skills with their templates: https://github.com/seanyeh77/agent-skills/tree/main/plugins/teaching-materials-style/skills

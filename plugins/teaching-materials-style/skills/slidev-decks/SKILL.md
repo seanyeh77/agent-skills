@@ -11,7 +11,7 @@ Rules shared with the other skills (deck look, titles and wording, diagrams) are
 
 ## The checker decides when a deck is finished
 
-- Run the slide checker on the built deck and fix everything it reports before publishing; a deck is not finished while it exits with 1. Besides the rules in this file (sizes, wrapping, clipping, dimming, tables, statement, quiz, diagram size, wording), it rejects circled numbers, arrows and check marks anywhere on a slide:
+- Run the slide checker on the built deck and fix everything it reports before publishing; a deck is not finished while it exits with 1. Besides the rules in this file (sizes, wrapping, clipping, dimming, tables, statement, quiz, diagram size, wording), it rejects circled numbers, arrows and check marks outside code and terminals:
   `npx slidev build --base ./ && npx vite preview --outDir dist --port 4173 &` then `python3 scripts/check_slides.py http://localhost:4173/ --outline OUTLINE-<deck>.md --shots shots/` (needs Playwright for Python and a Chromium). The checker does not judge content or diagrams; the checks below still apply.
 
 <!-- shared:step-by-step -->

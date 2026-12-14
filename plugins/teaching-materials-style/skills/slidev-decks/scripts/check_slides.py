@@ -14,7 +14,7 @@ Walks every slide and every click step with the arrow key and reports:
                of the right-hand column)
   statement    statement sentence wrapped in a card, shadow, box or colored bar
   quiz-icon    icon or check mark on a quiz option
-  symbol       special symbols: circled numbers, arrows, check marks anywhere; full-width brackets or slash
+  symbol       special symbols: circled numbers, arrows, check marks outside code and terminal output; full-width brackets or slash
                inside diagrams (slide text follows zh-TW punctuation, which uses full-width brackets)
   event-word   wording tied to one class or event
   formula      (warning, not counted) math written as plain text instead of KaTeX: an equation with
@@ -48,12 +48,38 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import sys
 
-from playwright.async_api import async_playwright
+# Any CSS color as [r, g, b, alpha] (0-255, alpha 0-1), or null for none, url() and the like. Painted on a
+# canvas, because Chromium also returns color(srgb ...) and oklch(...) from getComputedStyle, not only rgb().
+COLOR_JS = r"""
+  const rgba = (() => {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 1;
+    const x = cv.getContext('2d', { willReadFrequently: true });
+    const seen = new Map();
+    return (c) => {
+      if (!seen.has(c)) {
+        let v = null;
+        if (CSS.supports('color', c)) {
+          x.clearRect(0, 0, 1, 1);
+          x.fillStyle = c;
+          x.fillRect(0, 0, 1, 1);
+          const d = x.getImageData(0, 0, 1, 1).data;
+          v = [d[0], d[1], d[2], d[3] / 255];
+        }
+        seen.set(c, v);
+      }
+      return seen.get(c);
+    };
+  })();
+  const alpha = (c) => (rgba(c) || [0, 0, 0, 0])[3];
+"""
 
 CHECK_JS = r"""
 (n) => {
+""" + COLOR_JS + r"""
   const page = document.querySelector('.slidev-page-' + n);
   if (!page) return null;
   const S = page.getBoundingClientRect();
@@ -78,10 +104,10 @@ CHECK_JS = r"""
     const cs = getComputedStyle(el);
     const op = opacityOf(el);
     if (op < 0.05) continue;
-    if (r.right > S.right + 2 || r.bottom > S.bottom + 2 || r.left < S.left - 2) out.push(['outside', cls(el), short(el)]);
+    if (r.right > S.right + 2 || r.bottom > S.bottom + 2 || r.left < S.left - 2 || r.top < S.top - 2) out.push(['outside', cls(el), short(el)]);
     if (['hidden', 'clip'].includes(cs.overflowX) && el.scrollWidth > el.clientWidth + 2 && !el.closest('.slidev-code')) out.push(['clipped', cls(el), short(el)]);
     const ownText = [...el.childNodes].some(c => c.nodeType === 3 && zw(c.textContent).trim());
-    if (ownText && cs.color !== 'rgba(0, 0, 0, 0)' && !cs.color.endsWith(', 0)')) {
+    if (ownText && alpha(cs.color) > 0) {
       // dimmed code lines are the line-highlight convention, not text dimming
       if (op < 0.95 && !el.closest('.slidev-code, .shiki-magic-move-container')) out.push(['dim', 'opacity ' + op.toFixed(2), short(el)]);
       const fs = parseFloat(cs.fontSize) / sc;
@@ -112,10 +138,11 @@ CHECK_JS = r"""
     if (parseFloat(hs.fontSize) < parseFloat(bs.fontSize) - 6) out.push(['table', 'header ' + Math.round(parseFloat(hs.fontSize) / sc) + ' px < body ' + Math.round(parseFloat(bs.fontSize) / sc) + ' px', short(head)]);
     for (const h of t.querySelectorAll('th, .cmp-h')) {
       const c = getComputedStyle(h);
-      const m = c.backgroundColor.match(/\d+/g);
-      if (m && m.length >= 3 && (m.length < 4 || +m[3] > 0)) {
-        const [r, g, b] = m.map(Number);
-        if (Math.max(r, g, b) - Math.min(r, g, b) > 24) out.push(['table', 'colored header ' + c.backgroundColor, short(h)]);
+      const m = rgba(c.backgroundColor);
+      if (m) {
+        const [r, g, b, a] = m;
+        // a translucent color shows only its alpha's share of the tint
+        if ((Math.max(r, g, b) - Math.min(r, g, b)) * a > 24) out.push(['table', 'colored header ' + c.backgroundColor, short(h)]);
       }
       for (const side of ['Top', 'Bottom']) if (parseFloat(c['border' + side + 'Width']) > 1.5 / sc + 0.5) out.push(['table', 'thick header rule ' + c['border' + side + 'Width'], short(h)]);
     }
@@ -124,7 +151,7 @@ CHECK_JS = r"""
   if (page.querySelector('.slidev-layout.tb-statement, .slidev-layout.statement')) {
     const b = page.querySelector('.st-body') || page.querySelector('.slidev-layout');
     const c = getComputedStyle(b);
-    if (c.boxShadow !== 'none' || parseFloat(c.borderLeftWidth) > 0 || (c.backgroundColor !== 'rgba(0, 0, 0, 0)' && b.classList.contains('st-body')))
+    if (c.boxShadow !== 'none' || parseFloat(c.borderLeftWidth) > 0 || (alpha(c.backgroundColor) > 0 && b.classList.contains('st-body')))
       out.push(['statement', 'card, shadow or bar around the sentence', short(b)]);
   }
   // sizes from the spec (px on the 1920 canvas): title 54, code 31, terminal 29
@@ -152,7 +179,14 @@ CHECK_JS = r"""
   if (page.querySelector('.qz-opt svg, .qz-check')) out.push(['quiz-icon', '', '']);
   const txt = page.innerText || '';
   const svgTxt = [...page.querySelectorAll('svg text')].map(t => t.textContent).join(' ');
-  const sym = (txt + ' ' + svgTxt).match(/[①-⑳❶-❿→←✓✔✅]/g) || [];
+  // code and terminal output are shown as they are: docker compose really prints a check mark
+  let prose = '';
+  const walk = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const el = walk.currentNode.parentElement;
+    if (!el.closest('svg, style, script, pre, .slidev-code, .shiki-magic-move-container, .term-body') && visible(el)) prose += walk.currentNode.textContent + ' ';
+  }
+  const sym = (prose + svgTxt).match(/[①-⑳❶-❿→←✓✔✅]/g) || [];
   const fw = svgTxt.match(/[（）／]/g) || [];
   if (sym.length || fw.length) out.push(['symbol', [...new Set([...sym, ...fw])].join(' '), fw.length ? 'in a diagram' : '']);
   // formula written as plain text instead of KaTeX (warning only, not counted as a problem)
@@ -170,10 +204,11 @@ CHECK_JS = r"""
 
 THEME_JS = r"""
 ([n, hues, th]) => {
+""" + COLOR_JS + r"""
   const page = document.querySelector('.slidev-page-' + n);
   if (!page) return null;
   const out = [];
-  const rgb = (c) => { const m = String(c).match(/[\d.]+/g); if (!m || m.length < 3 || (m.length > 3 && +m[3] < 0.2)) return null; return m.slice(0, 3).map(Number); };
+  const rgb = (c) => { const v = rgba(c); return v && v[3] >= 0.2 ? v.slice(0, 3) : null; };
   const hsl = ([r, g, b]) => {
     r /= 255; g /= 255; b /= 255;
     const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
@@ -212,6 +247,7 @@ THEME_JS = r"""
 
 async def theme_pass(base, chrome, settle, old):
     """Load the deck with a test accent and list every element still drawn in an old accent's hue."""
+    from playwright.async_api import async_playwright
     problems = {}
     test = '#c53228'
 
@@ -259,6 +295,7 @@ async def theme_pass(base, chrome, settle, old):
 
 
 async def run(base, shots, chrome, settle, expect=None):
+    from playwright.async_api import async_playwright
     problems = {}
     found = expect is None
     async with async_playwright() as p:
@@ -308,6 +345,8 @@ def outline_rows(path):
     rows, col, scol, num = {}, None, None, 0
     for line in open(path, encoding='utf-8'):
         if not line.lstrip().startswith('|'):
+            if rows:
+                break  # end of the table: a later one (a glossary, say) holds no slides
             continue
         cells = [c.strip() for c in line.strip().strip('|').split('|')]
         if col is None:
@@ -353,8 +392,8 @@ def outline_problems(path, maxclick):
             if not has:
                 add(n, 'no click step', 'marked animated, but the slide has no click step')
         elif low.startswith('static'):
-            reason = cell.split(':', 1)[1].strip() if ':' in cell else cell.split('：', 1)[1].strip() if '：' in cell else ''
-            if not reason:
+            reason = re.sub(r'^static\s*[:：]?\s*', '', cell, flags=re.I).strip()
+            if not reason or reason in ('理由', '<理由>', '<reason>'):  # same test as new_deck.py --check
                 add(n, 'static without reason', cell)
             if has:
                 add(n, 'static with clicks', 'marked static, but the slide has click steps: update the OUTLINE')

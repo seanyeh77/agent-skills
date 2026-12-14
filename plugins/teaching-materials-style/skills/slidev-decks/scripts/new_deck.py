@@ -126,7 +126,7 @@ def brief_md(title, name):
 
 
 def outline_md(title, name):
-    check = f'uv run --no-project python {HERE / "new_deck.py"} --check OUTLINE-{name}.md'
+    check = f'uv run --no-project python scripts/new_deck.py --check OUTLINE-{name}.md'
     return f"""# {title}：大綱
 
 使用方式：
@@ -138,7 +138,7 @@ def outline_md(title, name):
 - 「首次出現的名詞」寫這張第一次用到的名詞與全名。`BRIEF-{name}.md` 第 2 節表裡的每個名詞都要在某一列出現，而且出現在第一次使用它的那張。
 - 「元件」寫沿用的元件名稱，或寫「新」。
 - 「資料來源」寫數字所在的檔案路徑，沒有實測數字的寫「示意」。
-- 檢查：`{check}`
+- 檢查（`scripts/` 在 slidev-decks skill 的目錄裡）：`{check}`
 
 | # | 標題 | 聽眾此時的問題 | 首次出現的名詞（全名） | 動畫（animated / static: 理由） | 步數（clicks） | 多步驟分析 | 元件 | 資料來源 |
 | --- | --- | --- | --- | --- | ---: | --- | --- | --- |
@@ -256,7 +256,7 @@ def split_row(line):
 
 
 def check_outline(path: Path):
-    lines = path.read_text().splitlines()
+    lines = path.read_text(encoding='utf-8').splitlines()
     header, col, rows = None, 0, []
     scol = mcol = None
     for i, line in enumerate(lines, 1):
@@ -360,7 +360,7 @@ def main():
         if isinstance(content, Path):
             shutil.copyfile(content, p)
         else:
-            with open(p, 'x') as f:  # 'x' fails rather than overwrite
+            with open(p, 'x', encoding='utf-8') as f:  # 'x' fails rather than overwrite
                 f.write(content)
         made.append(p)
 
