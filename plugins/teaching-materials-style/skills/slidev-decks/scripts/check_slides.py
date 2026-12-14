@@ -21,7 +21,8 @@ Walks every slide and every click step with the arrow key and reports:
                costs some syntax colors contrast, which is accepted) and text inside an SVG
   contrast-bg  (warning) text over a background image or gradient: its contrast cannot be computed, look at it
   decor        blurred shadow, drop-shadow, text-shadow, gradient that fades, rounded corner on something
-               painted. Allowed: hard-edged rings and bands, striped fills, round dots up to 24 px.
+               painted. Allowed: hard-edged rings and bands, striped fills, round dots up to 24 px,
+               corners up to 4 px on inline code.
                --variant ui allows shadows and corners. Not checked: ::before, ::after, inside an SVG
   emoji        emoji outside code and terminal output
   title        title with a question mark, or centered (cover, section and end slides excepted)
@@ -154,7 +155,8 @@ CHECK_JS = r"""
       const radius = Math.max(...['TopLeft', 'TopRight', 'BottomLeft', 'BottomRight'].map(k => parseFloat(cs['border' + k + 'Radius'])));
       const border = ['Top', 'Right', 'Bottom', 'Left'].some(k => parseFloat(cs['border' + k + 'Width']) > 0 && alpha(cs['border' + k + 'Color']) > 0);
       const painted = border || alpha(cs.backgroundColor) > 0 || cs.backgroundImage !== 'none' || ['IMG', 'VIDEO'].includes(el.tagName);
-      if (radius > 0 && painted && Math.max(r.width, r.height) / sc > 24.5) decor.push('corner radius ' + cs.borderTopLeftRadius);
+      const allowed = el.tagName === 'CODE' && !el.closest('pre') && radius / sc <= 4.5;
+      if (radius > 0 && painted && !allowed && Math.max(r.width, r.height) / sc > 24.5) decor.push('corner radius ' + cs.borderTopLeftRadius);
     }
     if (fades(cs.backgroundImage)) decor.push('gradient');
     for (const d of decor) {

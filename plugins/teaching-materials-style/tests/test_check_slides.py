@@ -129,11 +129,13 @@ class Browser(unittest.TestCase):
     def test_decoration(self):
         self.each("decor", bad=[self.BOX % x for x in self.SHADOWS + self.CORNERS + self.FADING]
                   + ['<p style="font-size:40px;text-shadow:0 0 4px #999">text</p>',
-                     '<p style="font-size:40px"><code style="border-radius:4px;background:#eee">ls</code> <code style="border-radius:4px;background:#eee">cd</code></p>'],
+                     '<p style="font-size:40px"><code style="border-radius:8px;background:#eee">ls</code> <code style="border-radius:8px;background:#eee">cd</code></p>',
+                     '<p style="font-size:40px"><span style="border-radius:4px;background:#eee">label</span></p>'],
                   good=[self.BOX % x for x in ("box-shadow:-32px 0 #e3f2ef, 32px 0 #e3f2ef", "box-shadow:0 0 0 2px #fff, 0 0 0 4px #027874",
                                                "border-radius:8px", "border-radius:8px;border:1px solid transparent",
                                                "background:linear-gradient(135deg, #adf0c7 0 8px, #e7e7e7 8px 16px)")]
-                  + ['<i style="display:block;width:22px;height:22px;border-radius:50%;background:#e2dfdc"></i>'])
+                  + ['<p style="font-size:40px">run <code style="border-radius:4px;background:#eee">docker ps</code></p>',
+                     '<i style="display:block;width:22px;height:22px;border-radius:50%;background:#e2dfdc"></i>'])
 
     def test_decoration_in_the_ui_variant(self):
         self.each("decor", bad=[self.BOX % x for x in self.FADING], good=[self.BOX % x for x in self.SHADOWS + self.CORNERS], variant="ui")

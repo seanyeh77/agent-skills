@@ -118,7 +118,7 @@ Checks
 
 Palette, fonts and sizes (hybrid preset of the design system):
 - Values: bg #fcfbfb, surface #ffffff, code and terminal-bar background (surface-sub) #f6f5f4, ink #171512, muted (ink-muted) #6d645a, rules (line) #e2dfdc, heavy rules and dividers #171512, accent 青 #027874 by default (chapter labels, section numbers, progress bar, list markers, note border, correct answers, takeaway lines, the one highlighted diagram element), accent-soft #e1efee by default (highlighted code lines, soft fills); accent-colored text reads `--accent-text` (the accent itself for every swatch, darkened only for a custom color below 4.5:1), inactive focus-index items in the muted ink #6d645a (lighter grays such as #aca49a fall below 4.5:1).
-- Radius 0 everywhere (radius-sm and radius-md are 0 px in this preset); no shadows; frames keep 1.5 px borders in the line color, boxes and code frames 1.5 to 2 px.
+- Radius 0, up to 4 px on inline code (radius-sm and radius-md are 0 px in this preset); no shadows; frames keep 1.5 px borders in the line color, boxes and code frames 1.5 to 2 px.
 - Fonts: titles Inter + Noto Sans TC, weight 700. Body Inter + Noto Sans TC. Code, terminal and mono labels Geist Mono + Noto Sans TC.
 - One slide uses one Chinese family and at most three text sizes (for example label 24, body 34–36, conclusion 40–44, plus big numbers when the numbers are the point), even when more sizes would each be on the spec.
 - Neutrals, fonts and the diagram fills (#aeacac, #e7e7e7, #adf0c7, #6eea9e) stay fixed in every theme and do not follow the accent.
