@@ -20,6 +20,8 @@ Walks every slide and every click step with the arrow key and reports:
   contrast     text below 4.5:1 against its background. Not checked: code and terminals (the highlight band
                costs some syntax colors contrast, which is accepted) and text inside an SVG
   contrast-bg  (warning) text over a background image or gradient: its contrast cannot be computed, look at it
+  early-bg     inline code, mark or label whose background already shows while its text is still transparent.
+               Not checked: blocks and table cells (their fill may come first), ::before, ::after, borders
   decor        blurred shadow, drop-shadow, text-shadow, gradient that fades, rounded corner on something
                painted. Allowed: hard-edged rings and bands, striped fills, round dots up to 24 px,
                corners up to 4 px on inline code.
@@ -167,6 +169,9 @@ CHECK_JS = r"""
       decorSeen.add(what);
     }
     const ownText = ownTextOf(el);
+    // inline only: a block or a cell may show its fill first (zebra rows, an empty box to be filled in)
+    if (ownText && alpha(cs.color) < 0.05 && cs.display.startsWith('inline') && (alpha(cs.backgroundColor) > 0 || cs.backgroundImage !== 'none'))
+      out.push(['early-bg', 'background shows before its text, hide both', short(el)]);
     if (ownText && op >= 0.95 && alpha(cs.color) > 0 && !el.closest(codeLike)) {
       const back = backOf(el);
       if (!back) out.push(['contrast-bg', 'text over an image or gradient', short(el)]);

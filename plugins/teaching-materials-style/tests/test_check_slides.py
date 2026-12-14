@@ -115,6 +115,19 @@ class Browser(unittest.TestCase):
                         '<div class="slidev-code" style="font-size:31px;color:#d73a49;background:#e3f2ef">return</div>',
                         '<pre class="term-body" style="font-size:29px;color:#aaa">$ ls</pre>'])
 
+    def test_background_before_its_text(self):
+        hid = "color:transparent"
+        cell = '<table style="font-size:40px"><tr><td style="%s">' + '%s</td></tr></table>'
+        grid = '<div style="display:grid;font-size:40px"><div style="background:#f6f5f4;border:1px solid #ddd;%s">run %s</div></div>'
+        chip = '<code style="background:%s;%s">ls</code>'
+        self.each("early-bg", bad=[cell % (hid, chip % ("#eee", "")), grid % (hid, chip % ("#eee", "")),
+                                   '<p style="font-size:40px"><mark style="display:inline-block;background:#ff0;color:#0000">key</mark></p>',
+                                   '<p style="font-size:40px"><span style="background:linear-gradient(90deg,#eee 0 50%,#ddd 50% 100%);color:#0000">key</span></p>'],
+                  good=[cell % (hid, chip % ("transparent", "")), cell % (hid + ";background:#f6f5f4", "text"), grid % (hid, "text"),
+                        cell % ("", chip % ("#eee", "opacity:0")), cell % ("", chip % ("#eee", "visibility:hidden")),
+                        cell % ("", chip % ("#eee", ""))])
+        self.assertNotIn("early-bg", cs.WARNINGS)
+
     def test_contrast_over_an_image_is_a_warning(self):
         self.each("contrast-bg", bad=['<div style="background:linear-gradient(90deg,#eee 0 50%,#ddd 50% 100%)"><p style="font-size:40px">text</p></div>'])
         self.assertIn("contrast-bg", cs.WARNINGS)
