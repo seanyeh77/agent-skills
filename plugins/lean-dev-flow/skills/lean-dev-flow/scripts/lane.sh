@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# One private lane per agent: worktree, branch, temp folder, port. Run it inside the git repository.
+#   lane.sh new [--copy PATH]... BASE NAME...   prints one block per agent to paste into its brief
+#   lane.sh rm NAME...                          removes lanes whose work is committed and merged, refuses the others
+# --copy takes an ignored file or folder of this checkout along, such as node_modules. A real copy: a link is not matched
+# by the pattern "node_modules/". Do not copy a Python venv, it contains its own path.
+# Lanes are in ${LANE_ROOT:-~/.cache/lanes}, outside the session's shared temp folder. Ports start at ${LANE_PORT:-4300}.
+set -euo pipefail
+die(){ echo "lane.sh: $*" >&2; exit 1; }
+usage(){ sed -n '2,4s/^# *//p' "$0" >&2; exit 1; }
+common=$(cd "$(git rev-parse --git-common-dir)" && pwd -P) || die "not in a git repository"
+repo=$(git rev-parse --show-toplevel 2>/dev/null) || repo=$common
+all=${LANE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/lanes}
+project=$(basename "${common%/.git}" | tr -c 'A-Za-z0-9._\n' -)
+root=$all/$project-$(printf %s "$common" | git hash-object --stdin | cut -c1-6)
+
+drop(){ # what "new" made, when it cannot finish
+  git worktree remove --force "$root/$1/tree"; git branch -qD "lane-$1"; rm -rf "${root:?}/$1"
+}
+
+new(){
+  local copies=() base n p port others
+  while [ "${1:-}" = --copy ]; do [ $# -gt 1 ] || usage; copies+=("${2%/}"); shift 2; done
+  [ $# -gt 1 ] || usage
+  base=$(git rev-parse -q --verify "$1^{commit}") || die "no commit $1"
+  shift
+  [ -z "$(printf '%s\n' "$@" | sort | uniq -d)" ] || die "the same name twice"
+  for n in "$@"; do
+    [[ $n =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || die "name $n: letters, digits, - and _ only"
+    ! git show-ref -q --verify "refs/heads/lane-$n" && [ ! -e "$root/$n" ] || die "lane $n exists already: lane.sh rm $n, or another name"
+  done
+  for p in ${copies[@]+"${copies[@]}"}; do
+    case /$p/ in //*|*/../*) die "--copy $p: a path inside the repository" ;; esac
+    [ -e "$repo/$p" ] || die "--copy $p: not in $repo"
+  done
+  port=${LANE_PORT:-4300}
+  for n in "$@"; do
+    mkdir -p "$root/$n/tmp"
+    git worktree add -q -b "lane-$n" "$root/$n/tree" "$base" >&2
+    for p in ${copies[@]+"${copies[@]}"}; do
+      [ ! -e "$root/$n/tree/$p" ] || { drop "$n"; die "--copy $p: already in the branch"; }
+      mkdir -p "$(dirname "$root/$n/tree/$p")"
+      if [ -d "$repo/$p" ]; then mkdir "$root/$n/tree/$p"; cp -a "$repo/$p/." "$root/$n/tree/$p/"; else cp -L "$repo/$p" "$root/$n/tree/$p"; fi
+    done
+    [ -z "$(git -C "$root/$n/tree" status --porcelain --untracked-files=normal)" ] || { drop "$n"; die "git does not ignore what --copy brings: add it to .gitignore first"; }
+    others=" $({ cat "$all"/*/*/port 2>/dev/null || true; } | tr '\n' ' ') "
+    while [[ $others == *" $port "* ]] || (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; do port=$((port+1)); done
+    echo "$port" > "$root/$n/port"
+    cat <<EOF
+lane $n (work only here)
+  worktree: $root/$n/tree
+  branch:   lane-$n (commit here, do not merge or push)
+  temp:     $root/$n/tmp (export TMPDIR to it, write to no shared temp folder)
+  port:     $port
+EOF
+  done
+  echo "after merging: lane.sh rm $*"
+}
+
+kept(){ # is this commit in a branch, here or on a remote, other than the lane's own?
+  [ -n "$(git for-each-ref --contains "$1" --format='%(refname)' refs/heads refs/remotes | grep -vxF "refs/heads/$2")" ]
+}
+
+remove(){
+  local n tree bad=0
+  [ $# -gt 0 ] || usage
+  for n in "$@"; do
+    tree=$root/$n/tree
+    if [[ ! $n =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || [ ! -d "$tree" ]; then echo "no lane $n" >&2; bad=1
+    elif [ -n "$(git -C "$tree" status --porcelain --untracked-files=normal)" ]; then echo "kept $n: uncommitted work in $tree" >&2; bad=1
+    elif ! kept "$(git -C "$tree" rev-parse HEAD)" "lane-$n" || ! kept "lane-$n" "lane-$n"; then echo "kept $n: commits in $tree that are not merged into another branch" >&2; bad=1
+    else
+      git worktree remove "$tree" && git branch -qD "lane-$n" && rm -rf "${root:?}/$n" && echo "removed $n" || bad=1
+    fi
+  done
+  return $bad
+}
+
+case ${1:-} in new) shift; new "$@" ;; rm) shift; remove "$@" ;; *) usage ;; esac
