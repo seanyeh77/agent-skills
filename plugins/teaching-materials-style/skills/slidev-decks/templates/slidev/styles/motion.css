@@ -27,6 +27,19 @@
 .slidev-layout .sd svg text.mv-one { transition: opacity .15s, visibility 0s .15s; }
 .slidev-layout .sd svg text.mv-one.cur { transition: opacity .3s .15s, visibility 0s .15s; }
 
+/* Dg with draw and marks: the pen uncovers a line from start to end, then its arrowhead appears; a mark moves.
+ * A line that disappears fades as a whole, and only then the pen goes back. --ms comes from Dg. */
+.slidev-layout .sd svg .dg-line:not(.off) { transition: opacity .16s; }
+.slidev-layout .sd svg .dg-pen { transition: stroke-dashoffset var(--ms) cubic-bezier(.4, 0, .2, 1); }
+.slidev-layout .sd svg .dg-pen.up { transition: stroke-dashoffset 0s .45s; }
+.slidev-layout .sd svg .dg-head { transition: opacity .16s calc(var(--ms) - .1s), fill var(--mv-fade); }
+.slidev-layout .sd svg .dg-head.off { transition: opacity 0s .45s; }
+.slidev-layout .sd svg .dg-mark { transition: opacity var(--mv-fade), transform .5s cubic-bezier(.4, 0, .2, 1); }
+.slidev-layout .sd svg .dg-mark rect { transition: width .5s cubic-bezier(.4, 0, .2, 1), height .5s cubic-bezier(.4, 0, .2, 1); }
+/* After a jump (back, direct load) lines fade instead of being drawn. */
+.slidev-layout .sd svg.dg-quick .dg-line:not(.off) { transition: opacity .45s; }
+.slidev-layout .sd svg.dg-quick :is(.dg-pen, .dg-head):not(.up, .off) { transition: none; }
+
 .slidev-layout .slidev-vclick-target:not(.slidev-vclick-anim-none) { transition: opacity var(--mv-fade); }
 
 /* The letter of a quiz option, and code lines that are highlighted or not */
@@ -44,7 +57,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .slidev-layout :is(.mv-one, .mv-one.cur, .cmp-in, .rt-in, table.rt td, .slidev-vclick-target, .qz-k, .slidev-code span, .fc-n),
-  .slidev-layout .sd svg :is(rect, circle, path, text, .f, .mv-x, .mv-one, .mv-one.cur) { transition: none !important; }
+  .slidev-layout .sd svg :is(rect, circle, path, text, .f, .mv-x, .mv-one, .mv-one.cur, .dg-pen, .dg-head, .dg-mark) { transition: none !important; }
 }
 
 /* Arrowheads take the color of their line (gray where the browser does not know context-stroke). */

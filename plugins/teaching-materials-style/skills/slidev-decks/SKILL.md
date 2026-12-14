@@ -15,7 +15,7 @@ For any deck: lectures and workshops, talks, project and competition reports, pr
 | Before | Read |
 |---|---|
 | updating an older deck, reusing older components, or changing page transitions, accent picker or design tokens | `wiring.md` |
-| a slide that follows a process | `process-slide.md` |
+| a slide that follows a process | `process-slide.md`; no real run: `dg-motion.md` |
 | drawing measured results | `data-animation.md` |
 | building a deck with terminal commands the audience will type | `command-page.md` |
 | working in a repo with several decks (shared styles included), deploying, or publishing as an artifact | `publish.md` |
@@ -117,7 +117,7 @@ Design the argument before the look; decoration does not rescue unclear reasonin
 - `check_zh.py` gives two false alarms on a Slidev file: the half-width colon in `::note::`, and missing spaces inside a later slide's frontmatter. Every other report counts.
 - In Vue template attribute props, write `&amp;lt;` to show a literal `<`.
 - Test every interactive feature in a real browser, and that arrow keys and space still change slides after using it.
-- When asked for a review, run cheap reviewers in parallel, one role each: a learner without background, design system, accessibility, a presenter on a projector, interaction. Verify every finding against screenshots and source; list the confirmed ones by severity, the rejected ones with the reason.
+- When asked for a review, run cheap reviewers in parallel, one role each: a learner without background, design system, accessibility, a presenter on a projector, interaction. Verify every finding; list the confirmed ones by severity, the rejected ones with the reason.
 
 <!-- shared:deck-look -->
 ## Look shared by every deck
