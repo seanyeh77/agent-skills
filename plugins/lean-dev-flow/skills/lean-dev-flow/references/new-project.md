@@ -24,7 +24,8 @@ cp -rn <skill 資料夾>/templates/. <專案>/
        return r
    ```
 5. 測試的 port 用 `TEST_PORT`、暫存和資料庫放 `TEST_TMP`，之後才能分組同時跑，也能在兩個 worktree 各跑各的。
-6. 推送用 `scripts/push.py`：測試過的那一版才會推，並檢查密鑰。還沒部署就先刪掉 `scripts/deploy.sh`。
+6. 有金額、權限這類判斷邏輯時，用 `scripts/mutate.py` 檢查測試，並把清單檔提交進專案：改到同一個檔案時直接重跑。需要先安裝套件的專案加 `--setup`。
+7. 推送用 `scripts/push.py`：測試過的那一版才會推，並檢查密鑰。還沒部署就先刪掉 `scripts/deploy.sh`。
 
 ## 第一次部署前
 

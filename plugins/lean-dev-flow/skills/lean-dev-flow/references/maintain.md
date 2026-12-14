@@ -7,7 +7,7 @@
 **1. 取得數字**，不憑印象。腳本在這份 skill 的資料夾裡，只讀本機的對話紀錄：
 
 ```
-python3 <skill 資料夾>/scripts/session_stats.py [對話紀錄.jsonl] --since 2026-01-31T14:00 --until 2026-01-31T15:00
+python3 <skill 資料夾>/scripts/session_stats.py [對話紀錄.jsonl] --since 2026-01-31T14:00 --until 2026-01-31T15:00 --git <開工前的分支或 commit>
 ```
 
 不給路徑時，讀目前目錄最新的一份。它把全部時間分成幾塊，並列出代理的平行程度、測試次數、失敗的指令和最慢的幾個指令：
@@ -21,6 +21,9 @@ python3 <skill 資料夾>/scripts/session_stats.py [對話紀錄.jsonl] --since 
 | user, after a report | 使用者在看結果 | 不用縮短；可以先做不受影響的準備 |
 | context | 對話內容何時超過 15 萬 token，最大的幾次輸出 | 讀檔能不能交給代理，或只讀需要的段落 |
 | at once | 代理同時進行的程度，1.0 是完全排隊 | 有沒有互不依賴卻排隊的工作 |
+| 最長的代理（`ended last`） | 決定了最短要多久 | 能不能拆成不改同一個檔案的幾個；審查是不是太晚派 |
+| reviews of the same file、3 or more commits | 同一個地方一直重做 | 照第 9 節回到設計，拿掉一直出錯的那個判斷 |
+| context at the first answer | 還沒開始就用掉的量 | 使用者的設定：用不到的外掛、連接器和 skill |
 
 有裝 [cck](https://github.com/xian208/cck) 的話，`cck tokens` 可以再細看 token 花在哪裡（這是選用工具，沒有就跳過）。
 
