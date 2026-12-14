@@ -100,7 +100,7 @@ export function addToken(
   return {rect};
 }
 
-/** 彈出：0.25 秒、easeOutCubic，先快後慢，像是被放上去的。 */
+/** 彈出：0.17 秒、easeOutCubic，先快後慢，像是被放上去的。 */
 export function* popIn(token: Token): ThreadGenerator {
   yield* token.rect().scale(1, 0.17, easeOutCubic);
 }

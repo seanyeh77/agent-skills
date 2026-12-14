@@ -1,0 +1,36 @@
+# Maintenance notes: teaching-materials-style
+
+For whoever edits this skill. Nothing here is needed to make a deck, so `SKILL.md` does not point to this file. It holds the reasons and history that used to stand between the rules: read the matching entry before changing or removing a rule.
+
+## Slidev decks
+
+- **Light backgrounds only.** Dark styles such as terminal or blueprint were tried and rejected.
+- **Palette.** The "teaching" preset is the hybrid option: neutrals and fonts come from the design system; the accent (teal by default), sharp corners and thin borders stay from the earlier slide style.
+- **Default accent #027874.** The earlier #0e827d reaches only about 3.9:1 on accent-soft (#e1efee); text needs 4.5:1.
+- **Accent picker.** The choice is stored under `ui-accent`, so every page on the same site shares it, the design system's docs included. Old components must be migrated too: a picker that recolors the progress bar but leaves the diagrams teal is worse than no picker.
+- **Page transitions.** Fading the new page over the old one shows two copies of every title and table for a moment, which viewers read as the slide stuttering. Hence the View Transitions API with one layer per part; the template's comments describe each part.
+- **`useClicks(key)`.** After a view-transition page change, the first click makes Slidev swap the slideshow container (div to TransitionGroup), which re-creates every slide. The new component receives the new count in the same frame, before the old state is drawn, so every CSS transition on that first click jumps. `useClicks` follows the count only after the component has been drawn (two animation frames after mount). `$clicks` is a name Slidev injects into every component, so a variable with that name breaks the build.
+- **Content before look.** One slide went through ten versions (range bars, big numbers, tags, tinted strips, an axis chart, a table, a numbered list), all rejected; what fixed it was content and order.
+- **At most three text sizes.** Five sizes on one slide read as noise.
+- **Axis and depth asked before outlining a report.** It avoids rebuilding the deck around a different axis later.
+- **Share of animated slides.** Until 1.16.1 animated slides had to be the majority, and the scripts failed otherwise. Since 1.17.0 the question is whether steps make the content easier to understand; the scripts only print the share.
+
+## Checkers
+
+- `check_slides.py` strips the zero-width characters that KaTeX's text contains before measuring, so a formula is not reported as wrapped or empty. `setup/katex.ts` turns the hidden MathML copy off, because the checker would report it as clipped text.
+- `--expect` exists because screenshots from a stale build once showed text that had already been fixed.
+- Address of the checker for a machine without the skill: https://raw.githubusercontent.com/seanyeh77/agent-skills/main/plugins/teaching-materials-style/skills/teaching-materials-style/scripts/check_slides.py
+- Address of the skill folder with the templates: https://github.com/seanyeh77/agent-skills/tree/main/plugins/teaching-materials-style/skills/teaching-materials-style
+
+## Motion Canvas
+
+- **Entering a slide must not change the picture.** Slidev keeps the neighbouring slides mounted but hidden (`display: none`), where Motion Canvas would measure every box and text as size 0 and keep it, so the iframe cannot simply sit inside the slide. `MotionCanvas.vue` teleports it to a page-level layer: it loads while its slide is still a hidden neighbour, parked inside the window with opacity 0 behind the deck (Chrome throttles an iframe moved off-screen, which freezes it mid-step), and on arrival it is laid over the slide's placeholder box, whose position a requestAnimationFrame loop copies. `embed.ts` answers the first `motion:goto` by jumping to that step's end state without playing the opening or earlier steps; the final state is reached by fast-forwarding the last segment. If the animation has not reported back after 6 s, the iframe is reloaded.
+- **Fonts.** The player page loads its Google Fonts stylesheet without blocking (`media="print"` swapped on load) and waits at most 2.5 s for Inter. A blocking stylesheet keeps the player script from running, so on a slow phone connection the frame stays white.
+
+## PowerPoint
+
+- **Readable screenshots.** Measured in one deck: two full-width panels side by side landed at 4 pt and a whole floor plan at 8 pt; a full-window overview lands near 5 pt.
+- **Courier New for code.** A font missing on the presenting machine is substituted with different widths, and symbols such as `{id}` run together.
+- **Entrance effects only.** Nothing disappears again, so the last click shows the complete slide, and so does the PDF export, which shows the final state.
+- **No step longer than 1 s.** A longer path drags, most visibly on a short arrow: a token crossing 1 in in 1.5 s reads as stuck.
+- **Section Zoom, not Summary Zoom.** Two attempts failed. PowerPoint's Summary Zoom (`psuz`, one frame with all tiles, `psuz:gridLayout`) is re-laid out by PowerPoint into a centred cluster with a fixed 0.148 in gap, hiding any text placed beside the tiles. The same structure without `gridLayout` made the file need repair.

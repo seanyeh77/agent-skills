@@ -11,7 +11,7 @@ claude plugin validate . >/dev/null || fail "claude plugin validate . (run it to
 # Limits only go down: after shortening a skill, lower its number. Do not raise one.
 limit(){
   case $1 in
-    teaching-materials-style) echo 74100 ;; # far too long, see CLAUDE.md
+    teaching-materials-style) echo 63400 ;; # far too long, see CLAUDE.md
     ui-design-system) echo 12200 ;;
     bash-terminal-progress-ui) echo 11400 ;;
     *) echo 6000 ;;

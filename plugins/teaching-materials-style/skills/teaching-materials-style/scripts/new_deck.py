@@ -14,7 +14,7 @@ and, only where the directory lacks them, the view-transition and accent-picker 
 templates/slidev/. Never overwrites a file.
 
 --check validates an OUTLINE file: every row says animated or static, every static has a reason,
-and it prints the share of animated slides (animation is the default and must be the majority).
+and it prints the share of animated slides for information (there is no minimum).
 Standard library only.
 """
 import argparse
@@ -132,7 +132,7 @@ def outline_md(title, name):
 使用方式：
 
 - 這份大綱先交使用者核准，核准後才開始做投影片。之後要增刪或調整順序，先改這份再改簡報。
-- 一列是一張投影片。動畫欄寫 `animated` 或 `static: 理由`。動畫是預設，animated 必須佔多數。每一頁都要問「內容能不能拆成依序出現的步驟，而且拆開後更好懂」，答案是否定才標 static，理由要依這一頁的內容寫（例如「例子只是三個產品名稱」），不能只寫版型。這份表會交給 `check_slides.py --outline` 與建置出來的簡報逐張對照。
+- 一列是一張投影片。動畫欄寫 `animated` 或 `static: 理由`。每一頁先問「內容能不能一步一步拆開」。能，而且拆開更好懂，就標 animated 逐步出現：結論排在它依據的內容之後；標題和第一個部分（或外框）一開始就在畫面上。不能，或拆開沒有幫助，就標 static，整張連同結論一開始就完整；理由要依這一頁的內容寫（例如「例子只是三個產品名稱」），不能只寫版型。animated 的比例只供參考，沒有下限。這份表會交給 `check_slides.py --outline` 與建置出來的簡報逐張對照。
 - 「步數」寫這張的點擊次數（static 寫 0）。步數 2 以上的頁面要用排除法檢查：每一步只是同一種內容換一列且短到一眼可讀、只是同一個公式代入不同數字，或同一種內容超過六步，就合併步驟。「多步驟分析」寫保留或合併的理由。
 - 「聽眾此時的問題」寫這張出現時聽眾心裡的問題，這張要回答它。
 - 「首次出現的名詞」寫這張第一次用到的名詞與全名。`BRIEF-{name}.md` 第 2 節表裡的每個名詞都要在某一列出現，而且出現在第一次使用它的那張。
@@ -308,10 +308,7 @@ def check_outline(path: Path):
     for p in problems:
         print(p)
     ratio = f'{animated / total * 100:.0f} %' if total else '無'
-    print(f'{len(rows)} 張：animated {animated}，static {static}，animated 比例 {ratio}')
-    if total and animated * 2 <= total:
-        problems.append('animated 沒有過半')
-        print('animated 沒有過半：動畫是預設，請把可以動的 static 改成 animated，或寫清楚理由後和使用者確認。')
+    print(f'{len(rows)} 張：animated {animated}，static {static}，animated 比例 {ratio}（只供參考）')
     print(f'{len(problems)} 個問題')
     return 1 if problems else 0
 

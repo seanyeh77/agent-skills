@@ -32,8 +32,9 @@ Usage:
   python3 check_slides.py http://localhost:4173/ --outline OUTLINE-<deck>.md [--shots shots/] [--json] [--expect TEXT] [--theme [--old-accent HEX]]
 
 --outline FILE: the deck's OUTLINE, one row per slide with a column whose header contains "animated", each cell
-  `animated` or `static: reason`. Writing it is the step that decides, slide by slide, which slides must not
-  animate; without it every slide is reported, so the analysis cannot be skipped.
+  `animated` or `static: reason`. Writing it is the step that decides, slide by slide, whether steps make the
+  content easier to understand; without it the deck fails, so the analysis cannot be skipped. The share of
+  animated slides is printed for information only; there is no minimum.
 
 --expect TEXT: stop with exit code 2 unless TEXT appears on some slide (guards against checking a stale build).
 --theme: a second pass for theme colors (see "theme" above); its screenshots, if any, show the test accent.
@@ -360,8 +361,7 @@ def outline_problems(path, maxclick):
         else:
             add(n, 'not analysed', cell or '(empty)')
     animated = sum(1 for c, _ in rows.values() if c.lower() == 'animated')
-    if rows and animated * 2 <= len(rows):
-        add(0, 'animated not a majority', f'{animated} of {len(rows)} slides animated')
+    print(f'OUTLINE: {animated} of {len(rows)} slides animated (for information)', file=sys.stderr)
     return out
 
 
