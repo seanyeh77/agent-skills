@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """python3 test_new_deck.py: what new_deck.py creates, and the columns --check reads beside check_slides.py's."""
-import contextlib, importlib.util, io, re, shutil, subprocess, sys, tempfile, unittest
+import contextlib, importlib.util, io, json, re, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -57,14 +57,18 @@ class Scaffold(unittest.TestCase):
 class Change(unittest.TestCase):
     HEAD = nd.outline_md("T", "t").split("| 2 |")[0]
 
-    def check(self, change, kind="figure", process=("ls", "2026-12-14", "name to inode", "no permission: fails"), anim="animated", steps=1, title="Flow"):
+    def check(self, change, kind="figure", process=("ls", "2026-12-14", "name to inode"), anim="animated", steps=1, title="Flow", facts=True):
         row = f"| 2 | {title} |  |  | {anim} | {change} | {steps} |  | {kind} |  | " + " | ".join(process) + " |\n"
-        return self.run_check(self.HEAD + row)
+        if facts is True:
+            facts = {"slides": [{"n": 2, "title": title, "items": [{"say": "s", "kind": "step", "must": True, "any": ["inode"]}]}]}
+        return self.run_check(self.HEAD + row, facts)
 
-    def run_check(self, text):
+    def run_check(self, text, facts=None):
         with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()) as out:
-            p = Path(d) / "OUTLINE.md"
+            p = Path(d) / "OUTLINE-t.md"
             p.write_text(text, encoding="utf-8")
+            if facts is not None:
+                (Path(d) / "FACTS-t.json").write_text(json.dumps(facts), encoding="utf-8")
             return nd.check_outline(p), out.getvalue()
 
     def test_words(self):
@@ -72,20 +76,33 @@ class Change(unittest.TestCase):
             self.assertEqual(self.check(change)[0], 0, change)
         self.assertIn("animated 沒有寫變化", self.check("")[1])
         self.assertIn("變化「飛入」不在六個詞之內", self.check("出現、飛入")[1])
-        self.assertEqual(self.check("", anim="static: 一句話", steps=0, process=("", "", "", ""))[0], 0)
+        self.assertEqual(self.check("", anim="static: 一句話", steps=0, process=("", "", ""))[0], 0)
 
     def test_process_columns(self):
         for change in nd.MOVING:
-            code, out = self.check(change, process=("ls", "", "", "無"))
+            code, out = self.check(change, process=("ls", "", ""))
             self.assertEqual(code, 1)
             self.assertIn("過程頁沒有寫「哪次執行」「什麼變成什麼」", out)
-        self.assertEqual(self.check("移動", kind="table", process=("", "", "", ""))[0], 0)
-        self.assertEqual(self.check("標示", process=("", "", "", ""))[0], 0)
+        self.assertEqual(self.check("移動", kind="table", process=("", "", ""))[0], 0)
+        self.assertEqual(self.check("標示", process=("", "", ""))[0], 0)
         self.assertIn("process-slide.md", self.check("移動")[1])
-        # open() without its permission check: the column was the missing question
-        code, out = self.check("標示", process=("ls", "2026-12-14", "name to inode", ""), title="open() 與 read() 的流程")
-        self.assertEqual(code, 1)
-        self.assertIn("過程頁沒有寫「檢查與失敗」", out)
+
+    def test_process_slide_needs_the_ledger(self):
+        item = {"say": "permission", "kind": "check", "must": True, "any": ["權限"]}
+        good = {"slides": [{"n": 2, "title": "open() 的流程", "items": [item]}]}
+        for facts, want in ((None, "FACTS-t.json"), (good, None), ({"slides": []}, "2 open() 的流程"),
+                            ({"slides": [{**good["slides"][0], "title": "Other"}]}, "Other"),
+                            ({"slides": [{**good["slides"][0], "items": [{**item, "must": False}]}]}, "reason")):
+            with self.subTest(facts):
+                code, out = self.check("標示", title="open() 的流程", facts=facts)
+                self.assertEqual(code, 1 if want else 0, out)
+                self.assertIn(want or "0 個問題", out)
+                self.assertIn("process-slide.md", out)
+        self.assertEqual(self.check("移動", process=("不是過程", "a.csv", "1 to 2"), facts=None)[0], 0)
+        self.assertEqual(self.check("標示", facts=None)[0], 0)
+
+    def test_the_author_does_not_fill_in_the_checks(self):
+        self.assertNotIn("過程：檢查與失敗", nd.outline_md("T", "t"))
 
     def test_older_table_without_the_column(self):
         self.assertEqual(self.run_check("| # | 標題 | animated | 步數 | 版型 |\n|---|---|---|---|---|\n| 1 | Flow | animated | 1 | figure |\n")[0], 0)
