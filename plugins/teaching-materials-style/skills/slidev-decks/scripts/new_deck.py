@@ -34,7 +34,8 @@ ANIM_HEADER = 'animated'  # the OUTLINE column whose header contains this word
 # The words of the 變化 column, with the English names SKILL.md uses. check_slides.py has the same list.
 CHANGES = {'出現': 'appear', '標示': 'mark', '移動': 'move', '成長': 'grow', '數值': 'value', '輸入': 'type'}
 MOVING = {'移動', '成長', '數值', '輸入'}
-PROCESS = ('跟著的例子', '哪次執行', '什麼變成什麼')  # in the headers of the three columns for a process
+PROCESS = ('跟著的例子', '哪次執行', '什麼變成什麼', '檢查與失敗')  # in the headers of the four columns for a process
+PROCESS_TITLE = '流程|過程|步驟|生命週期'  # a figure with such a title is one too, also when its steps only appear
 THEME = ('github.com/seanyeh77/os-slides 的 slides/styles/index.css（Textbook 佈景；'
          '元件用到其中的 .sd、.term、.cmp、.fc、.rt 等規則）')
 
@@ -144,7 +145,7 @@ def outline_md(title, name):
 - 這份大綱先交使用者核准，核准後才開始做投影片。之後要增刪或調整順序，先改這份再改簡報。
 - 一列是一張投影片。動畫欄寫 `animated` 或 `static: 理由`。每一頁先問「內容能不能一步一步拆開」。能，而且拆開更好懂，就標 animated 逐步出現：結論排在它依據的內容之後；標題和第一個部分（或外框）一開始就在畫面上。不能，或拆開沒有幫助，就標 static，整張連同結論一開始就完整；理由要依這一頁的內容寫（例如「例子只是三個產品名稱」），不能只寫版型。animated 的比例只供參考，沒有下限。這份表會交給 `check_slides.py --outline` 與建置出來的簡報逐張對照。
 - 「變化」寫按一下時畫面怎麼變，animated 的列必填，從六個詞選一個或幾個（用「、」分開）：出現、標示、移動、成長、數值、輸入。static 的列留空。
-- 最後三欄只給過程頁（版型是 figure，變化有移動、成長、數值或輸入）：跟著哪一個真實的例子；資料來自哪一次執行（指令、日期、機器）；每一步什麼變成什麼，上一步的結果就是下一步的輸入。圖在講量測結果而不是過程時，第一欄寫「不是過程」，另外兩欄寫資料檔與每一步的數字。
+- 最後四欄只給過程頁（版型是 figure，變化有移動、成長、數值或輸入，或標題寫流程、過程、步驟）：跟著哪一個真實的例子；資料來自哪一次執行（指令、日期、機器）；每一步什麼變成什麼，上一步的結果就是下一步的輸入。圖在講量測結果而不是過程時，第一欄寫「不是過程」，第二、三欄寫資料檔與每一步的數字，第四欄寫「無」。過程頁的第四欄寫實際系統在哪些地方檢查、失敗時怎麼樣（先列出實際系統的每一步，再和投影片比對；真的沒有就寫「無」）。
 - 「步數」寫這張的點擊次數（static 寫 0）。步數 2 以上的頁面要用排除法檢查：每一步只是同一種內容換一列且短到一眼可讀、只是同一個公式代入不同數字，或同一種內容超過六步，就合併步驟。「多步驟分析」寫保留或合併的理由。
 - 「聽眾此時的問題」寫這張出現時聽眾心裡的問題，這張要回答它。
 - 「首次出現的名詞」寫這張第一次用到的名詞與全名。`BRIEF-{name}.md` 第 2 節表裡的每個名詞都要在某一列出現，而且出現在第一次使用它的那張。
@@ -152,10 +153,10 @@ def outline_md(title, name):
 - 「資料來源」寫數字所在的檔案路徑，沒有實測數字的寫「示意」。
 - 檢查（`scripts/` 在 slidev-decks skill 的目錄裡）：`{check}`
 
-| # | 標題 | 聽眾此時的問題 | 首次出現的名詞（全名） | 動畫（animated / static: 理由） | 變化（出現／標示／移動／成長／數值／輸入） | 步數（clicks） | 多步驟分析 | 版型與元件 | 資料來源 | 過程：跟著的例子 | 過程：資料來源（哪次執行） | 過程：每一步什麼變成什麼 |
-| --- | --- | --- | --- | --- | --- | ---: | --- | --- | --- | --- | --- | --- |
-| 1 | {title} | 這份簡報要回答什麼？ |  | static: 封面 |  | 0 |  | cover |  |  |  |  |
-| 2 |  |  |  |  |  |  |  |  |  |  |  |  |
+| # | 標題 | 聽眾此時的問題 | 首次出現的名詞（全名） | 動畫（animated / static: 理由） | 變化（出現／標示／移動／成長／數值／輸入） | 步數（clicks） | 多步驟分析 | 版型與元件 | 資料來源 | 過程：跟著的例子 | 過程：資料來源（哪次執行） | 過程：每一步什麼變成什麼 | 過程：檢查與失敗 |
+| --- | --- | --- | --- | --- | --- | ---: | --- | --- | --- | --- | --- | --- | --- |
+| 1 | {title} | 這份簡報要回答什麼？ |  | static: 封面 |  | 0 |  | cover |  |  |  |  |  |
+| 2 |  |  |  |  |  |  |  |  |  |  |  |  |  |
 """
 
 
@@ -354,7 +355,7 @@ def check_outline(path: Path):
             elif other:
                 problems.append(f'{label}：變化「{"、".join(other)}」不在六個詞之內（{"、".join(CHANGES)}）')
             layout = cells[lcol] if lcol is not None and lcol < len(cells) else ''
-            if change & MOVING and re.search('figure|ProcessStage', layout, re.I):
+            if (change & MOVING or re.search(PROCESS_TITLE, title)) and re.search('figure|ProcessStage', layout, re.I):
                 process = True
                 empty = [name for name, j in zip(PROCESS, pcols) if j is None or j >= len(cells) or not cells[j]]
                 if empty:

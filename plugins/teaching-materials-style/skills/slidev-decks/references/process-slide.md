@@ -47,7 +47,7 @@ One layer of three phases, the mark going from the first cell to the second, the
 ## Write a new process slide
 
 1. Run the real command. Keep its output, the date and the machine in a comment and in the NOTES. No real run, no process slide.
-2. List the layers: what each receives, which structure it looks at, what it hands on. One result must be the next input, word for word. This fills the three process columns of the OUTLINE.
+2. List what the real system does, step by step, its checks and what happens when they fail included, and test a failure. Only then choose the layers: what each receives, which structure it looks at, what it hands on. One result must be the next input, word for word. A check that can stop the process is a layer of its own or is named in a caption. This fills the four process columns of the OUTLINE.
 3. Make a component that fills the props of `ProcessStage` and draws one `ps-work` per layer. Every part is a function of `layer` and `phase`, nothing else. One thing moves at a time.
 4. Classes for this slide only get their own prefix (`fsi-` in `FsInside.vue`). Never name a variable `$clicks`.
 5. Look at every step at its end state, once in mid-play, and after going back two steps.

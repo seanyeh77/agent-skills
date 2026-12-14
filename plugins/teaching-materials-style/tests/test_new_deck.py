@@ -57,8 +57,8 @@ class Scaffold(unittest.TestCase):
 class Change(unittest.TestCase):
     HEAD = nd.outline_md("T", "t").split("| 2 |")[0]
 
-    def check(self, change, kind="figure", process=("ls", "2026-12-14", "name to inode"), anim="animated", steps=1):
-        row = f"| 2 | Flow |  |  | {anim} | {change} | {steps} |  | {kind} |  | " + " | ".join(process) + " |\n"
+    def check(self, change, kind="figure", process=("ls", "2026-12-14", "name to inode", "no permission: fails"), anim="animated", steps=1, title="Flow"):
+        row = f"| 2 | {title} |  |  | {anim} | {change} | {steps} |  | {kind} |  | " + " | ".join(process) + " |\n"
         return self.run_check(self.HEAD + row)
 
     def run_check(self, text):
@@ -72,16 +72,20 @@ class Change(unittest.TestCase):
             self.assertEqual(self.check(change)[0], 0, change)
         self.assertIn("animated 沒有寫變化", self.check("")[1])
         self.assertIn("變化「飛入」不在六個詞之內", self.check("出現、飛入")[1])
-        self.assertEqual(self.check("", anim="static: 一句話", steps=0, process=("", "", ""))[0], 0)
+        self.assertEqual(self.check("", anim="static: 一句話", steps=0, process=("", "", "", ""))[0], 0)
 
     def test_process_columns(self):
         for change in nd.MOVING:
-            code, out = self.check(change, process=("ls", "", ""))
+            code, out = self.check(change, process=("ls", "", "", "無"))
             self.assertEqual(code, 1)
             self.assertIn("過程頁沒有寫「哪次執行」「什麼變成什麼」", out)
-        self.assertEqual(self.check("移動", kind="table", process=("", "", ""))[0], 0)
-        self.assertEqual(self.check("標示", process=("", "", ""))[0], 0)
+        self.assertEqual(self.check("移動", kind="table", process=("", "", "", ""))[0], 0)
+        self.assertEqual(self.check("標示", process=("", "", "", ""))[0], 0)
         self.assertIn("process-slide.md", self.check("移動")[1])
+        # open() without its permission check: the column was the missing question
+        code, out = self.check("標示", process=("ls", "2026-12-14", "name to inode", ""), title="open() 與 read() 的流程")
+        self.assertEqual(code, 1)
+        self.assertIn("過程頁沒有寫「檢查與失敗」", out)
 
     def test_older_table_without_the_column(self):
         self.assertEqual(self.run_check("| # | 標題 | animated | 步數 | 版型 |\n|---|---|---|---|---|\n| 1 | Flow | animated | 1 | figure |\n")[0], 0)
