@@ -12,7 +12,7 @@ claude plugin validate . >/dev/null || fail "claude plugin validate . (run it to
 limit(){
   case $1 in
     slidev-decks) echo 24600 ;;
-    pptx-decks) echo 23400 ;;
+    pptx-decks) echo 23350 ;;
     motion-canvas) echo 9400 ;;
     teaching-materials-style) echo 6600 ;;
     ui-design-system) echo 12200 ;;
@@ -41,7 +41,7 @@ late(){
     slidev-decks) printf '%s\n' 'Checks before publishing|Look shared by every deck|Diagrams (any tool)' \
       'scripts/new_deck.py' 'scripts/check_slides.py' 'read this file again' '$clicks' 'fake bold' 'never skipped' 'stands on its own' 'evidence, meaning, conclusion' ;;
     pptx-decks) printf '%s\n' 'Look shared by every deck|Diagrams (any tool)' \
-      'read this file again' 'After Previous' 'Entrance effects only' 'grpId="0"' 'p:rCtr' 'never Summary Zoom' '10 pt or more' ;;
+      'scripts/check_pptx.py' 'read this file again' 'After Previous' 'Entrance effects only' 'grpId="0"' 'p:rCtr' 'never Summary Zoom' '10 pt or more' ;;
   esac
 }
 front(){ python3 -c '

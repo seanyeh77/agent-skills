@@ -30,4 +30,4 @@
 2. `scripts/check.sh` 通過後 commit，使用者同意後用 `scripts/push.sh` 推送。
 3. 字數上限在 `scripts/check.sh`，只降不升。
 
-對話壓縮後每個 skill 只保留前 5,000 token，後面的規則會消失；`scripts/check.sh` 會列出哪些章節在那之後。重要的放前面。`slidev-decks` 和 `pptx-decks` 比這長，所以順序固定：要靠判斷的規則在前，檢查程式會抓的和查得到的數值（外觀、圖表）在後，`check.sh` 會擋下排錯的章節和不見的關鍵句。加規則前，先想能不能寫進檢查腳本（Slidev 是 `check_slides.py`）。只在特定情況用到的放 `references/`，並讓腳本在那一步印出檔名，因為光靠文字指路常常沒人讀。
+對話壓縮後每個 skill 只保留前 5,000 token，後面的規則會消失；`scripts/check.sh` 會列出哪些章節在那之後。重要的放前面。`slidev-decks` 和 `pptx-decks` 比這長，所以順序固定：要靠判斷的規則在前，檢查程式會抓的和查得到的數值（外觀、圖表）在後，`check.sh` 會擋下排錯的章節和不見的關鍵句。加規則前，先想能不能寫進檢查腳本（Slidev 是 `check_slides.py`，PowerPoint 是 `check_pptx.py`）。只在特定情況用到的放 `references/`，並讓腳本在那一步印出檔名，因為光靠文字指路常常沒人讀。

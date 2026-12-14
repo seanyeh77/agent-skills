@@ -45,6 +45,9 @@ For whoever edits the skills of this plugin (`slidev-decks`, `pptx-decks`, `moti
 
 ## PowerPoint
 
+- **`check_pptx.py` (1.21.0)** was tried on 78 readable files of Apache POI's test data, 14 of them with animations made in PowerPoint: no crash, and one false report, since fixed: pictures and groups carry no `grpId`, also in files PowerPoint saved. No deck made with this skill was at hand, so Morph, Section Zoom and the motion-path rules are tested on made-up XML only.
+- Speaker notes are only a warning: the user's own competition deck of 2026 holds its script there.
+
 - **Readable screenshots.** Measured in one deck: two full-width panels side by side landed at 4 pt and a whole floor plan at 8 pt; a full-window overview lands near 5 pt.
 - **Courier New for code.** A font missing on the presenting machine is substituted with different widths, and symbols such as `{id}` run together.
 - **Entrance effects only.** Nothing disappears again, so the last click shows the complete slide, and so does the PDF export, which shows the final state.

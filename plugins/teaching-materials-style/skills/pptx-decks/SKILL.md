@@ -7,6 +7,8 @@ description: SeanYeh's house style for PowerPoint (.pptx) decks: use whenever he
 
 For decks delivered as .pptx, typically a briefing that walks through a product with real screenshots. The look (palette, fonts, sizes, no AI-style decoration) and the rules for symbols and terms follow the shared rules (Titles and wording; Look shared by every deck), translated to PowerPoint; the other rules cover what PowerPoint and screenshots add. Build with a generator script (for example pptxgenjs plus a post-processing step for animations), not by hand, so every fix is reproducible; steps by hand are for checking, or for a user who edits the deck themselves.
 
+Run `python3 scripts/check_pptx.py deck.pptx` after every build; a deck is not finished while it exits with 1. It checks the XML (animations, Morph, zooms, contrast, decoration) and ends with what to check by hand.
+
 Late in a long conversation only the first part of this file is still in view. When you cannot see its last section, Diagrams, read this file again before building or delivering.
 
 <!-- shared:step-by-step -->
@@ -45,7 +47,7 @@ Throughout, "audience" means whoever reads or watches: students, reviewers, team
 ## Content
 - An external briefing explains how the system works, not only how to operate it: a data-flow diagram (where requests enter, which services they pass, where data is stored, how results return), the model deployment architecture (training source, inference engine, file format, whether a model change needs a redeploy, resource limits), and the external API (main endpoints, authentication and scopes, event notifications such as webhooks, plus a sequence diagram of one complete call). Check every architectural claim against the code or config, not memory.
 - When adding a chapter, update the agenda, chapter numbers, summary slide and total page count with it.
-- No speaker notes in the file; the talk script lives in a separate file.
+- No speaker notes in the file unless the user wants them there; the talk script lives in a separate file.
 
 ## Layout
 - Slides of the same kind use the same sizes: compute every position from shared layout constants (margins, content area, font sizes) instead of tuning slides one by one. Pictures scale to the content area keeping their aspect, centred. Check by viewing all slides as a contact sheet.
@@ -66,7 +68,7 @@ Throughout, "audience" means whoever reads or watches: students, reviewers, team
 - After changing a redaction, regenerate only the affected screenshots so hand retouches elsewhere are not overwritten, then zoom in on every slide that uses that screenshot.
 
 ## Checks before delivering
-- After every build, validate the file (schema as in the checks under Animation, relationships), render it to PDF and images, and look at the changed slides at full resolution, not at a scaled-down contact sheet.
+- After every build, run the checker, validate the XML against the schema (see the checks under Animation), render the file to PDF and images, and look at the changed slides at full resolution, not at a scaled-down contact sheet.
 - Verify review findings against the source and renders before applying them; list rejected ones with the reason.
 
 ## Animation
@@ -89,7 +91,7 @@ Effects, timing and when to use each
 | Walking through a screenshot: overview, then a close-up of each numbered mark | Slide transition: Morph, between an overview slide and one zoom slide per mark | 0.5 s. Both slides hold the same picture with the same object name and only its crop changes, so the view glides and zooms; title, captions and chrome are identical so they stay still. Fallback for older PowerPoint: Fade transition |
 | The agenda | Section Zoom tiles, one per chapter | 0.5 s; clicking a tile opens that chapter and returns to the agenda at its end |
 
-- No click step runs longer than 1 s, delays included: fades 0.15 s, zooms 0.3 s, transitions 0.5 s, a motion path 0.85 s after its 0.15 s fade. Check the times in the generated XML.
+- No click step runs longer than 1 s, delays included: fades 0.15 s, zooms 0.3 s, transitions 0.5 s, a motion path 0.85 s after its 0.15 s fade.
 - One idea, one animation. Two animations (or an animation plus a Morph) never explain the same thing: an arrow that fades in and then a token that travels along it and shows nothing the arrow did not, a Morph that brings in a fallback route and then a token that walks the same route, a note line that restates what the animation just showed ("animation 1: ..."). Choose the one carrier of each idea (the fade, the glide or the movement), draw everything else without its own animation, and keep the note column to the ideas themselves. When a step would repeat an earlier one, remove the later step instead of adding a variation.
 - Zoom slides: when any mark on a screenshot needs a close-up, every mark gets its own zoom slide, in badge order, so the walkthrough never jumps from mark 1 to mark 3.
 
@@ -108,15 +110,14 @@ Never animated
 Checks
 - Play the slideshow from the first slide to the last and back: every click changes exactly one idea, in order, with no empty clicks and no skipped steps; Morph slides glide without a jump; zoom tiles return to the agenda.
 - Export to PDF and confirm each animated slide shows its complete final state.
-- Contrast: compute the ratio of every text colour against the fill it sits on (the slide background, a shape or a table cell), accent text on accent-soft included; all must be 4.5:1 or more. Check the generated XML, not the design tokens.
+- Contrast is 4.5:1 or more for all text. The checker cannot tell for text over a picture: look at each of its warnings.
 - List the animations of every slide next to the idea each one carries: an idea with two entries is a duplicate.
 - LibreOffice opening the file proves little: it accepts XML that PowerPoint rejects and cannot play Morph or motion paths. Validate every slide XML against the ECMA-376 schema (pml-slide.xsd; the Apache POI `ooxml-schemas` jar carries the XSDs). Then open the deck in PowerPoint, play every animated slide, and save a copy from PowerPoint: diffing that copy against the generated file shows what PowerPoint rewrote or dropped. State plainly in the hand-off what was not played.
 
 ## Animation: traps when generating the XML
 pptxgenjs cannot write animations; a post-processing step adds them. Read `references/animation-xml.md` before writing or changing that step, and also before adding Morph or agenda zooms by hand. Other viewers show no error when one of these is wrong:
 - Never write a zoom from memory: copy the structure of a file PowerPoint or the user's template produced. The agenda uses one Section Zoom per chapter, never Summary Zoom.
-- A fade-in and a motion path on the same shape have `grpId="0"` and `grpId="1"`, with one `<p:bldP>` each when the shape has a text body; with both on 0 the path does not run.
-- `<p:rCtr>` takes integers in 1/100000 of the slide (`x="5550"`); a decimal makes PowerPoint offer a repair.
+- A fade-in and a motion path on one shape: `grpId="0"` and `grpId="1"`, each with its `<p:bldP>` when the shape has text. `<p:rCtr>` takes integers (`x="5550"`).
 - Morph: one object keeps one `!!` name on every slide of a sequence (`!!screen`, `!!frame-1`).
 - Takeaway text has animation off by default. Switch it on, as its own last step, only on a stepped slide whose conclusion rests on those steps.
 
