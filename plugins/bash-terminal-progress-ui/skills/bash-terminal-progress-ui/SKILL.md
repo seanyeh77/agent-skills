@@ -160,16 +160,7 @@ trap 'exit 130' INT TERM
 
 The cursor must come back and the terminal must echo again whatever happens.
 
-## 6. What to write on a line
-
-- **Say where it is going, not only that something is old.** `old version 2.1.345` makes the user ask "updated to what?"; `2.1.345 → 2.1.346` answers it. Show it on the status line, in the question before the change, and in the final summary.
-- **A question says what will change**: which file, which program is stopped, whether it can be undone. Then `y`; any other key cancels.
-- **Narrow window: drop whole parts, don't cut the important one.** Write two or three forms from long to short and take the first that fits. Elapsed time and log text go first; the name and what the user has to do go last.
-- **Unknown is not 0 or OK.** When a value could not be read, write `unknown` and the reason.
-- **Say a thing once.** Several rows with the same cause (copies of one project) get one line, not one each.
-- **A warning colour means "do something".** Plain information in a strong colour makes people ask what is wrong.
-
-## 7. Test it in a real terminal
+## 6. Test it in a real terminal
 
 Reading the code does not show a wrapped line. Run the script in a tmux server of its own, at several widths, and look at the screen:
 
@@ -184,8 +175,6 @@ $ tmux kill-server                                   # this private server only
 - Use 40, 60 and 120 columns, and test output with Chinese text, tabs and colour codes in it.
 - Also test Ctrl-C in the middle (cursor back, no job left), a failing step, and plain mode (`| cat`).
 - To wait for the end, wait for a result file or the exit code, not for text on the screen: a spinner or an old line can match.
-- Install for real into temporary folders (a temporary `HOME`), as the README says: install, run, update, remove. A program that works from its git checkout can still look for a file that the installed copy does not have.
-- Don't pipe an installer into `head` in a test: `head` closes the pipe early and can stop the install halfway. Write to a file, then read the file.
 
 ## Pitfalls seen in practice
 
@@ -206,5 +195,5 @@ $ tmux kill-server                                   # this private server only
 3. Width re-measured in both loops; all variable text cleaned (`last_line`) and cut in columns (`cut_cols`).
 4. Cursor hidden while animating, restored in an EXIT trap.
 5. Timeouts on network calls; serial mode when memory is low.
-6. At the end, a summary of what changed (`old → new`) / failed and the log path.
+6. At the end, a summary of what changed / failed and the log path. An update names both versions (`2.1.345 → 2.1.346`), also before it runs.
 7. Looked at in a private tmux at 40, 60 and 120 columns, with Chinese text, tabs and colour codes in the output, and after Ctrl-C.

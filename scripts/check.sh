@@ -16,7 +16,7 @@ limit(){
     motion-canvas) echo 9400 ;;
     teaching-materials-style) echo 6600 ;;
     ui-design-system) echo 12200 ;;
-    bash-terminal-progress-ui) echo 11400 ;;
+    bash-terminal-progress-ui) echo 10200 ;;
     *) echo 6000 ;;
   esac
 }
