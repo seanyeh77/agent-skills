@@ -43,15 +43,13 @@ Shipped with this skill:
 ## In a Slidev deck
 - Copy the built `dist/` to the deck's `public/motion/` (again after every rebuild) and `MotionCanvas.vue` to `components/`.
 - `<MotionCanvas src="motion/index.html" scene="clusterFlow" :steps="7" />`, where steps is the number of `step()` calls in the scene (check_motion.py prints it). Give `at` an absolute click number to share clicks with the note column.
-- Entering the slide must not change the picture: no blank frame, no load, no replayed opening. `MotionCanvas.vue` (an iframe in a page-level layer, loaded while its slide is still hidden, kept in a page-level map so a slide that Slidev re-creates takes the loaded frame over instead of loading it again, laid over the slide before the page change is drawn and sliding in with the content as its own view-transition group) and `embed.ts` (jumps straight to the step's end state) achieve this together; keep both parts when changing either.
-- A click while a step is still playing finishes that step and plays the next one, so the animation never falls a step behind the slide's click count.
+- Entering the slide never changes the picture (no blank frame, load or replayed opening): `MotionCanvas.vue` (a page-level iframe, loaded while its slide is hidden and kept when Slidev re-creates the slide) and `embed.ts` (jumps to the step's end state; a click during a step finishes it and plays the next) do this together; keep both.
 - The slide checker cannot see inside the canvas: run check_motion.py with `?embed=1` as well.
 
 ## Checks before publishing
 - `python3 check_motion.py http://localhost:4174/ --scene name --shots shots/` for every scene, and once more with `?embed=1` when the animation goes in a deck. It must exit 0: no text outside the canvas or its box, overlapping or under 24 px, no step that never settles, no console error.
 - Look at every step screenshot at full resolution, the opening and the final state included.
-- For a deck, press through the slide with the arrow keys forward and back, enter it from the previous and from the following slide, and confirm the animation follows.
-- Entry check for every animation slide, from the previous and the following slide: take screenshots about 16 ms and 500 ms after arriving; the two must be pixel-identical (forward entry shows the opening state, backward entry the final state). Any difference is the entry jump coming back. Also arrive the way a viewer does, from a few slides earlier with the arrow keys: the frame must load only once (count the requests for the player page), and a recording of the arrival must show no frame where the animation is missing. Then click twice quickly during a step: the player's step (`__motion.stage`) must still equal the slide's click count.
+- For a deck, press through the slide forward and back and enter it from both neighbours: screenshots 16 ms and 500 ms after arriving are pixel-identical (opening state forward, final state backward). Also arrive from a few slides back (one load, no frame without the animation) and click twice in a step (`__motion.stage` equals the clicks).
 - The final step shows the finished result of the mechanism: compare its numbers (end time, completed jobs, safe sequence) with an independent calculation, so a scene never stops one step early.
 
 <!-- shared:every-output -->
