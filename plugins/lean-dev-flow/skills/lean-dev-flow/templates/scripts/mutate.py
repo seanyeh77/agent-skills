@@ -10,14 +10,18 @@ Works in a temporary git worktree of HEAD (commit first), never in your checkout
 Exit code: 0 all caught, 1 some missed, 2 the list or the unchanged tests are wrong, so the result says nothing.
 
     scripts/mutate.py --propose FILE... [--base REF] [--max-per-file 8] > LIST.json
-    scripts/mutate.py --uncovered LIST.json [--base REF]
+    scripts/mutate.py --uncovered LIST.json... [--base REF]
+    scripts/mutate.py --lint LIST.json...
 
 --propose writes candidates for the lines changed since REF, the same kinds every time, so the choice is not the
 implementer's: < <=, > >=, === !==, the two sides of ??, || &&, an `if (...) return/throw` guard removed, nullif(x, 0)
 unwrapped, inner join left join, a number +1 and -1, the comparator of .sort( reversed. Read them, drop the ones that
-change nothing, check the "test" commands; an empty one means no test file was found (listed on stderr).
+change nothing, check the "test" commands; an empty one means no test file was found (listed on stderr). The command
+follows the lock file (pnpm-lock.yaml: pnpm exec, yarn.lock: yarn, bun.lock(b): bunx, else npx). Comments are skipped.
 --uncovered names the functions (TypeScript export function / export const x = ( ; Python def) that changed since REF
-and that no entry of the list falls in. Exit code 1 when there are some.
+and that no entry of the lists falls in; test files and .d.ts are left out. Exit code 1 when there are some.
+--lint runs no test: it checks that every "old" still occurs exactly once in its file, so a list that went stale after
+a refactor shows up in the quick checks. Exit code 2 when one does not.
 REF defaults to the merge-base with main (or master), so the whole branch counts; on main itself, the uncommitted changes.
 """
 import argparse, collections, glob, json, os, re, shutil, signal, subprocess, sys, tempfile
@@ -186,9 +190,32 @@ def guess_test(top, file):
     pkg = ""
     if os.path.exists(os.path.join(top, "package.json")):
         pkg = open(os.path.join(top, "package.json")).read()
+    runner = next((r for lock, r in (("pnpm-lock.yaml", "pnpm exec "), ("yarn.lock", "yarn "), ("bun.lockb", "bunx "),
+                                      ("bun.lock", "bunx ")) if os.path.exists(os.path.join(top, lock))), "npx ")
     if "jest" in pkg and "vitest" not in pkg:
-        return "npx jest " + found
-    return "npx vitest run " + found
+        return runner + "jest " + found
+    return runner + "vitest run " + found
+
+
+def code_end(line, python):
+    """Where the code of LINE ends: 0 for a comment line, else at a // (or #) comment outside quotes."""
+    s = line.lstrip()
+    if s.startswith("#") if python else (s.startswith(("//", "/*", "* ", "*/")) or s == "*"):
+        return 0
+    quote, i = None, 0
+    while i < len(line):
+        c = line[i]
+        if quote:
+            if c == "\\":
+                i += 1
+            elif c == quote:
+                quote = None
+        elif c in "'\"`":
+            quote = c
+        elif python and c == "#" or not python and line.startswith(("//", "/*"), i):
+            return i
+        i += 1
+    return len(line)
 
 
 def propose(top, files, base, most):
@@ -203,10 +230,12 @@ def propose(top, files, base, most):
             continue
         lines = changed_lines(top, base, rel)
         test = guess_test(top, rel)
+        python = rel.endswith(".py")
         by_kind, seen, pos = collections.defaultdict(list), set(), 0
         for no, line in enumerate(text.splitlines(True), 1):
             if no in lines:
                 body = line.rstrip("\r\n")
+                body = body[:code_end(body, python)]
                 for kind, pattern, fix in KINDS:
                     for m in pattern.finditer(body):
                         if kind == "guard":
@@ -268,12 +297,28 @@ def functions(text, file):
     return found
 
 
-def uncovered(top, path, base):
+TEST_FILE = re.compile(r"(^|/)(tests?|__tests__)/|\.(test|spec)\.\w+$|(^|/)test_\w+\.py$|_test\.py$|\.d\.[cm]?ts$")
+
+
+def load(path):
+    """The entries of a list, or raises ValueError."""
     with open(path, encoding="utf-8") as f:
         items = json.load(f)
+    if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+        raise ValueError("not a list of entries")
+    return items
+
+
+def uncovered(top, paths, base):
+    items = []
+    for path in paths:
+        try:
+            items += load(path)
+        except (OSError, ValueError) as e:
+            return broken("%s: %s" % (path, e))
     files = [f for f in git(top, "diff", "--name-only", base, "--").splitlines()
              + git(top, "ls-files", "--others", "--exclude-standard").splitlines()
-             if re.search(r"\.(py|tsx?|jsx?|mjs|cjs)$", f) and os.path.isfile(os.path.join(top, f))]
+             if re.search(r"\.(py|tsx?|jsx?|mjs|cjs)$", f) and not TEST_FILE.search(f) and os.path.isfile(os.path.join(top, f))]
     missing = 0
     for file in dict.fromkeys(files):
         with open(os.path.join(top, file), encoding="utf-8", newline="") as f:
@@ -293,15 +338,55 @@ def uncovered(top, path, base):
     return 1 if missing else 0
 
 
+def lint(top, paths):
+    """Every "old" occurs exactly once in its file (paths from the top of the repository), without running tests."""
+    total, wrong = 0, 0
+    for path in paths:
+        try:
+            items = load(path)
+        except (OSError, ValueError) as e:
+            print("%s: %s" % (path, e))
+            wrong += 1
+            continue
+        for n, i in enumerate(items, 1):
+            total += 1
+            file, old = str(i.get("file", "")), i.get("old")
+            try:
+                with open(os.path.join(top, file), encoding="utf-8", newline="") as f:
+                    count = f.read().count(old) if isinstance(old, str) and old else -2
+            except OSError:
+                count = -1
+            if count == 1 and old == i.get("new"):
+                why = "old and new are the same"
+            elif count == 1:
+                continue
+            else:
+                why = {-1: "no such file", -2: '"old" is missing or empty'}.get(count, '"old" occurs %d times, not once' % count)
+            print("%s:%d %s: %s (%s)" % (path, n, file, why, " ".join(str(old).split())[:60]))
+            wrong += 1
+    if wrong:
+        print("%d of %d entries are stale or wrong: correct them" % (wrong, total))
+        return 2
+    print("%d entries in %d lists: every \"old\" occurs once" % (total, len(paths)))
+    return 0
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--lint":
+        ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+        ap.add_argument("--lint", nargs="+", metavar="LIST.json", required=True)
+        return lint(git(".", "rev-parse", "--show-toplevel"), ap.parse_args().lint)
     if len(sys.argv) > 1 and sys.argv[1] in ("--propose", "--uncovered"):
         ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
         ap.add_argument("--propose", nargs="+", metavar="FILE")
-        ap.add_argument("--uncovered", metavar="LIST.json")
+        ap.add_argument("--uncovered", nargs="+", metavar="LIST.json")
         ap.add_argument("--base")
         ap.add_argument("--max-per-file", type=int, default=8)
         a = ap.parse_args()
         top = git(".", "rev-parse", "--show-toplevel")
+        if a.base and subprocess.run(["git", "-C", top, "rev-parse", "--verify", "--quiet", a.base + "^{commit}"],
+                                     capture_output=True).returncode:
+            return broken("--base %s: no such commit here; pick one from git log --oneline" % a.base)
         base = a.base or default_base(top)
         if base == git(top, "rev-parse", "HEAD") and not a.base:
             base = "HEAD"

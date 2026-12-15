@@ -29,8 +29,9 @@ class Nudge(unittest.TestCase):
         self.assertEqual(self.call(reply(249_999)), "")
         said = self.call(reply(250_000))
         self.assertIn("250k", said)
-        self.assertIn("狀態檔", said)
-        self.assertIn("交接", said)
+        self.assertIn("lane.sh status", said)
+        self.assertIn("路徑給使用者", said)
+        self.assertNotIn("狀態檔", said)
         self.assertEqual(self.call(reply(300_000)), "")
 
     def test_several_sizes(self):

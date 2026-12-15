@@ -129,6 +129,117 @@ class Lane(unittest.TestCase):
         a, = self.new("--plan ../plan.md main a")
         self.assertIn(self.top + "/plan.md", a["done"])
 
+    def reviewed(self, lane, counts=(0, 0, 0), name="lane-a"):
+        sha = self.sh("git rev-parse " + name).strip()
+        path = os.path.join(os.path.dirname(lane["report"]), "review-%s.md" % sha[:12])
+        with open(path, "w") as f:
+            f.write("擋合併 %d\n應修 %d\n小問題 %d\n\n## 擋合併\n無\n" % counts)
+        return path
+
+    def test_no_review_no_merge(self):
+        a, = self.new("main a")
+        self.work(a)
+        out = self.sh('bash "$LANE" merge a', 1)
+        self.assertIn("lane.sh review a", out)
+        self.assertNotIn("lane-a", self.sh("git branch --merged main"))
+        block = self.sh('bash "$LANE" review a')
+        sha = self.sh("git rev-parse lane-a").strip()
+        self.assertIn("review-%s.md" % sha[:12], block)
+        self.assertIn("擋合併 N", block)
+
+    def test_a_blocking_finding_stops_the_merge(self):
+        a, = self.new("main a")
+        self.work(a)
+        for counts in ((1, 0, 0), (2, 3, 4), (10, 0, 0)):
+            self.reviewed(a, counts)
+            self.assertIn("擋合併", self.sh('bash "$LANE" merge a', 1))
+            self.assertNotIn("lane-a", self.sh("git branch --merged main"))
+        for text in ("看起來沒問題\n", "擋合併 0 應修 0\n", "應修 0\n擋合併 0\n小問題 0\n", "擋合併 01x\n應修 0\n小問題 0\n", ""):
+            with open(self.reviewed(a), "w") as f:
+                f.write(text)
+            self.sh('bash "$LANE" merge a', 1)
+        self.reviewed(a, (0, 2, 5))
+        out = self.sh('bash "$LANE" merge a')
+        self.assertIn("lane-a", self.sh("git branch --merged main"))
+        self.assertIn("lane.sh rm a", out)
+
+    def test_a_fix_voids_the_old_review(self):
+        a, = self.new("main a")
+        self.work(a)
+        first = self.sh("git rev-parse lane-a").strip()
+        self.reviewed(a, (1, 0, 0))
+        self.work(a, "fix")
+        self.sh('bash "$LANE" merge a', 1)
+        block = self.sh('bash "$LANE" review a')
+        self.assertIn(first[:12] + "..", block)              # only what is new since the review
+        self.reviewed(a)
+        self.work(a, "late")                                 # a commit after the review voids it again
+        self.sh('bash "$LANE" merge a', 1)
+        self.reviewed(a)
+        self.sh('bash "$LANE" merge a')
+
+    def test_a_conflict_leaves_nothing_behind(self):
+        a, = self.new("main a")
+        self.work(a, "shared")
+        self.reviewed(a)
+        self.sh("echo other > shared && git add -A && git commit -qm main")
+        before = self.sh("git rev-parse HEAD")
+        out = self.sh('bash "$LANE" merge --no-review typo a', 1)
+        self.assertIn("shared", out)
+        self.assertEqual(self.sh("git rev-parse HEAD"), before)
+        self.assertEqual(self.sh("git status --porcelain"), "")
+        self.assertFalse(os.path.exists(os.path.join(self.repo, ".git", "MERGE_HEAD")))
+        lanes = os.path.dirname(os.path.dirname(a["report"]))
+        self.assertFalse(os.path.exists(lanes + "/unreviewed.log"))   # nothing merged, nothing to record
+
+    def test_no_review_is_recorded_after_the_merge(self):
+        a, b = self.new("main a b")
+        self.work(a)
+        self.sh('bash "$LANE" merge --no-review', 1)
+        self.sh('bash "$LANE" merge --no-review "" a', 1)
+        out = self.sh('bash "$LANE" merge --no-review "README wording" a')
+        self.assertIn("lane.sh rm a", out)
+        lanes = os.path.dirname(os.path.dirname(a["report"]))
+        with open(lanes + "/unreviewed.log") as f:
+            log = f.read()
+        self.assertIn("README wording", log)
+        self.assertIn(self.sh("git rev-parse lane-a").strip()[:12], log)
+        self.assertIn("lane-a", self.sh("git branch --merged main"))
+
+    def test_merge_refuses_unfinished_work(self):
+        a, = self.new("main a")
+        self.work(a)
+        self.reviewed(a)
+        self.sh("echo y > a-new", cwd=a["worktree"])
+        self.assertIn("uncommitted", self.sh('bash "$LANE" merge a', 1))
+        self.sh("rm a-new", cwd=a["worktree"])
+        self.sh("echo y >> .gitignore")
+        self.assertIn("uncommitted", self.sh('bash "$LANE" merge a', 1))
+        self.sh("git checkout .gitignore")
+        self.sh('bash "$LANE" merge nosuch', 1)
+        self.assertNotIn("lane-a", self.sh("git branch --merged main"))
+        self.sh('bash "$LANE" merge a')
+
+    def test_status_says_what_to_do_next(self):
+        a, b, c = self.new("main a b c")
+        self.work(a)
+        self.reviewed(a)
+        self.sh('bash "$LANE" merge a')
+        self.work(b, "g")
+        out = self.sh('bash "$LANE" status')
+        self.assertRegex(out, r"(?m)^a .*lane\.sh rm a")
+        self.assertRegex(out, r"(?m)^b .*lane\.sh review b")
+        self.assertRegex(out, r"(?m)^c .*no commit")
+        lanes = os.path.dirname(os.path.dirname(a["report"]))
+        self.assertTrue(os.path.isfile(lanes + "/status.md"))
+        self.sh('bash "$LANE" rm a')
+        self.assertNotRegex(self.sh('bash "$LANE" status'), r"(?m)^a ")
+
+    def test_new_marks_the_repository(self):
+        a, = self.new("main a")
+        with open(os.path.join(self.repo, ".git", "lean-dev-flow-lanes")) as f:
+            self.assertEqual(f.read().strip(), os.path.dirname(os.path.dirname(a["report"])))
+
 
 if __name__ == "__main__":
     unittest.main()

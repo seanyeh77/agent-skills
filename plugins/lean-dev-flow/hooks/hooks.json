@@ -1,5 +1,5 @@
 {
-  "description": "Says once when the conversation passes 250k tokens (off: LEAN_DEV_FLOW_CONTEXT=off), at the start when a loaded skill is an old copy (off: LEAN_DEV_FLOW_SOURCE=off), and refuses three ways of waiting that do not return (off: LEAN_DEV_FLOW_WAIT=off)",
+  "description": "Says once when the conversation passes 250k tokens (off: LEAN_DEV_FLOW_CONTEXT=off), at the start when a loaded skill is an old copy (off: LEAN_DEV_FLOW_SOURCE=off), refuses three ways of waiting that do not return (off: LEAN_DEV_FLOW_WAIT=off), sends back an agent's hand-back that is too long or has no report file (off: LEAN_DEV_FLOW_HANDBACK=off), checks usage, context size, the brief and the plugin version before an agent starts (off: LEAN_DEV_FLOW_DISPATCH=off), refuses program edits, manual git merge and sed -i in the main conversation while lanes exist (off: LEAN_DEV_FLOW_COORDINATOR=off), and sends back once a question to the user written in the program's names (off: LEAN_DEV_FLOW_ASK=off)",
   "hooks": {
     "PostToolUse": [
       {
@@ -31,6 +31,47 @@
           {
             "type": "command",
             "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/wait_guard.py\" 2>/dev/null || exit 0",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "SubagentHandback",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/handback_guard.py\" 2>/dev/null || exit 0",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch_guard.py\" 2>/dev/null || exit 0",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/coordinator_guard.py\" 2>/dev/null || exit 0",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/plain_ask.py\" 2>/dev/null || exit 0",
             "timeout": 5
           }
         ]

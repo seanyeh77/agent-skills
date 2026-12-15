@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""PostToolUse hook: tells Claude once when the main conversation passes a size, so that it writes its state file and
-hands over at the next delivery point while that still helps. Everything stays on this machine.
+"""PostToolUse hook: tells Claude once when the main conversation passes a size, so that it hands over at the next
+delivery point while that still helps: `lane.sh status` writes the state, the user opens a new conversation with it.
+Everything stays on this machine.
 
 LEAN_DEV_FLOW_CONTEXT=off turns it off; LEAN_DEV_FLOW_CONTEXT=200000 (or several: 150000,250000) sets other sizes (tokens).
 A second message at 150k, "delegate reading", was tried and dropped: in two reviews it changed nothing, because what
@@ -13,9 +14,8 @@ import json, os, re, sys, tempfile
 SIZES = (250_000,)
 TAIL = 2_000_000          # bytes read from the end of the transcript; one line can be an image
 KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
-SAY = ("這段對話已有約 {k}k token（lean-dev-flow 提醒，每個門檻一次）。現在更新狀態檔（每個分支一行：狀態、最後 commit、"
-       "待決定的事；放在 /tmp 以外），到下一個交付點時交接（已決定的事、下一步、沒驗證的項目），建議使用者開新對話接著做。"
-       "不要為此中斷進行中的工作。")
+SAY = ("這段對話已有約 {k}k token（lean-dev-flow 提醒，每個門檻一次）。到下一個交付點時跑 `lane.sh status`，"
+       "把它印的路徑給使用者，請他開新對話接著做；沒有寫進 git 或報告檔的決定，先補進去。不要為此中斷進行中的工作。")
 
 
 def size_now(path):

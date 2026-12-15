@@ -188,6 +188,81 @@ class Propose(unittest.TestCase):
                       + [{"file": "src/other.py", "old": "a <= 1", "new": "a < 1", "test": "t"}], f)
         self.assertEqual(self.run_("--uncovered", path).stdout, "")
 
+    def test_test_command_follows_the_lock_file(self):
+        self.write("package.json", '{"devDependencies": {"vitest": "1"}}')
+        self.sh("git add . && git commit -qm pkg")
+        for lock, want in ((None, "npx vitest run "), ("pnpm-lock.yaml", "pnpm exec vitest run "),
+                           ("yarn.lock", "yarn vitest run "), ("bun.lockb", "bunx vitest run ")):
+            if lock:
+                self.write(lock, "")
+            items, _ = self.propose("src/fee.ts")
+            self.assertEqual({i["test"] for i in items}, {want + "src/fee.test.ts"}, lock)
+            if lock:
+                os.remove(os.path.join(self.app, lock))
+
+    def test_comments_are_skipped(self):
+        self.write("src/fee.ts", self.NEW + "// Task 31 runs when a < b\n/* 5 > 3 */\n * note 2 > 1\n"
+                   "export const keep = (a: number) => a < 4; // 7 > 3 and 'x' // y\n"
+                   "export const url = (a: number) => a > 'http://x' ? 9 : 2;\n")
+        self.write("src/other.py", "def keep(a):\n    # 6 > 5\n    return a > 1  # 8 > 2\n")
+        self.sh("git commit -qam comments")
+        items, _ = self.propose("src/fee.ts", "src/other.py", "--max-per-file", "999")
+        text = {f: self.read(f) for f in ("src/fee.ts", "src/other.py")}
+        after = [text[i["file"]].replace(i["old"], i["new"]) for i in items]
+        for gone in ("Task 3", "a < b\n", "5 > 3 ", "2 > 1", "7 > 3 and", "6 > 5", "8 > 2"):
+            self.assertTrue(all(gone in t for t, i in zip(after, items) if gone in text[i["file"]]), gone)
+        for want in ("a <= 4;", "a > 0", "? 10 : 2"):
+            self.assertTrue(any(want in t for t in after), want)
+
+    def test_lint(self):
+        good, bad = self.top + "/good.json", self.top + "/bad.json"
+        with open(good, "w") as f:
+            json.dump([{"file": "src/fee.ts", "old": "x - y", "new": "y - x", "test": "t"}], f)
+        with open(bad, "w") as f:
+            json.dump([{"file": "src/fee.ts", "old": "inner join", "new": "left join", "test": "t"},
+                       {"file": "src/fee.ts", "old": "return", "new": "x", "test": "t"},
+                       {"file": "src/gone.ts", "old": "a", "new": "b", "test": "t"},
+                       {"file": "src/fee.ts", "old": "a >= 100", "new": "a >= 100", "test": "t"}], f)
+        self.assertIn("4 entries", self.run_("--lint", good, good, good, good).stdout)
+        out = self.run_("--lint", good, bad, want=2).stdout
+        self.assertNotIn("inner join", out)
+        self.assertNotIn("x - y", out)
+        self.assertRegex(out, r"bad.json:2 src/fee.ts: .*occurs \d+ times")
+        self.assertRegex(out, r"bad.json:3 src/gone.ts: no such file")
+        self.assertRegex(out, r"bad.json:4 .*same")
+        with open(bad, "w") as f:
+            f.write("{")
+        self.assertIn("bad.json", self.run_("--lint", bad, want=2).stdout)
+
+    def test_uncovered_takes_several_lists_and_skips_tests(self):
+        self.write("src/fee.test.ts", "export function helper() {\n  return 1 < 2;\n}\n")
+        self.write("src/types.d.ts", "export function decl(a: number): void;\n")
+        os.makedirs(self.app + "/test/helpers")
+        self.write("test/helpers/make.ts", "export function make() {\n  return 1 < 2;\n}\n")
+        self.sh("git add . && git commit -qm tests")
+        one, two = self.top + "/one.json", self.top + "/two.json"
+        with open(one, "w") as f:
+            json.dump([{"file": "src/fee.ts", "old": o, "new": "x", "test": "t"} for o in ("x - y", "a >= 100")], f)
+        with open(two, "w") as f:
+            json.dump([{"file": "src/fee.ts", "old": "inner join", "new": "x", "test": "t"},
+                       {"file": "src/other.py", "old": "a <= 1", "new": "a < 1", "test": "t"}], f)
+        self.assertEqual(self.run_("--uncovered", one, two).stdout, "")
+        out = self.run_("--uncovered", one, want=1).stdout
+        self.assertRegex(out, r"(?m) rows$")
+        for name in ("helper", "decl", "make"):
+            self.assertNotRegex(out, r"(?m) %s$" % name)
+
+    def test_a_base_that_does_not_exist(self):
+        path = self.top + "/list.json"
+        with open(path, "w") as f:
+            json.dump([{"file": "src/fee.ts", "old": "x - y", "new": "y - x", "test": "t"}], f)
+        for args in (("--uncovered", path), ("--propose", "src/fee.ts")):
+            r = self.run_(*args, "--base", "no-such-commit", want=2)
+            self.assertNotIn("Traceback", r.stdout + r.stderr)
+            self.assertIn("no-such-commit", r.stdout)
+            self.assertIn("git log --oneline", r.stdout)
+            self.assertEqual(len(r.stdout.strip().splitlines()), 1, r.stdout)
+
     def test_the_old_usage_needs_a_test_command(self):
         path = self.top + "/list.json"
         with open(path, "w") as f:
