@@ -136,6 +136,22 @@ class Lane(unittest.TestCase):
             f.write("擋合併 %d\n應修 %d\n小問題 %d\n\n## 擋合併\n無\n" % counts)
         return path
 
+    def test_the_block_gives_mutate_by_its_full_path(self):
+        a, = self.new("main a")
+        path = a["mutate"].split()[1]
+        self.assertTrue(os.path.isabs(path) and os.path.isfile(path), a["mutate"])
+
+    def test_a_failed_merge_without_a_conflict_says_why(self):
+        a, = self.new("main a")
+        self.work(a)
+        self.reviewed(a)
+        out = self.sh('env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL '
+                      'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.useConfigOnly GIT_CONFIG_VALUE_0=true '
+                      'bash "$LANE" merge a', 1)   # no identity: the merge commit cannot be made
+        self.assertIn("failed without a conflict", out)
+        self.assertNotIn("conflicts with", out)
+        self.assertNotIn("lane-a", self.sh("git branch --merged main"))
+
     def test_no_review_no_merge(self):
         a, = self.new("main a")
         self.work(a)

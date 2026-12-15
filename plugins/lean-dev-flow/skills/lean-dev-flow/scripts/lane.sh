@@ -83,6 +83,7 @@ lane $n (work only here)
   report:   $root/$n/report.md (write the hand-back here as well)
 EOF
     echo "  waiting:  $here/bg.sh run NAME COMMAND..., then $here/bg.sh wait NAME (returns when it ends); hand back before a command of over 5 minutes"
+    echo "  mutate:   python3 $(cd "$here/../templates/scripts" && pwd -P)/mutate.py --propose FILE... --base ${base:0:12} (it runs on its own copy; do not break the tree by hand: a stale .pyc or build can hide the break)"
     [ -z "$plan" ] || echo "  done:     every item under 驗收題目 or Review Focus in $plan answered with a command and its result"
   done
   echo "after merging: lane.sh rm $*"
@@ -179,9 +180,10 @@ merge(){
   done
   for n in "$@"; do
     head=$(git rev-parse "lane-$n")
-    if ! git merge --no-ff --no-edit -m "Merge lane-$n" "lane-$n" >/dev/null 2>&1; then
+    if ! msg=$(git merge --no-ff --no-edit -m "Merge lane-$n" "lane-$n" 2>&1); then
       files=$(git diff --name-only --diff-filter=U)
       git merge --abort 2>/dev/null || git reset -q --merge
+      [ -n "$files" ] || die "lane $n: git merge failed without a conflict, nothing merged: $(printf %s "$msg" | tail -3)"
       echo "lane $n conflicts with $into, so it is not merged:"; printf '%s\n' "$files" | sed 's/^/  /'
       echo "Do not resolve it here. Send an agent into $root/$n/tree: git merge $into, resolve, run the checks, commit. Then lane.sh review $n and merge again."
       [ ${#merged[@]} = 0 ] || echo "merged before it: ${merged[*]}; next: lane.sh rm ${merged[*]}"
