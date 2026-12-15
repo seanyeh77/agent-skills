@@ -30,7 +30,7 @@ Shipped with this skill:
 - One `all()` per step, with `delay()` staggering the start of each action, never a chain of separate `yield*` lines that stop between actions.
 - Movement, arrivals and appearing tokens use `travel()`, `flash()`, `popIn()` and `vanish()` from `motion.tsx`, never your own position or scale tweens, so a token never stops at a corner and every arrival ends with a flash on the target. Removed nodes are deleted from the scene.
 - Durations stay short: a travel 0.6 to 1.8 s depending on distance, fades 0.2 to 0.3 s.
-- Text that changes (a label, a verdict, a count) swaps with `swapText()`: old text fades out downward, new fades in from above, with the flash on its box. Numbers go from one integer to the next, never tweened through fractions (-0.4237 also overflows the box); text bound to a numeric signal rounds it.
+- Text that changes (a label, a verdict, a count) changes with `swapText()`, the text tween that replaces it one character at a time (0.2 to 0.33 s), with the flash on its box. Numbers go from one integer to the next, never tweened through fractions (-0.4237 also overflows the box); text bound to a numeric signal rounds it.
 
 ## Code pitfalls
 - Follow the three pitfalls in the template README: `./project?project` in the player, `{...rest}` before `ref`, and `<Node>`, not `<>`, around each item of a `map()`.
