@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""python3 test_wait_guard.py: the two waits that do not return are refused, ordinary commands are not."""
+"""python3 test_wait_guard.py: the three waits that do not return are refused, ordinary commands are not."""
 import json, os, subprocess, sys, unittest
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wait_guard.py")
@@ -21,6 +21,18 @@ class Guard(unittest.TestCase):
             out = json.loads(ask(c))["hookSpecificOutput"]
             self.assertEqual(out["permissionDecision"], "deny", c)
             self.assertIn("bg.sh wait", out["permissionDecisionReason"])
+
+    def test_trailing_ampersand_refused(self):
+        for c in ("deploy/smoke.sh > log 2>&1 &", "sleep 600 &", "make test &  \n", "./run.sh & disown",
+                  "cd x && ./long.sh >out 2>&1 & disown "):
+            out = json.loads(ask(c))["hookSpecificOutput"]
+            self.assertEqual(out["permissionDecision"], "deny", c)
+            self.assertIn("run_in_background", out["permissionDecisionReason"])
+
+    def test_ampersand_elsewhere_left_alone(self):
+        for c in ("server & sleep 2; curl localhost:8000; kill %1", "make && make test &&", "echo fail >&2",
+                  "./run.sh > log 2>&1", "a && b", "cmd |&", "echo '&' done"):
+            self.assertEqual(ask(c), "", c)
 
     def test_left_alone(self):
         for c in ("tail -n 20 log | grep -m1 FAIL", "tail -f log", "grep -q done log && tail -5 log", "pgrep -f gunicorn",

@@ -3,7 +3,7 @@
 
     session_stats.py [TRANSCRIPT.jsonl] [--since 2026-01-31T14:00] [--until ...] [--tests REGEX] [--git BASE] [--tasks N]
 
-Without a path: the newest transcript of the current directory's project. Times are local. Read-only, stays on this
+The first line names the version of the plugin that holds this script. Without a path: the newest transcript of the current directory's project. Times are local. Read-only, stays on this
 machine. The transcript is an internal format that may change: figures that look wrong should be checked by hand.
 
 Every second between the first and the last event belongs to exactly one group:
@@ -116,6 +116,16 @@ def agent(path, since, until, tests):
                 written=sum(written.values()), cached=sum(cached.values()), again=again, again_tokens=again_tokens, tests=ran)
 
 
+def version():
+    """The version of the plugin this script belongs to: an old copy explains rules that the review finds missing."""
+    try:
+        here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", ".claude-plugin", "plugin.json")
+        with open(here, encoding="utf-8") as f:
+            return json.load(f)["version"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return "unknown (no plugin.json next to this script)"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("path", nargs="?")
@@ -126,6 +136,7 @@ def main():
     ap.add_argument("--git", metavar="BASE")
     ap.add_argument("--tasks", type=int, metavar="N")
     a = ap.parse_args()
+    print("lean-dev-flow %s (%s)" % (version(), os.path.abspath(__file__)))
     if not a.path:
         # Claude Code names the project folder after the path, every other character replaced by a dash.
         here = os.path.expanduser("~/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", os.getcwd()))

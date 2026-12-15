@@ -1,5 +1,5 @@
 {
-  "description": "Says once when the conversation passes 250k tokens (off: LEAN_DEV_FLOW_CONTEXT=off), at the start when a loaded skill is an old copy (off: LEAN_DEV_FLOW_SOURCE=off), and refuses two ways of waiting that do not return (off: LEAN_DEV_FLOW_WAIT=off)",
+  "description": "Says once when the conversation passes 250k tokens (off: LEAN_DEV_FLOW_CONTEXT=off), at the start when a loaded skill is an old copy (off: LEAN_DEV_FLOW_SOURCE=off), and refuses three ways of waiting that do not return (off: LEAN_DEV_FLOW_WAIT=off)",
   "hooks": {
     "PostToolUse": [
       {

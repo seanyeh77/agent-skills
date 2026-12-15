@@ -33,6 +33,28 @@ class Split(unittest.TestCase):
             ev(14, "assistant", [{"type": "text", "text": "ok"}])))
 
 
+class Version(unittest.TestCase):
+    def test_first_line_names_the_plugin_version(self):
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+        with open(os.path.join(root, ".claude-plugin", "plugin.json")) as f:
+            want = json.load(f)["version"]
+        with tempfile.TemporaryDirectory() as d:
+            with open(d + "/t.jsonl", "w") as f:
+                f.write(json.dumps(ev(0, "user", "go")) + "\n" + json.dumps(ev(1, "assistant", [{"type": "text", "text": "ok"}])) + "\n")
+            out = subprocess.run([sys.executable, SCRIPT, d + "/t.jsonl"], capture_output=True, text=True, check=True).stdout
+        self.assertTrue(out.splitlines()[0].startswith("lean-dev-flow %s (" % want), out.splitlines()[0])
+
+    def test_a_copy_without_plugin_json_says_unknown(self):
+        with tempfile.TemporaryDirectory() as d:
+            copy = os.path.join(d, "session_stats.py")
+            with open(SCRIPT) as src, open(copy, "w") as dst:
+                dst.write(src.read())
+            with open(d + "/t.jsonl", "w") as f:
+                f.write(json.dumps(ev(0, "user", "go")) + "\n")
+            out = subprocess.run([sys.executable, copy, d + "/t.jsonl"], capture_output=True, text=True).stdout
+        self.assertTrue(out.startswith("lean-dev-flow unknown"), out[:200])
+
+
 class Agents(unittest.TestCase):
     def test_agents_tokens_reviews_and_rework(self):
         def said(minute, id, written, read, text="x"):
