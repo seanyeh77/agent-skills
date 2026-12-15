@@ -86,7 +86,7 @@ def main():
     try:
         v = versions()
         if v and once(session, "version"):
-            say.append("這段對話載入的 lean-dev-flow 是 %s，已安裝的是 %s：新的代理定義、腳本和檢查在這段對話用不到。到交付點請使用者重開 Claude Code（/clear 不會重新載入）。" % v)
+            say.append("這段對話載入的 lean-dev-flow 是 %s，已安裝的是 %s：新的代理定義、腳本和檢查在這段對話用不到。到交付點請使用者打 /reload-plugins 或重開 Claude Code（/clear 不會重新載入）。" % v)
     except Exception:
         pass
 

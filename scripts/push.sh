@@ -30,7 +30,7 @@ git push origin "$head:refs/heads/$branch"
 # The installed copy does not follow the repository by itself. The marketplace serves main only.
 [ "$branch" = main ] && [ -f .claude-plugin/marketplace.json ] || exit 0
 market=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["name"])' .claude-plugin/marketplace.json)
-manual="claude plugin marketplace update $market, then claude plugin update <plugin>@$market for each plugin above, then restart Claude Code"
+manual="claude plugin marketplace update $market, then claude plugin update <plugin>@$market for each plugin above, then /reload-plugins in each open session"
 # Installed plugins of this marketplace whose version differs from this repository: "name installed wanted" per line.
 stale(){ claude plugin list --json | python3 -c '
 import json, pathlib, sys
@@ -52,4 +52,4 @@ if [ -n "$old" ]; then
   echo "update by hand: $manual" >&2
   exit 4
 fi
-echo "installed plugins match the repository; restart Claude Code to load them (/clear does not)"
+echo "installed plugins match the repository; type /reload-plugins in each open session to load them (/clear does not; a changed hook needs a restart)"

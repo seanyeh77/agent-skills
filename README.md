@@ -14,23 +14,19 @@ SeanYeh 的 agent skills（SKILL.md 格式），同時整理成 Claude Code plug
 
 ```bash
 claude plugin marketplace add seanyeh77/agent-skills
-claude plugin install teaching-materials-style@seanyeh77-skills
-claude plugin install google-calendar-schedule-entry@seanyeh77-skills
-claude plugin install bash-terminal-progress-ui@seanyeh77-skills
-claude plugin install ui-design-system@seanyeh77-skills
-claude plugin install lean-dev-flow@seanyeh77-skills
+claude plugin install all@seanyeh77-skills   # 全部；或只裝一個，例如 lean-dev-flow@seanyeh77-skills
 ```
 
-在 session 裡也可以用 `/plugin marketplace add` 和 `/plugin install`。
+在 session 裡也可以用 `/plugin marketplace add` 和 `/plugin install`。`all` 本身沒有 skill，只把其他 plugin 列成依賴，所以以後新增的 plugin 也會跟著裝上。
 
-更新：
+更新：在 `/plugin` 的 Marketplaces 分頁把 `seanyeh77-skills` 的自動更新打開（或在 `~/.claude/settings.json` 的 `extraKnownMarketplaces.seanyeh77-skills` 加 `"autoUpdate": true`）。之後每個 session 送出第一則訊息後的十分鐘內，Claude Code 會在背景更新，新開的 session 就是新版；已開著的 session 打 `/reload-plugins` 套用。手動更新：
 
 ```bash
 claude plugin marketplace update seanyeh77-skills
-claude plugin update lean-dev-flow@seanyeh77-skills   # 每個裝了的外掛各一次，然後重開 Claude Code
+claude plugin update all@seanyeh77-skills   # 也會裝上新加入的 plugin；其他已裝的 plugin 各跑一次
 ```
 
-只更新 marketplace 不會換掉已安裝的版本；`claude plugin list` 可以看目前裝的是哪一版。
+`claude plugin list` 可以看目前裝的是哪一版。已經讀進對話的 skill 內容不會變；hook 要重開 Claude Code 才會換成新版。
 
 `lean-dev-flow` 另外裝了幾個 hook，都只讀寫本機的檔案，不對外傳送，需要 `python3`，沒有就不動作。每個都可以用環境變數設 `off` 關閉：
 
@@ -69,7 +65,7 @@ plugins/<plugin>/skills/<skill>/SKILL.md  skill 本體
 plugins/<plugin>/shared/*.md           多個 skill 共用的文字，由 scripts/sync_shared.py 寫進各個 SKILL.md
 ```
 
-新增 skill：照同樣結構新增 `plugins/<plugin>/`，在 `marketplace.json` 的 `plugins` 加一筆，然後跑：
+新增 skill：照同樣結構新增 `plugins/<plugin>/`，在 `marketplace.json` 的 `plugins` 加一筆，也加進 `plugins/all` 的 `dependencies` 並升它的版本，然後跑：
 
 ```bash
 scripts/check.sh   # 格式、字數上限、hook 測試、版本號

@@ -111,7 +111,7 @@ class Push(unittest.TestCase):
     def test_after_a_push_the_installed_copy_is_updated(self):
         self.released("1.1.0")
         self.installed({"new@m": "1.0.0", "other@elsewhere": "9"}, {"new@m": "1.1.0"})
-        self.assertIn("restart", self.sh("scripts/push.sh " + self.code()))
+        self.assertIn("/reload-plugins", self.sh("scripts/push.sh " + self.code()))
         calls = self.calls()
         self.assertIn("plugin marketplace update m", calls)
         self.assertIn("plugin update new@m", calls)

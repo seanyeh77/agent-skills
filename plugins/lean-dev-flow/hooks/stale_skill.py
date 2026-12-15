@@ -92,7 +92,7 @@ def main():
     mine = {n for n, c in loaded.items() if me.author in [x.author for x in copies if x.group == c.group]}
     others = [c for c in list(published(top, sorted(mine))) + copies if c.gen or not c.path]
 
-    old, steps = [], []
+    old, steps, synced = [], [], False
     for name, c in sorted(loaded.items()):
         near = max((x for x in copies if x.group == c.group), key=lambda x: (x.gen, x.number))
         near = near if near.gen > c.gen else c
@@ -103,13 +103,15 @@ def main():
         if best is c:
             continue
         old.append("%s %s（已有 %s）" % (name, c.version or "舊版", best.version or "較新的副本"))
+        synced |= c.path.startswith(top + "/synced/")     # a synced copy is refreshed only by a restart
         if fetch:
             steps.append("在 claude.ai 按「Check for updates」" if c.path.startswith(top + "/synced/") else
                          "執行 claude plugin marketplace update 和 claude plugin update %s@%s" % (name, c.path.split("/")[-3]))
     if old:
-        line = "載入的 skill 是舊副本：%s%s。請%s重開 Claude Code（/clear 不會重新載入外掛）。" % (
+        line = "載入的 skill 是舊副本：%s%s。請%s%s（/clear 不會重新載入外掛）。" % (
             "、".join(old[:3]), " 等 %d 個" % len(old) if len(old) > 3 else "",
-            "".join(s + "，" for s in dict.fromkeys(steps)) + ("再" if steps else ""))
+            "".join(s + "，" for s in dict.fromkeys(steps)) + ("再" if steps else ""),
+            "重開 Claude Code" if synced else "打 /reload-plugins，或重開 Claude Code")
         print(json.dumps({"systemMessage": line, "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": line}}))
 
 

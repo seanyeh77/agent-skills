@@ -88,7 +88,9 @@ class Stale(unittest.TestCase):
     def test_newer_source(self):
         self.loaded(self.plugin("synced/b/deck", "deck", "1.9.0"))
         self.plugin("marketplaces/shop/plugins/deck", "deck", "1.10.0")
-        self.assertRegex(self.call(), "1.9.0.*1.10.0.*Check for updates.*重開")
+        out = self.call()
+        self.assertRegex(out, "1.9.0.*1.10.0.*Check for updates.*重開")
+        self.assertNotIn("/reload-plugins", out)     # a synced copy is refreshed only by a restart
 
     def test_source_at_the_start_without_marks(self):
         self.plugin("synced/b/deck", "deck", "1.9.0")
@@ -109,7 +111,7 @@ class Stale(unittest.TestCase):
 
     def test_installed_from_a_marketplace(self):
         self.plugin("synced/b/flow", "flow", "1.1.0")
-        self.assertRegex(self.call(), "flow 1.0.0.*1.1.0.*claude plugin update flow@shop.*重開")
+        self.assertRegex(self.call(), "flow 1.0.0.*1.1.0.*claude plugin update flow@shop.*打 /reload-plugins")
 
     def test_plugins_of_others(self):
         self.loaded(self.plugin("cache/shop/theirs/1.0.0", "theirs", "1.0.0", {"name": "other"}))

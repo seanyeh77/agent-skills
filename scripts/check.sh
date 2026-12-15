@@ -80,6 +80,15 @@ done
 for p in plugins/*/; do
   grep -qF "\"./${p%/}\"" .claude-plugin/marketplace.json || fail "$p is not in marketplace.json"
 done
+# all installs every plugin as a dependency, and auto-update installs the ones added to it later.
+missing=$(python3 -c '
+import json, pathlib
+deps = json.loads(pathlib.Path("plugins/all/.claude-plugin/plugin.json").read_text(encoding="utf-8"))["dependencies"]
+names = [d if isinstance(d, str) else d["name"] for d in deps]
+for p in sorted(pathlib.Path("plugins").glob("*/.claude-plugin/plugin.json")):
+    n = json.loads(p.read_text(encoding="utf-8"))["name"]
+    if n != "all" and n not in names: print(n)') || fail "could not read the dependencies of plugins/all"
+[ -z "$missing" ] || fail "not in the dependencies of plugins/all (add it, then raise its version): $missing"
 python3 scripts/sync_shared.py --check || fail "shared text (see above)"
 
 # Files that lean-dev-flow names must exist.

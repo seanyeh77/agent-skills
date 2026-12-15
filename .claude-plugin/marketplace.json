@@ -30,6 +30,11 @@
       "name": "lean-dev-flow",
       "source": "./plugins/lean-dev-flow",
       "description": "整套開發流程：先用假畫面確認、一批只做一件事、依風險驗證與審查、做完就給使用者試"
+    },
+    {
+      "name": "all",
+      "source": "./plugins/all",
+      "description": "一次裝好這個 marketplace 的所有 plugin；之後新增的 plugin 會在自動更新時一起裝上"
     }
   ]
 }
