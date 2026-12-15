@@ -73,6 +73,12 @@ class Agents(unittest.TestCase):
             self.assertIn("not read: agent-4.jsonl", out)
             self.assertIn("--git nothing: fatal", stats("--git", "nothing"))
             self.assertIn("agents: 3,", stats())
+            last = out.splitlines()[-1]
+            self.assertTrue(last.startswith("dev-flow-log: wall 30:00 = model "), last)
+            for part in ("agents 2", "cache read 0.20M", "coordinator context median 200011"):
+                self.assertIn(part, last)
+            self.assertNotIn("per task", last)
+            self.assertIn("; per task 0.10M cache read", stats("--git", "base", "--tasks", "2").splitlines()[-1])
 
 
 if __name__ == "__main__":

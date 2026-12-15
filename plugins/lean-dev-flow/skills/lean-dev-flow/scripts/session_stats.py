@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Where the time of a Claude Code session went, for the review after a feature (see references/maintain.md).
 
-    session_stats.py [TRANSCRIPT.jsonl] [--since 2026-01-31T14:00] [--until ...] [--tests REGEX] [--git BASE]
+    session_stats.py [TRANSCRIPT.jsonl] [--since 2026-01-31T14:00] [--until ...] [--tests REGEX] [--git BASE] [--tasks N]
 
 Without a path: the newest transcript of the current directory's project. Times are local. Read-only, stays on this
 machine. The transcript is an internal format that may change: figures that look wrong should be checked by hand.
@@ -14,6 +14,7 @@ Every second between the first and the last event belongs to exactly one group:
                whether the last thing said was a question
 --git BASE, run inside the repository: files that three or more commits since BASE changed; agents that started after the
 last commit (a review of the work, not a part of it) are left out.
+The last line sums it up for the dev-flow log; --tasks N, the number of tasks of the plan, adds the cache read per task.
 """
 import argparse, collections, datetime as D, glob, json, os, re, subprocess, sys
 
@@ -123,6 +124,7 @@ def main():
     ap.add_argument("--tests", default=r"\b(pytest|vitest|jest|unittest|manage\.py test|(pnpm|npm|yarn|go|cargo) (run )?test)\b|tests?/\S*run\S*\.sh"
                                     r"|(^|[;&|'\"]\s*|python3?\s+|bash\s+)(\S*/)?(check|smoke|run_tests)\.(py|sh)\b")
     ap.add_argument("--git", metavar="BASE")
+    ap.add_argument("--tasks", type=int, metavar="N")
     a = ap.parse_args()
     if not a.path:
         # Claude Code names the project folder after the path, every other character replaced by a dash.
@@ -264,6 +266,11 @@ def main():
     print("slowest calls:")
     for x, y, name, label in sorted(tools, key=lambda r: r[0] - r[1])[:6]:
         print("  %6s  %s %s" % (mins(y - x), name, label[:80]))
+    read = sum(cached.values()) + sum(g["cached"] for g in agents)
+    print("dev-flow-log: wall %s = model %s + tools %s + background %s + user %s; agents %d; cache read %.2fM; "
+          "coordinator context median %d%s" % (*map(mins, (total, model, in_tools, wait["background"], wait["question"] + wait["report"])),
+                                               len(agents), read / 1e6, ordered[len(ordered) // 2],
+                                               "; per task %.2fM cache read" % (read / a.tasks / 1e6) if a.tasks else ""))
 
 
 if __name__ == "__main__":
