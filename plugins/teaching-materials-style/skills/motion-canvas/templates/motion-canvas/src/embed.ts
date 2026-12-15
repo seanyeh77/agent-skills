@@ -121,9 +121,11 @@ function goTo(target: number) {
   const current = stageOf(info);
   if (stage === current) return;
   if (stage === current + 1) {
-    // 停在 beginSlide 上就繼續播；還在播就直接跳到這一段的結尾
+    // 停在 beginSlide 上就繼續播。還在播的時候再按一次：這一段直接到結尾，
+    // 接著播下一段。只跳到結尾的話，畫面會比外層的段數少一段，
+    // 下一次點擊就會一次跳過一段動畫。
     if (info.isWaiting) presenter.resume();
-    else presenter.requestNextSlide();
+    else playSegment(stage - 1);
   } else if (stage < count) {
     presenter.requestSlide(slideIds[stage]);
   } else {
