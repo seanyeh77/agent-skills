@@ -355,7 +355,8 @@ def check_outline(path: Path):
             problems.append(f'{label}：「{val}」不是 animated 或 static: 理由')
         if not title:
             problems.append(f'{label}：沒有標題')
-        elif re.search('[?？]', title):
+        elif re.search('[?？]', title) and not re.search('quiz', cells[lcol] if lcol is not None and lcol < len(cells) else '', re.I):
+            # a quiz row's title is its question, which ends with a question mark
             problems.append(f'{label}：標題不能是問句')
         if low == 'animated' and scol is not None:
             st = cells[scol] if scol < len(cells) else ''
