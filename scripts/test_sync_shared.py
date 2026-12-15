@@ -30,6 +30,14 @@ class Sync(unittest.TestCase):
         self.assertEqual(self.skill.read_text(), "top\n<!-- shared:x -->\nnew \\1 text\n<!-- /shared:x -->\nend\n")
         self.assertEqual(self.run_it(True), 0)
 
+    def test_agents_take_it_too(self):
+        agent = self.root / "plugins/p/agents/b.md"
+        agent.parent.mkdir()
+        agent.write_text("---\nname: b\n---\n<!-- shared:x -->\n<!-- /shared:x -->\n")
+        self.assertEqual(self.run_it(False), 0)
+        self.assertIn("new \\1 text", agent.read_text())
+        self.assertEqual(self.run_it(True), 0)
+
     def test_missing_source_and_missing_partner(self):
         self.skill.write_text("<!-- shared:x -->\n<!-- /shared:x -->\n<!-- shared:y -->\n<!-- /shared:y -->\n")
         self.assertEqual(self.run_it(True), 1)

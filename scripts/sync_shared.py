@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Copy the text that several skills of one plugin share into each of their SKILL.md files.
+"""Copy the text that several skills or agents of one plugin share into each of their SKILL.md or agents/*.md files.
 
     scripts/sync_shared.py           write the copies
     scripts/sync_shared.py --check   change nothing, exit 1 when a copy differs from its source
 
-The source is plugins/<plugin>/shared/<name>.md. A SKILL.md takes it between these two lines:
+The source is plugins/<plugin>/shared/<name>.md. A SKILL.md or an agents/*.md takes it between these two lines:
     <!-- shared:<name> -->
     <!-- /shared:<name> -->
 A copy instead of "read the other skill first", because such pointers are often not followed.
@@ -20,7 +20,7 @@ def main(check, root=ROOT):
     for plugin in sorted((root / "plugins").iterdir()):
         sources = {p.stem: p.read_text(encoding="utf-8").strip() + "\n" for p in plugin.glob("shared/*.md")}
         used = set()
-        for f in sorted(plugin.glob("skills/*/SKILL.md")):
+        for f in sorted(plugin.glob("skills/*/SKILL.md")) + sorted(plugin.glob("agents/*.md")):
             text = f.read_text(encoding="utf-8")
             names = {m[1] for m in BLOCK.findall(text)}
             used |= names
@@ -35,7 +35,7 @@ def main(check, root=ROOT):
                 else:
                     f.write_text(new, encoding="utf-8")
                     print("updated", f.relative_to(root))
-        bad += ["%s: shared/%s.md is used by no skill" % (plugin.relative_to(root), n) for n in sorted(set(sources) - used)]
+        bad += ["%s: shared/%s.md is used by no skill or agent" % (plugin.relative_to(root), n) for n in sorted(set(sources) - used)]
     for b in bad:
         print(b, file=sys.stderr)
     return 1 if bad else 0

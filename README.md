@@ -27,12 +27,17 @@ claude plugin install lean-dev-flow@seanyeh77-skills
 
 ```bash
 claude plugin marketplace update seanyeh77-skills
+claude plugin update lean-dev-flow@seanyeh77-skills   # 每個裝了的外掛各一次，然後重開 Claude Code
 ```
+
+只更新 marketplace 不會換掉已安裝的版本；`claude plugin list` 可以看目前裝的是哪一版。
 
 `lean-dev-flow` 另外裝了兩個 hook，都只讀本機的檔案，不對外傳送，需要 `python3`，沒有就不動作：
 
-- 對話超過約 15 萬、25 萬 token 時，各提醒 Claude 一次（交出讀檔工作、準備交接）。在環境變數設 `LEAN_DEV_FLOW_CONTEXT=off` 可關閉，設 `100000,200000` 可改門檻。
+- 對話超過約 25 萬 token 時提醒 Claude 一次（更新狀態檔、到交付點交接）。在環境變數設 `LEAN_DEV_FLOW_CONTEXT=off` 可關閉，設 `200000` 或 `150000,250000` 可改門檻。
 - 開始或 `/clear` 時，載入的 skill 若比本機的另一份舊，印一行說明怎麼更新。在環境變數 `LEAN_DEV_FLOW_SOURCE` 填這個 repo 的 clone 路徑，也會和它的 `origin/main` 比；設 `off` 可關閉。本機還沒有任何一份新版時，它不會知道。
+
+它也帶三個代理定義（`implementer`、`reviewer`、`fixer`），共用同一份「怎麼壞」固定題和只交回 8 行的回報規則；`reviewer` 用 Sonnet，唯讀但可以跑測試。
 
 它也附新專案的範本（`skills/lean-dev-flow/templates/`）：`CLAUDE.md`、同時跑測試並檢查時間和項數的腳本、推送前查密鑰、失敗會自動退回的部署骨架。在 Linux 上測過，還沒在 macOS 試過。
 

@@ -63,5 +63,6 @@ python3 <skill 資料夾>/scripts/session_stats.py [對話紀錄.jsonl] --since 
 ## 修改
 
 - 單一專案適用的規則寫在該專案的 `CLAUDE.md`。
-- 通用的：先向使用者說明改什麼和依據，同意後在 `github.com/seanyeh77/agent-skills` 修改本檔，升 `plugin.json` 的 `version`，照該 repo 的 `CLAUDE.md` 推送。
+- 通用的：先向使用者說明改什麼和依據，同意後在 `github.com/seanyeh77/agent-skills` 修改本檔，升 `plugin.json` 的 `version`，照該 repo 的 `CLAUDE.md` 推送。推送後確認本機載入的是新版（該 repo 的 `push.sh` 會更新並比對）；回顧前先看紀錄裡載入的版本，舊版跑出的結果不能當成新規則無效的證據。
+- 代理定義在外掛的 `agents/`，共用的固定題與回報規則在外掛的 `shared/`，改完跑 `scripts/sync_shared.py`。
 - 這是公開 repo，不寫專案名稱、路徑、客戶或內部資料。數字標明是單一專案實測或估計。

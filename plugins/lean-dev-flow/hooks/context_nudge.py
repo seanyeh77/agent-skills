@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
-"""PostToolUse hook: tells Claude once when the main conversation passes a size, so that it delegates reading or prepares
-a handover while that still helps. Everything stays on this machine.
+"""PostToolUse hook: tells Claude once when the main conversation passes a size, so that it writes its state file and
+hands over at the next delivery point while that still helps. Everything stays on this machine.
 
-LEAN_DEV_FLOW_CONTEXT=off turns it off; LEAN_DEV_FLOW_CONTEXT=100000,200000 sets other sizes (tokens).
+LEAN_DEV_FLOW_CONTEXT=off turns it off; LEAN_DEV_FLOW_CONTEXT=200000 (or several: 150000,250000) sets other sizes (tokens).
+A second message at 150k, "delegate reading", was tried and dropped: in two reviews it changed nothing, because what
+grew the conversation was the agents' reports, not reading.
 
 It reads the transcript, an internal format that may change: anything unexpected means it says nothing. It never fails
 a tool call."""
 import json, os, re, sys, tempfile
 
-SIZES = (150_000, 250_000)
+SIZES = (250_000,)
 TAIL = 2_000_000          # bytes read from the end of the transcript; one line can be an image
 KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
-SAY = (
-    "這段對話已有約 {k}k token（lean-dev-flow 提醒，每個門檻一次）。接下來要讀多個檔案或長輸出時，交給代理並只收結論，或只讀需要的段落。"
-    "手上的工作照常進行，不用特地告訴使用者。",
-    "這段對話已有約 {k}k token（lean-dev-flow 提醒，每個門檻一次）。把手上這一件做完，到下一個交付點時寫好交接摘要"
-    "（分支、已決定的事、下一步、沒驗證的項目），建議使用者開新對話接著做。不要為此中斷進行中的工作。",
-)
+SAY = ("這段對話已有約 {k}k token（lean-dev-flow 提醒，每個門檻一次）。現在更新狀態檔（每個分支一行：狀態、最後 commit、"
+       "待決定的事；放在 /tmp 以外），到下一個交付點時交接（已決定的事、下一步、沒驗證的項目），建議使用者開新對話接著做。"
+       "不要為此中斷進行中的工作。")
 
 
 def size_now(path):
@@ -69,7 +68,7 @@ def main():
     if passed > said:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PostToolUse",
-            "additionalContext": SAY[min(passed, len(SAY)) - 1].format(k=now // 1000)}}))
+            "additionalContext": SAY.format(k=now // 1000)}}))
 
 
 if __name__ == "__main__":

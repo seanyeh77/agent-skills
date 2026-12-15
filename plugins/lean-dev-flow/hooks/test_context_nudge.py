@@ -25,16 +25,23 @@ class Nudge(unittest.TestCase):
         return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"] if r.stdout else ""
 
     def test_once_per_size(self):
-        self.assertEqual(self.call(reply(149_999)), "")
-        self.assertIn("150k", self.call(reply(150_000)))
-        self.assertEqual(self.call(reply(200_000)), "")
-        self.assertIn("交接摘要", self.call(reply(260_000)))
+        self.assertEqual(self.call(reply(150_000)), "")
+        self.assertEqual(self.call(reply(249_999)), "")
+        said = self.call(reply(250_000))
+        self.assertIn("250k", said)
+        self.assertIn("狀態檔", said)
+        self.assertIn("交接", said)
         self.assertEqual(self.call(reply(300_000)), "")
+
+    def test_several_sizes(self):
+        self.assertIn("160k", self.call(reply(160_000), setting="150000,250000"))
+        self.assertEqual(self.call(reply(200_000), setting="150000,250000"), "")
+        self.assertIn("260k", self.call(reply(260_000), setting="150000,250000"))
 
     def test_again_after_a_compaction(self):
         self.assertTrue(self.call(reply(260_000)))
         self.assertEqual(self.call(reply(40_000)), "")
-        self.assertIn("155k", self.call(reply(155_000)))
+        self.assertIn("255k", self.call(reply(255_000)))
 
     def test_only_the_last_reply_of_the_main_conversation_counts(self):
         self.assertEqual(self.call(reply(400_000), reply(20_000)), "")
@@ -44,7 +51,7 @@ class Nudge(unittest.TestCase):
         self.assertTrue(self.call(reply(400_000), zeros))
 
     def test_long_transcript_with_a_cut_line(self):
-        self.assertTrue(self.call(b"x" * 3_000_000, reply(160_000), '{"type":"user"}'))
+        self.assertTrue(self.call(b"x" * 3_000_000, reply(260_000), '{"type":"user"}'))
 
     def test_quiet_on_anything_unexpected(self):
         for lines in ((), ("",), ("not json \"usage\"",), (b"\xff\xfe\"usage\"",), ('["usage"]',), ('{"type":"assistant","message":"usage"}',),
