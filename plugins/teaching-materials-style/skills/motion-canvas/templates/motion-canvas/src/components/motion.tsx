@@ -11,8 +11,9 @@
  * 2. 移動時在後面留一條 trail，視線會被帶著走，到站再淡掉。
  * 3. 抵達的時候讓目標閃一下再回色，動作才有「到了」的收尾。
  */
-import {Line, Node, Rect} from '@motion-canvas/2d';
+import {Line, Node, Rect, Txt} from '@motion-canvas/2d';
 import {
+  all,
   beginSlide,
   createRef,
   createSignal,
@@ -180,4 +181,32 @@ export function* step(name: string, hold = 1.5): ThreadGenerator {
     yield* waitFor(hold);
   }
   yield* beginSlide(name);
+}
+
+/** 每段文字原本的 y，換字動畫都回到這個位置，連續換字也不會越移越遠。 */
+const textHome = new WeakMap<Txt, number>();
+
+/**
+ * 換字：舊字一邊淡出一邊往下移 10 px（0.15 秒），換成新字後從上方 12 px
+ * 一邊淡入一邊落回原位（0.21 秒）。和畫面上的其他動作放在同一個 all() 裡，
+ * 中間就不會有畫面不動的空檔。
+ *
+ * 數字也用這個換：只會在兩個整數之間換，不會出現小數。新舊相同時不動。
+ * onSwap 在換字的那一刻執行，例如跟著換顏色。
+ * 綁在訊號上的 text（text={() => ...}）會在訊號一變就直接換掉，要用這個就改成普通的 text。
+ */
+export function* swapText(txt: Txt, text: string, onSwap?: () => void): ThreadGenerator {
+  if (!textHome.has(txt)) textHome.set(txt, txt.y());
+  const home = textHome.get(txt)!;
+  if (txt.text() === text) return;
+  if (txt.text() !== '') yield* all(txt.opacity(0, 0.15), txt.y(home + 10, 0.15));
+  txt.text(text);
+  onSwap?.();
+  if (text === '') {
+    txt.y(home);
+    return;
+  }
+  txt.opacity(0);
+  txt.y(home - 12);
+  yield* all(txt.opacity(1, 0.21), txt.y(home, 0.21, easeOutCubic));
 }
