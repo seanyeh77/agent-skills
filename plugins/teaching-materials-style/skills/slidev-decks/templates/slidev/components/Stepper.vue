@@ -1,6 +1,7 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useClicks } from '../utils/clicks.js'
+import TypeText from './TypeText.vue'
 
 // Step-by-step diagram frame: the slot receives s (1-based step), the caption and
 // "Step x of y" sit under the drawing.
@@ -16,18 +17,24 @@ const props = defineProps({
 })
 const clk = useClicks('sd:' + props.captions.join('|'))
 const s = computed(() => Math.min(clk.value, props.steps - 1) + 1)
+// One step forward types the caption and the step number one character at a time. Going back or a jump shows
+// them at once: `jumps` is part of their key, so TypeText starts again from the new text.
+const jumps = ref(0)
+watch(s, (now, old) => { if (now !== old + 1) jumps.value++ })
 </script>
 
 <template>
   <div class="sd" :style="{ width: Math.max(width, 1400) + 'px', '--svg-w': width + 'px' }">
     <slot :s="s" />
     <div v-if="steps > 1 || captions.length || sample" class="sd-foot">
-      <!-- Every caption takes part in the layout, so the height is that of the longest one at every step. -->
+      <!-- Every caption takes part in the layout, hidden, so the height is that of the longest one at every step;
+           the visible caption lies over them in the same grid cell and types from one caption to the next. -->
       <div class="sd-caps mv-stack">
-        <p v-for="(c, k) in captions" :key="k" class="sd-cap mv-one" :class="{ cur: k === s - 1 }">{{ c }}</p>
+        <p v-for="(c, k) in captions" :key="k" class="sd-cap sd-ghost" aria-hidden="true">{{ c }}</p>
+        <p v-if="captions.length" :key="'now' + jumps" class="sd-cap sd-now"><TypeText :text="captions[s - 1] ?? ''" /></p>
       </div>
       <span v-if="sample" class="sd-sample">示意</span>
-      <span v-if="steps > 1" class="sd-count">Step {{ s }} of {{ steps }}</span>
+      <span v-if="steps > 1" class="sd-count">Step <TypeText :key="jumps" :text="s" /> of {{ steps }}</span>
     </div>
     <p v-if="gloss" class="sd-gloss">{{ gloss }}</p>
   </div>
@@ -35,5 +42,6 @@ const s = computed(() => Math.min(clk.value, props.steps - 1) + 1)
 
 <style>
 .sd-caps { flex: 1; }
+.sd-caps .sd-ghost { visibility: hidden; }
 .sd-sample { color: var(--ink-muted); font-size: 24px; white-space: nowrap; }
 </style>

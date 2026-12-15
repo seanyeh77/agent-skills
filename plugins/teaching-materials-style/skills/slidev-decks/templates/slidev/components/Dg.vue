@@ -1,8 +1,10 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useClicks } from '../utils/clicks.js'
 import { usePhases } from '../utils/phases.js'
+import { typeMs } from '../utils/typetext.js'
 import Stepper from './Stepper.vue'
+import TypeText from './TypeText.vue'
 
 // Data-driven step diagram in the Miro palette. Coordinates are SVG user units (1:1 px).
 // boxes:  { x, y, w, h, c: node|svc|outer|bar|plain, t: 'line1\nline2', from, hl: [steps], m, b, size, at: 'top' }
@@ -74,19 +76,48 @@ const textY = (b, i, n) => {
   if (b.at === 'top') return b.y + 14 + size(b) * 0.85 + i * lh
   return b.y + b.h / 2 - ((n - 1) * lh) / 2 + i * lh + size(b) * 0.35
 }
-// Every text line the element shows at some step, each once: a line that changes fades out while
-// the new one fades in, a line that stays is not touched.
+// The text lines of an element at a step, each with its y.
 const linesAt = (e, step) => {
   const t = String(pickAt(e.t, step) ?? '')
   if (e.h === undefined) return [{ r: t, y: e.y }] // a label
   return t.split('\n').map((r, i, rs) => ({ r, y: textY(e, i, rs.length) }))
 }
-const lineKey = (l) => l.y + ':' + l.r
+// One step forward types the changed text one character at a time (TypeText). Going back, a jump and
+// prefers-reduced-motion show the text at once: `jumps` is part of the key, so the slot is created again.
+// `was` is the step the current change came from; `wait` holds lines that are new at their y while the lines
+// emptied at another y of the same element type out, so the two never overlap mid-change.
+const jumps = ref(0), was = ref(s.value), wait = ref(false)
+let waitTimer
+watch(s, (now, old) => {
+  clearTimeout(waitTimer)
+  was.value = old
+  wait.value = false
+  if (now !== old + 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) { jumps.value++; return }
+  const out = [...props.boxes, ...props.labels].map((e) => emptied(e, old, now)).flat()
+  if (!out.length) return
+  wait.value = true
+  waitTimer = setTimeout(() => { wait.value = false }, Math.max(...out.map((r) => typeMs(r, ''))))
+})
+onBeforeUnmount(() => clearTimeout(waitTimer))
+const textAt = (e, step) => new Map(linesAt(e, step).map((l) => [l.y, l.r]))
+// The lines of e that have text at step a and none at step b.
+const emptied = (e, a, b) => {
+  const after = textAt(e, b)
+  return [...textAt(e, a)].filter(([y, r]) => r && !after.get(y)).map(([, r]) => r)
+}
+// One slot per y the element uses at any step: a line keeps its place and only its characters change;
+// where the number of lines changes, a slot types from or to ''.
 const texts = (e) => {
-  const all = new Map()
-  const now = new Set(linesAt(e, s.value).map(lineKey))
-  for (let k = 1; k <= props.steps; k++) for (const l of linesAt(e, k)) all.set(lineKey(l), l)
-  return [...all].map(([key, l]) => ({ ...l, key, one: all.size > now.size, cur: now.has(key) }))
+  const ys = new Set()
+  for (let k = 1; k <= props.steps; k++) for (const l of linesAt(e, k)) ys.add(l.y)
+  const now = textAt(e, s.value)
+  const before = textAt(e, was.value)
+  const held = wait.value && emptied(e, was.value, s.value).length > 0
+  return [...ys].map((y) => {
+    const r = now.get(y) ?? ''
+    const late = held && r && !before.get(y)
+    return { y, r: late ? '' : r, key: y + ':' + jumps.value }
+  })
 }
 const path = (p) => p.map((q, i) => (i ? 'L' : 'M') + q[0] + ' ' + q[1]).join(' ')
 const uid = Math.random().toString(36).slice(2, 8)
@@ -113,9 +144,9 @@ const uid = Math.random().toString(36).slice(2, 8)
           :x="b.at === 'top' ? b.x + 16 : b.x + b.w / 2"
           :y="l.y"
           :text-anchor="b.at === 'top' ? 'start' : 'middle'"
-          :class="{ m: b.m, b: b.b, 'mv-one': l.one, cur: l.cur }"
+          :class="{ m: b.m, b: b.b }"
           :style="{ fontSize: size(b) + 'px' }"
-        >{{ l.r }}</text>
+        ><TypeText :text="l.r" /></text>
       </g>
       <slot :s="s" :phase="phase" />
       <g v-for="(l, i) in draw ? lines : []" :key="'d' + i" class="f dg-line" :class="{ off: !on(l) }">
@@ -143,9 +174,9 @@ const uid = Math.random().toString(36).slice(2, 8)
           :x="t.x"
           :y="l.y"
           :text-anchor="t.a ?? 'middle'"
-          :class="{ m: t.m, b: t.b, mut: t.mut, acc: hot(t), 'mv-one': l.one, cur: l.cur }"
+          :class="{ m: t.m, b: t.b, mut: t.mut, acc: hot(t) }"
           :style="{ fontSize: size(t) + 'px' }"
-        >{{ l.r }}</text>
+        ><TypeText :text="l.r" /></text>
       </g>
     </svg>
   </Stepper>

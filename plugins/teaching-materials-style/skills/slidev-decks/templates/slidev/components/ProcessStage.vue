@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useClicks } from '../utils/clicks.js'
 import { usePhases } from '../utils/phases.js'
 import Stepper from './Stepper.vue'
@@ -59,6 +59,10 @@ const { phase, busy, quick } = usePhases(step, (s) => {
   if (printed.includes(s)) return calls[printed.indexOf(s)].out.slice(1).map(() => LINE)
   return layerOf(s) ? Array.from({ length: props.phases[layerOf(s) - 1] }, (_, n) => (n ? NEXT : FIRST)) : []
 })
+// Steps reached other than by one click forward (going back, loading a step): their count, passed to
+// the slot as `jump`. A <StageText :jump="jump"> in a shown group shows its text at once after such a step.
+const jump = ref(0)
+watch(step, (now, old) => { if (now !== old + 1) jump.value++ })
 const typed = computed(() => [0, phase.value][step.value] ?? props.cmd.length)
 // Lines in the terminal: those of the calls that are done, then those of the one printing now.
 const lines = computed(() => calls.flatMap((c, n) => c.out.filter((_, k) => step.value > printed[n] || (step.value === printed[n] && k <= phase.value)).map((text) => ({ text, late: text !== c.out[0] }))))
@@ -88,7 +92,7 @@ function place(v) {
         <div class="ps-index" :class="{ 'ps-calls': props.calls }"><div v-for="(n, k) in index" :key="k" :class="{ 'ps-cur': n.k === layer, 'ps-head': n.k < 0 }">{{ n.text }}</div></div>
         <div class="ps-stage">
           <div v-for="(v, n) in items" :key="n" class="ps-value" :class="place(v)">{{ v.text }}</div>
-          <slot :layer="layer" :phase="phase" />
+          <slot :layer="layer" :phase="phase" :jump="jump" />
         </div>
       </div>
     </div>
