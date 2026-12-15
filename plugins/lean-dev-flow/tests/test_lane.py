@@ -102,5 +102,33 @@ class Lane(unittest.TestCase):
             self.assertNotIn("lane-b", self.sh("git branch"), args)
 
 
+    def test_overlap_names_the_files_two_lanes_change(self):
+        a, b, c = self.new("main a b c")
+        self.assertEqual(self.sh('bash "$LANE" overlap'), "")
+        self.work(a, "shared")
+        self.work(b, "shared")
+        self.work(b, "only-b")
+        self.sh("echo y > g && git add g && git commit -qm main")     # main moving on changes nothing
+        out = self.sh('bash "$LANE" overlap', 1)
+        self.assertRegex(out, r"(?m)^shared: a b$")
+        self.assertNotIn("only-b", out)
+        self.assertNotIn("g:", out)
+        self.sh("echo z > only-b", cwd=c["worktree"])                  # uncommitted work counts too
+        self.assertRegex(self.sh('bash "$LANE" overlap', 1), r"(?m)^only-b: b c$")
+
+    def test_report_file_lives_in_the_lane(self):
+        a, = self.new("main a")
+        self.assertTrue(os.path.isfile(a["report"]))
+        self.assertEqual(os.path.getsize(a["report"]), 0)
+        self.assertTrue(a["report"].startswith(self.top + "/lanes/"))
+        self.assertFalse(a["report"].startswith(a["worktree"]))
+
+    def test_review_focus_is_a_plan_section_too(self):
+        with open(self.top + "/plan.md", "w") as f:
+            f.write("# Plan\n\n## Review Focus\n\n- Does a reader lose data?\n")
+        a, = self.new("--plan ../plan.md main a")
+        self.assertIn(self.top + "/plan.md", a["done"])
+
+
 if __name__ == "__main__":
     unittest.main()
