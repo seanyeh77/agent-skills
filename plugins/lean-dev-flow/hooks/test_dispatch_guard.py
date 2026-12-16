@@ -131,6 +131,16 @@ class Dispatch(unittest.TestCase):
         install("1.9.0")          # an older install elsewhere is not a newer version
         self.assertEqual(self.call(env={"TMPDIR": tempfile.mkdtemp(dir=self.dir)}), (None, ""))
 
+    def test_version_counts_only_installs_that_apply_here(self):
+        here, other = os.path.join(self.dir, "proj"), os.path.join(self.dir, "proj2")
+        for d in (here, other):
+            os.makedirs(d)
+        self.json(os.path.join(self.config, "plugins", "installed_plugins.json"), {"plugins": {"lean-dev-flow@someone": [
+            {"version": "1.18.0", "installPath": os.path.join(self.dir, "cache", "1.18.0"), "scope": "project", "projectPath": here}]}})
+        self.assertEqual(self.call(cwd=other), (None, ""))     # a neighbour with the same start is not inside
+        what, said = self.call(cwd=here)
+        self.assertIn("1.18.0", said)
+
     def test_a_refusal_keeps_the_reminders(self):
         self.usage(80)
         self.installed("1.17.0")

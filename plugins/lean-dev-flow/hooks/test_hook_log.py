@@ -64,6 +64,16 @@ class HookLog(unittest.TestCase):
         self.assertEqual((len(rows), rows[0][3], rows[-1][3]), (20001, "0020000", "new"))
         self.assertEqual(sorted(os.listdir(self.dir.name)), ["hooks.log"])
 
+    def test_a_linked_log_is_left_alone(self):
+        target = os.path.join(self.dir.name, "elsewhere")
+        with open(target, "w") as f:
+            f.write("x" * 1_100_000)
+        os.symlink(target, self.log)
+        self.run_hook("wait_guard.py", {"tool_name": "Bash", "session_id": "s", "tool_input": {"command": "sleep 9 &"}})
+        self.assertEqual(os.path.getsize(target), 1_100_000)
+        self.assertTrue(os.path.islink(self.log))
+        self.assertEqual(sorted(os.listdir(self.dir.name)), ["elsewhere", "hooks.log"])
+
     def test_bad_input_still_exits_zero(self):
         r = subprocess.run([sys.executable, os.path.join(HERE, "wait_guard.py")], input="not json", capture_output=True,
                            text=True, env={**os.environ, "LEAN_DEV_FLOW_LOG": self.log})

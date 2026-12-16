@@ -67,6 +67,13 @@ class Launcher(unittest.TestCase):
         self.assertIn("10.0.0 Stop", self.launch(os.path.join(self.cache, "1.0.0"), cwd=os.path.join(here, "sub")))
         self.assertIn("2.0.0 Stop", self.launch(os.path.join(self.cache, "1.0.0"), cwd=other))
 
+    def test_project_scope_not_in_a_neighbour_with_the_same_start(self):
+        here = os.path.join(self.dir, "proj")
+        os.makedirs(here)
+        os.makedirs(here + "2")
+        self.install("2.0.0", ("10.0.0", here))
+        self.assertIn("2.0.0 Stop", self.launch(os.path.join(self.cache, "1.0.0"), cwd=here + "2"))
+
     def test_never_older_than_the_loaded_one(self):
         self.install("2.0.0")
         self.assertIn("10.0.0 Stop", self.launch(os.path.join(self.cache, "10.0.0")))
@@ -147,6 +154,24 @@ class Run(unittest.TestCase):
         self.assertEqual(run.merge("PreToolUse", [say("a"), {"systemMessage": "m"}, say("b")]),
                          {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "a\n\nb"}, "systemMessage": "m"})
         self.assertIsNone(run.merge("Stop", []))
+        self.assertEqual(run.merge("PreToolUse", [{"systemMessage": "m"}, deny])["systemMessage"], "m")
+
+    def test_each_hook_starts_as_if_alone(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "spoil.py"), "w") as f:
+                f.write("import os, sys\nsys.stdin.read()\nos.environ['SPOILED'] = '1'\nos.environ.pop('KEEP')\n"
+                        "sys.argv.append('x')\nsys.stdin = None\nsys.exit(3)\n")
+            with open(os.path.join(d, "look.py"), "w") as f:
+                f.write("import json, os, sys\nprint(json.dumps({'systemMessage': '%s %s %s %d' % (sys.stdin.read(), "
+                        "os.environ.get('SPOILED', '-'), os.environ.get('KEEP'), len(sys.argv))}))\n")
+            here, os.environ["KEEP"], argv = run.HERE, "k", sys.argv[:]
+            try:
+                run.HERE = d
+                self.assertIsNone(run.one("spoil", "{}"))
+                self.assertEqual(run.one("look", "{}"), {"systemMessage": "{} - k %d" % len(argv)})
+            finally:
+                run.HERE, sys.argv = here, argv
+                os.environ.pop("KEEP", None)
 
     def test_bad_input(self):
         r = subprocess.run([sys.executable, os.path.join(HERE, "run.py"), "Stop"], input="[", capture_output=True, text=True)

@@ -50,16 +50,20 @@ def one(hook, data):
 def merge(event, answers):
     said = [s for a in answers for s in [(a.get("hookSpecificOutput") or {}).get("additionalContext")] if s]
     shown = [a["systemMessage"] for a in answers if a.get("systemMessage")]
+    out = {}
     blocks = [a.get("reason") or "" for a in answers if a.get("decision") == "block"]
     if blocks:
-        return {"decision": "block", "reason": "\n\n".join(blocks + said)}
+        out = {"decision": "block", "reason": "\n\n".join(blocks + said)}
     for kind in ("deny", "ask"):
         why = [h.get("permissionDecisionReason") or "" for a in answers for h in [a.get("hookSpecificOutput") or {}]
                if h.get("permissionDecision") == kind]
-        if why:
-            return {"hookSpecificOutput": {"hookEventName": event, "permissionDecision": kind,
-                                           "permissionDecisionReason": "\n\n".join(why + said)}}
-    out = {}
+        if why and not out:
+            out = {"hookSpecificOutput": {"hookEventName": event, "permissionDecision": kind,
+                                          "permissionDecisionReason": "\n\n".join(why + said)}}
+    if out:
+        if shown:
+            out["systemMessage"] = "\n".join(shown)
+        return out
     if said:
         out["hookSpecificOutput"] = {"hookEventName": event, "additionalContext": "\n\n".join(said)}
     if shown:
