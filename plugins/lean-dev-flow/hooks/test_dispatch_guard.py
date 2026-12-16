@@ -252,6 +252,13 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(self.call(prompt=self.lane(tree), cwd=here, env={"CLAUDE_PROJECT_DIR": there}), (None, ""))
         self.assertEqual(self.call(prompt=self.lane(tree), cwd=there, env={"CLAUDE_PROJECT_DIR": here})[0], "say")
 
+    def test_git_variables_of_the_caller_do_not_decide_the_repo(self):
+        here, there = self.repo("here"), self.repo("there", worktree="there-tree")
+        # run from inside a git hook, GIT_DIR would make every folder look like the same repository
+        what, said = self.call(prompt=self.lane(os.path.join(self.dir, "there-tree")), cwd=here,
+                               env={"GIT_DIR": os.path.join(here, ".git"), "GIT_WORK_TREE": here})
+        self.assertEqual(what, "say")
+
     def test_no_project_or_no_worktree_or_no_git_is_silence(self):
         here, there = self.repo("here"), self.repo("there", worktree="there-tree")
         tree = os.path.join(self.dir, "there-tree")
