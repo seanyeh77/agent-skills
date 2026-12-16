@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """python3 test_retro_facts.py: the facts file for a review, from a made-up hook log, lanes folder, transcript and dev-flow log."""
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, subprocess, sys, tempfile, time, unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "lean-dev-flow", "scripts", "retro_facts.py")
 SESSION = "11111111-2222-3333-4444-555555555555"
@@ -199,6 +199,83 @@ class Facts(unittest.TestCase):
         subprocess.run([sys.executable, SCRIPT, "--out", out], cwd=self.work, env=env, check=True, capture_output=True)
         with open(out, encoding="utf-8") as f:
             self.assertIn("lanes 資料夾：" + root, f.read())
+
+    def age(self, path, seconds):
+        """sets the time of path and every file in it (not below) to seconds ago"""
+        t = time.time() - seconds
+        for f in [path] + ([os.path.join(path, n) for n in os.listdir(path)] if os.path.isdir(path) else []):
+            os.utime(f, (t, t))
+
+    def test_only_lanes_that_moved_since_are_listed_also_removed_ones(self):
+        repo, root = self.make_lanes()
+        for name, report in (("gone-20260101-120000", "舊的歸檔"), ("done-20261216-101010", "新的歸檔"), ("odd", "名稱不合")):
+            os.makedirs(os.path.join(root, "archive", name))
+            with open(os.path.join(root, "archive", name, "report.md"), "w") as f:
+                f.write(report + "\n")
+            with open(os.path.join(root, "archive", name, "review-0123456789ab.md"), "w") as f:
+                f.write("擋合併 0\n應修 0\n小問題 %d\n" % len(name))
+        self.age(os.path.join(root, "archive", "gone-20260101-120000"), 7200)
+        self.age(os.path.join(root, "a2"), 7200)                       # no worktree: only its files count
+        self.age(os.path.join(root, "a1"), 7200)                       # its files are old, its commits are not
+        since = "@%d" % (time.time() - 3600)
+        lanes = self.section(self.run_it("--lanes", root, "--since", since), 3)
+        self.assertIn("### done（已刪除，歸檔於 archive/done-20261216-101010）", lanes)
+        self.assertIn("新的歸檔", lanes)
+        self.assertIn("review-0123456789ab.md：擋合併 0 / 應修 0 / 小問題 20", lanes)
+        self.assertIn("### odd（已刪除，歸檔於 archive/odd）", lanes)
+        self.assertIn("### a1\n", lanes)
+        self.assertIn("舊的歸檔", self.section(self.run_it("--lanes", root), 3))   # so the line below can fail
+        self.assertNotIn("舊的歸檔", lanes)
+        self.assertNotIn("### gone", lanes)
+        self.assertNotIn("### a2", lanes)
+        self.assertIn("另有 2 個 lane 在 --since 之前就沒有動靜，沒列出。", lanes)
+        self.assertEqual(lanes.count("\n### "), 3, lanes)
+        later = self.section(self.run_it("--lanes", root, "--since", "@%d" % (time.time() + 60)), 3)
+        self.assertIn("no lane in %s moved since --since" % root, later)
+        self.assertIn("另有 5 個 lane", later)
+        self.assertNotIn("\n### ", later)
+
+    def test_other_lanes_folders_are_listed_only_when_something_moved(self):
+        repo, root = self.make_lanes()
+        others = []
+        for name, ago in (("quiet", 7200), ("busy", 0)):
+            d = os.path.join(self.d, "all", name)
+            os.makedirs(os.path.join(d, "x"))
+            with open(os.path.join(d, "x", "base"), "w") as f:
+                f.write("0\n")
+            with open(os.path.join(d, "x", "report.md"), "w") as f:
+                f.write("%s 的報告\n" % name)
+            self.age(os.path.join(d, "x"), ago)
+            others.append(d)
+        empty = os.path.join(self.d, "all", "empty")          # not a lanes folder at all
+        os.makedirs(empty)
+        since = "@%d" % (time.time() - 3600)
+        for args in (["--lanes", root, *others, empty], ["--lanes", root, "--lanes", others[0], "--lanes", others[1], empty]):
+            lanes = self.section(self.run_it(*args, "--since", since), 3)
+            self.assertIn("lanes 資料夾：" + root, lanes)
+            self.assertIn("lanes 資料夾：" + others[1], lanes)
+            self.assertIn("busy 的報告", lanes)
+            self.assertNotIn(others[0], lanes)
+            self.assertNotIn(empty, lanes)
+            self.assertIn("其他 2 個 lanes 資料夾在 --since 之後沒有動靜，沒列出。", lanes)
+        everything = self.section(self.run_it("--lanes", root, *others), 3)
+        self.assertIn("quiet 的報告", everything)                # so the assertion on others[0] above can fail
+        missing = self.section(self.run_it("--lanes", os.path.join(self.d, "nosuch"), others[1]), 3)
+        self.assertIn("does not exist", missing)                 # the first is always shown, with why
+        self.assertIn("busy 的報告", missing)
+
+    def test_since_in_seconds_is_the_same_time(self):
+        with open(self.log, "w") as f:
+            f.write("2026-01-02T00:00:00Z dispatch_guard deny x\n2026-01-01T23:59:59Z plain_ask deny x\n")
+        text = self.run_it("--since", "@1767312000")                # 2026-01-02T00:00:00Z
+        self.assertIn("| dispatch_guard | 1 | 0 | 0 |", text)
+        self.assertNotIn("plain_ask", text)
+        for bad in ("@", "@x", "@1e400", "@nan"):
+            r = subprocess.run([sys.executable, SCRIPT, "--out", os.path.join(self.d, "f.md"), "--since", bad],
+                               cwd=self.work, capture_output=True, text=True)
+            self.assertNotEqual(r.returncode, 0, bad)
+            self.assertIn("--since " + bad, r.stderr)
+            self.assertFalse(os.path.exists(os.path.join(self.d, "f.md")), bad)
 
     def test_suggestions_adopted_but_not_done(self):
         repo = os.path.join(self.d, "proj")

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One private lane per agent: worktree, branch, temp folder, port. Run it inside the git repository.
 #   lane.sh new --plan FILE|--no-plan WHY [--copy PATH]... [--shared-ok WHY] BASE NAME...   prints one block per agent to paste into its brief
-#   lane.sh rm NAME...                          removes lanes whose work is committed and merged, refuses the others
+#   lane.sh rm NAME...                          removes lanes whose work is committed and merged (their reports to archive/), refuses the others
 #   lane.sh overlap                             files that two or more lanes change (exit 1), committed or not; silent if none
 #   lane.sh review NAME...                      prints the block for a reviewer's brief: the diff since the last review, the review file
 #   lane.sh review --plan FILE NAME             prints the block for a review of a plan before any lane (read only), its report file
@@ -27,6 +27,10 @@
 # Merges by lane.sh are kept in merges.log; status names the merges of a lane branch made since then without it.
 # "new" names the lanes folder in the repository's git folder (lean-dev-flow-lanes): the plugin's hook finds the lanes there.
 # Lanes are in ${LANE_ROOT:-~/.cache/lanes}, outside the session's shared temp folder. Ports start at ${LANE_PORT:-4300}.
+# rm keeps report.md, handback.md, review-*.md and check-*.ok of a lane it removes in archive/<name>-<YYYYmmdd-HHMMSS>/
+# (times kept), so a retro still reads them. retro gives retro_facts.py --since: the time of the last retro (retro/last,
+# written when retro ends), else $root/since; and with --lanes the lanes folders of the other repositories in the same
+# LANE_ROOT (retro_facts.py lists only those where something moved since then).
 # Trust: an agent can write in its lane folder, so it could write a review file or a check-<head>.ok itself. lane.sh trusts
 # them: the agents are helpers that make mistakes, not adversaries; these files catch mistakes, they do not stop an attack.
 set -euo pipefail
@@ -241,16 +245,30 @@ kept(){ # is this commit in a branch, here or on a remote, other than the lane's
   [ -n "$(git for-each-ref --contains "$1" --format='%(refname)' refs/heads refs/remotes | grep -vxF "refs/heads/$2")" ]
 }
 
+archive(){ # copies the reports of lane $1 to a new archive/<name>-<time>/ (times kept) and prints that folder; fails: none is left
+  local n=$1 to f
+  to=$root/archive/$n-$(date +%Y%m%d-%H%M%S)
+  mkdir -p "$root/archive" || return 1
+  mkdir "$to" 2>/dev/null || { to=$to-$$; mkdir "$to"; } || return 1   # the same lane removed twice in one second
+  for f in "$root/$n"/report.md "$root/$n"/handback.md "$root/$n"/review-*.md "$root/$n"/check-*.ok; do
+    [ -f "$f" ] || continue
+    cp -p "$f" "$to/" || { rm -rf "$to"; return 1; }
+  done
+  echo "$to"
+}
+
 remove(){
-  local n tree bad=0
+  local n tree bad=0 to
   [ $# -gt 0 ] || usage
   for n in "$@"; do
     tree=$root/$n/tree
     if [[ ! $n =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || [ ! -d "$tree" ]; then echo "no lane $n" >&2; bad=1
     elif [ -n "$(git -C "$tree" status --porcelain --untracked-files=normal)" ]; then echo "kept $n: uncommitted work in $tree" >&2; bad=1
     elif ! kept "$(git -C "$tree" rev-parse HEAD)" "lane-$n" || ! kept "lane-$n" "lane-$n"; then echo "kept $n: commits in $tree that are not merged into another branch" >&2; bad=1
+    elif ! to=$(archive "$n"); then echo "kept $n: its reports could not be copied to $root/archive" >&2; bad=1
+    elif ! git worktree remove "$tree"; then rm -rf "$to"; echo "kept $n: git worktree remove failed" >&2; bad=1   # nothing removed: no archive
     else
-      git worktree remove "$tree" && git branch -qD "lane-$n" && rm -rf "${root:?}/$n" && echo "removed $n" || bad=1
+      git branch -qD "lane-$n" && rm -rf "${root:?}/$n" && echo "removed $n (reports in $to)" || bad=1
     fi
   done
   return $bad
@@ -422,13 +440,26 @@ merge(){
 }
 
 retro(){ # the facts for a retro agent, and its block
-  local facts prev= f stamp
+  local facts prev= f stamp now since= from d others=()
   [ $# = 0 ] || usage
+  now=$(date +%s)   # written to retro/last at the end: what moves while the facts are made is in the next retro too
   # retro_facts.py is the plugin's own; run as a script, python looks for imports beside it, not in this checkout
   [ -f "$here/retro_facts.py" ] || die "$here/retro_facts.py: no such file, so no facts for a retro (this lean-dev-flow does not ship it)"
   mkdir -p "$root/retro" && echo "$root" > "$common/lean-dev-flow-lanes"
   facts=$root/retro/facts.md
-  python3 "$here/retro_facts.py" --out "$facts" >&2 || die "retro_facts.py failed (its output is above): no retro block"
+  for from in "$root/retro/last" "$root/since"; do # a file that cannot be read or holds no number: the next, else all
+    since=$(head -n 1 "$from" 2>/dev/null) || since=
+    [[ $since =~ ^[0-9]+$ ]] && break
+    [ ! -e "$from" ] || echo "lane.sh: $from holds no time, not used" >&2
+    since= from=
+  done
+  if [ -n "$since" ]; then echo "retro: since $(date -d "@$since" '+%F %T' 2>/dev/null || date -r "$since" '+%F %T') ($from; for an earlier time, edit it)" >&2
+  else echo "retro: since the start (no $root/retro/last or $root/since)" >&2; fi
+  for d in "$all"/*/; do # lanes folders of other repositories in the same LANE_ROOT
+    d=${d%/}
+    [ "$d" != "$root" ] && [ -d "$d" ] && others+=("$d")
+  done
+  python3 "$here/retro_facts.py" --out "$facts" ${since:+--since "@$since"} --lanes "$root" ${others[@]+"${others[@]}"} >&2 || die "retro_facts.py failed (its output is above): no retro block"
   [ -s "$facts" ] || die "retro_facts.py wrote nothing to $facts: no retro block"
   for f in "$root"/retro/root-cause*.md; do
     if [ -f "$f" ] && { [ -z "$prev" ] || [ "$f" -nt "$prev" ]; }; then prev=$f; fi
@@ -441,6 +472,7 @@ retro (read only: write nothing but the report)
   report:   $root/retro/root-cause-$stamp.md
 EOF
   echo "dispatch: start an agent in the background with subagent_type lean-dev-flow:retro, its brief the whole of $root/retro/brief-$stamp.md"
+  echo "$now" > "$root/retro/last"
 }
 
 by_hand(){ # merges of a lane branch into HEAD made since lane.sh keeps merges.log ($root/since), but not by lane.sh merge
