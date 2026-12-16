@@ -30,13 +30,12 @@ claude plugin update all@seanyeh77-skills   # 也會裝上新加入的 plugin；
 
 `lean-dev-flow` 另外裝了幾個 hook，都只讀寫本機的檔案，不對外傳送，需要 `python3`，沒有就不動作。每個都可以用環境變數設 `off` 關閉：
 
-- 對話超過約 25 萬 token 時提醒 Claude 一次（跑 `lane.sh status`、把它印的路徑給你，開新對話接著做）。在環境變數設 `LEAN_DEV_FLOW_CONTEXT=off` 可關閉，設 `200000` 或 `150000,250000` 可改門檻。
 - 開始或 `/clear` 時，載入的 skill 若比本機的另一份舊，印一行說明怎麼更新。在環境變數 `LEAN_DEV_FLOW_SOURCE` 填這個 repo 的 clone 路徑，也會和它的 `origin/main` 比；設 `off` 可關閉。本機還沒有任何一份新版時，它不會知道。
 - 擋下不會結束的等法（`LEAN_DEV_FLOW_WAIT`）。
-- 外掛的代理交回超過 8 行、沒有報告檔或缺題時退回，最多兩次（`LEAN_DEV_FLOW_HANDBACK`；只在 auto 模式有作用）。
-- 派代理前檢查：額度九成以上或對話 30 萬 token 以上不派新的實作代理、外掛代理的簡報要有 `lane.sh` 的區塊、載入的外掛比已安裝的舊時說一次（`LEAN_DEV_FLOW_DISPATCH`）。額度要靠 `templates/statusline.sh` 寫檔，設法見 `references/new-project.md`。
-- 有 lane 進行中時，主對話不能改程式檔、手動 `git merge` 或 `sed -i`，合併改用 `lane.sh merge`（`LEAN_DEV_FLOW_COORDINATOR`）。
-- 要你做決定的訊息用了三個以上程式名稱、或沒寫同意後做到哪一步時，退回重寫一次（`LEAN_DEV_FLOW_ASK`）。
+- 外掛的代理交回超過 1500 字、沒有報告檔、缺題或報告沒提到 lane 的決定檔時退回，最多兩次（`LEAN_DEV_FLOW_HANDBACK`；只在 auto 模式有作用）。
+- 派代理前檢查：額度九成以上或對話 30 萬 token 以上不派新的實作代理（`implementer`、`lead`，或簡報有 lane 區塊的代理）、外掛代理的簡報要有 `lane.sh` 的區塊、載入的外掛比已安裝的舊時說一次（`LEAN_DEV_FLOW_DISPATCH`）。額度要靠 `templates/statusline.sh` 寫檔，設法見 `references/new-project.md`。
+- 有 lane 進行中時，主對話（和 `lead` 代理）不能用編輯工具改程式檔，派修正代理改（`LEAN_DEV_FLOW_COORDINATOR`）。
+- 訊息裡「需要你決定」標題下的段落用了三個以上程式名稱、或沒寫同意後做到哪一步時，退回重寫一次（`LEAN_DEV_FLOW_ASK`）。
 
 上面的 hook 每次擋下或提醒時，在 `~/.claude/lean-dev-flow-hooks.log` 記一行：時間、哪個 hook、擋下或提醒、session id，不記內容。`scripts/skill_usage.py` 會統計次數。設 `LEAN_DEV_FLOW_LOG=off` 不記。
 

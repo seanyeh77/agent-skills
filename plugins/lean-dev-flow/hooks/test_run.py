@@ -139,7 +139,9 @@ class Run(unittest.TestCase):
         self.assertEqual(self.call("Stop", {"session_id": "s", "last_assistant_message": msg})["decision"], "block")
         self.assertEqual(run.wanted("SessionStart", {"source": "compact"}), [])
         self.assertEqual(run.wanted("SessionStart", {"source": "resume"}), ["stale_skill"])
-        self.assertEqual(run.wanted("PreToolUse", {"tool_name": "Bash"}), ["wait_guard", "coordinator_guard"])
+        self.assertEqual(run.wanted("PreToolUse", {"tool_name": "Bash"}), ["wait_guard"])
+        self.assertEqual(run.wanted("PreToolUse", {"tool_name": "Edit"}), ["coordinator_guard"])
+        self.assertEqual(run.wanted("PostToolUse", {"tool_name": "Bash"}), [])
 
     def test_merge(self):
         say = lambda s: {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": s}}

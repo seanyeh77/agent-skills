@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""PreToolUse hook on SubagentHandback: an agent of this plugin hands back at most 8 lines and names a report file that
-exists, is not in a temp folder, and answers every fixed question on a line of its own (as many as shared/failure-questions.md
-has). A reviewer's report (<lane>/review-<12 characters of the commit>.md) starts with three lines in this order:
+"""PreToolUse hook on SubagentHandback: an agent of this plugin hands back at most 1500 characters and names a report file
+that exists and is not in a temp folder. The report of an implementer, reviewer or fixer answers every fixed question on a
+line of its own (as many as shared/failure-questions.md has). When the report's folder (the lane) holds a file named
+decisions (lane.sh new writes it: one decision file per line), the report names every one of those files (its file name).
+A reviewer's report (<lane>/review-<12 characters of the commit>.md) starts with three lines in this order:
 擋合併 N, 應修 N, 小問題 N (a colon after the label is fine), which `lane.sh merge` reads.
 Refuses the hand-back otherwise, twice at most per agent, then lets it through: Claude Code ends an agent whose
 hand-back is refused a fourth time, and a report that arrives is worth more than none.
@@ -13,7 +15,8 @@ LEAN_DEV_FLOW_HANDBACK=off turns it off. Anything unexpected means it lets the h
 SubagentHandback only exists in auto mode; in other modes agents answer in text and this hook does not run."""
 import json, os, re, subprocess, sys, tempfile
 
-LINES, CHARS, TRIES = 8, 1500, 2
+CHARS, TRIES = 1500, 2
+ASKED = ("implementer", "reviewer", "fixer")   # the agents that carry the fixed questions
 PATH = re.compile(r"(~?/[^\s`'\"，。；）)]+\.md)")
 ANSWER = re.compile(r"^\s*(?:[-*>#]+\s*)?(?:\*\*)?(?:第\s*)?(\d+)\s*(?:\*\*)?\s*[.、．:：)）題]")
 FIRST = [re.compile(r"^%s\s*[:：]?\s*\d+\s*$" % k) for k in ("擋合併", "應修", "小問題")]   # lane.sh merge reads them
@@ -65,11 +68,19 @@ def keep(report, text, cwd):
             os.remove(tmp)
 
 
+def decisions(report):
+    """File names of the decision files listed in decisions next to the report; [] when there is no such file."""
+    try:
+        with open(os.path.join(os.path.dirname(report), "decisions"), encoding="utf-8", errors="replace") as f:
+            return [os.path.basename(l.strip()) for l in f if l.strip()]
+    except OSError:                      # none, or unreadable: the other checks still run
+        return []
+
+
 def problems(role, text):
     out = []
-    lines = [l for l in text.splitlines() if l.strip()]
-    if len(lines) > LINES or len(text) > CHARS:
-        out.append("交回 %d 行、%d 字，上限 %d 行、%d 字：其餘寫進報告檔。" % (len(lines), len(text), LINES, CHARS))
+    if len(text) > CHARS:
+        out.append("交回 %d 字，上限 %d 字：其餘寫進報告檔。" % (len(text), CHARS))
     paths = [os.path.expanduser(p) for p in PATH.findall(text)]
     report = next((p for p in paths if os.path.isfile(p) and os.path.getsize(p)), None)
     if not report:
@@ -81,7 +92,10 @@ def problems(role, text):
     head = body.splitlines()[:3]
     if role == "reviewer" and not (len(head) == 3 and all(p.match(l.strip()) for p, l in zip(FIRST, head))):
         out.append("審查報告檔前三行要各一行、依序是「擋合併 N」「應修 N」「小問題 N」（lane.sh merge 讀它們）。")
-    n = question_count()
+    missed = [name for name in decisions(report) if name not in body]
+    if missed:
+        out.append("報告檔沒有提到這些決定檔：%s（簡報的 decisions 行；每件寫檔名、做了沒有、為什麼）。" % "、".join(missed))
+    n = question_count() if role in ASKED else None
     if n:
         answered = {int(m[1]) for m in map(ANSWER.match, body.splitlines()) if m}
         missing = [str(i) for i in range(1, n + 1) if i not in answered]

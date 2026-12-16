@@ -75,12 +75,44 @@ class Handback(unittest.TestCase):
         self.assertEqual(self.call(self.short, agent="a3"), "")
         self.assertFalse(os.path.exists(os.path.join(self.lane, "handback.md")))
 
-    def test_too_long(self):
-        said = self.call(self.short + "\n" + "\n".join("line" for _ in range(3)))
-        self.assertIn("9 行", said)
-        self.assertIn("上限 8 行", said)
-        self.assertIn("上限", self.call("完成\n報告：%s\n%s" % (self.report, "字" * 1600), agent="a2"))
-        self.assertEqual(self.call(self.short + "\n\n\n", agent="a3"), "")      # blank lines do not count
+    def test_only_characters_count(self):
+        for i, lines in enumerate((9, 20)):
+            msg = self.short + "".join("\n行 %d" % j for j in range(lines - 6))
+            self.assertEqual(len([l for l in msg.splitlines() if l.strip()]), lines)
+            self.assertLessEqual(len(msg), 1500)
+            self.assertEqual(self.call(msg, agent="l%d" % i), "", lines)
+        said = self.call("完成\n報告：%s\n%s" % (self.report, "字" * 1500), agent="a2")
+        self.assertIn("上限 1500 字", said)
+        self.assertNotIn("行、", said)                                       # no line count any more
+        exact = "完成\n報告：%s\n" % self.report
+        self.assertEqual(self.call(exact + "字" * (1500 - len(exact)), agent="a3"), "")      # 1500 is still fine
+        self.assertIn("1501 字", self.call(exact + "字" * (1501 - len(exact)), agent="a4"))
+
+    def test_every_decision_file_is_named_in_the_report(self):
+        answers = "\n".join("%d. test/x.test.ts > case %d" % (i, i) for i in range(1, self.n + 1))
+        names = ["幣別換算.md", "cache-ttl.md", "a.md"]
+        self.write("".join("/proj/docs/decisions/%s\n" % n for n in names) + "\n", os.path.join(self.lane, "decisions"))
+        self.write(answers + "\n決定：cache-ttl.md 已實作 abc1234\n")
+        said = self.call(self.short)
+        self.assertIn("幣別換算.md", said)
+        self.assertIn("a.md", said)
+        self.assertNotIn("cache-ttl.md", said)
+        self.write(answers + "\n決定：\n- 幣別換算.md 已實作 abc1234\n- cache-ttl.md 沒做：等使用者\n- a.md 已實作\n")
+        self.assertEqual(self.call(self.short, agent="a2"), "")
+        self.write(answers + "\n")
+        self.assertTrue(self.call(self.short, agent="a3"))
+        self.assertTrue(self.call(self.short, agent="a3"))
+        self.assertEqual(self.call(self.short, agent="a3"), "")              # still twice at most
+        os.remove(os.path.join(self.lane, "decisions"))
+        self.assertEqual(self.call(self.short, agent="a4"), "")              # no decisions file: as before
+        self.write("", os.path.join(self.lane, "decisions"))
+        self.assertEqual(self.call(self.short, agent="a5"), "")              # an empty list asks for nothing
+
+    def test_retro_and_lead_reports_need_no_fixed_questions(self):
+        self.write("# 根本原因\n沒有固定題。\n")
+        for i, kind in enumerate(("lean-dev-flow:retro", "lean-dev-flow:lead")):
+            self.assertEqual(self.call(self.short, kind=kind, agent="k%d" % i), "", kind)
+        self.assertIn("固定題", self.call(self.short, kind="lean-dev-flow:fixer", agent="k3"))
 
     def test_no_report_file(self):
         self.assertIn("報告檔", self.call("完成，沒有報告"))
@@ -143,6 +175,7 @@ class Handback(unittest.TestCase):
 
     def test_only_agents_of_this_plugin(self):
         self.assertEqual(self.call("x" * 5000, kind="general-purpose"), "")
+        self.assertIn("上限", self.call("x" * 5000, kind="lean-dev-flow:retro"))
         self.assertEqual(self.call("x" * 5000, kind=""), "")
         self.assertEqual(self.call("x", stdin=json.dumps({"tool_name": "SubagentHandback", "tool_input": {"message": "x"}})), "")
         self.assertEqual(self.call("x", stdin=json.dumps({"tool_name": "Bash", "agent_type": "lean-dev-flow:fixer",
