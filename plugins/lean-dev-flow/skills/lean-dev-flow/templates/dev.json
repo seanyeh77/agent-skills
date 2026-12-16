@@ -9,5 +9,7 @@
   "min_checks": 1,
   "claude_md_max_lines": 100,
   "image": null,
-  "images_to_keep": 2
+  "images_to_keep": 2,
+  "check": "python3 scripts/run_tests.py",
+  "decisions": "docs/decisions"
 }

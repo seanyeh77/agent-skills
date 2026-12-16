@@ -12,7 +12,7 @@ cp -rn <skill 資料夾>/templates/. <專案>/
 
 1. 一次問完，答案寫進 `CLAUDE.md`：做到哪一步不用問（合併、部署、推送）、程式和文件用什麼語言、跑在哪台機器、記憶體能用多少。使用者沒同意的授權不寫。
 2. 填 `CLAUDE.md`，保持一頁：指令、規則、每種東西放在哪裡。細節放 `docs/`，需要時才讀。
-3. 在 `dev.json` 列出測試指令，跑 `scripts/run_tests.py`。前後端分成不同組，同時跑。最慢的一組放最前面。Go 要用 `go test -v` 才算得出項數。故意弄壞一項測試，要看到失敗。
+3. 在 `dev.json` 列出測試指令，跑 `scripts/run_tests.py`。`lane.sh` 另讀四個鍵，都可以省略，省略的那一步不做，區塊會說沒做：`lane_setup`（每個新 worktree 裡跑一次，例如裝依賴；失敗就不建 lane）、`lane_probe`（全部裝好後跑一次，確認瀏覽器這類工具可用）、`check`（`lane.sh merge` 合併前在 lane 裡跑，通過才合，同一個 commit 不重跑）、`decisions`（決定檔的資料夾，預設 `docs/decisions`）。前後端分成不同組，同時跑。最慢的一組放最前面。Go 要用 `go test -v` 才算得出項數。故意弄壞一項測試，要看到失敗。
 4. 準備一個共用的等待函式，測試一律用它，不用固定秒數的 sleep：
 
    ```python
