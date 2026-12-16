@@ -756,6 +756,14 @@ class Lane(unittest.TestCase):
         self.assertIn("  previous: %s/retro/root-cause-20990101-0000.md\n" % root, self.sh('bash "%s" retro' % lane))
         self.sh('bash "%s" retro --since 2020' % lane, 1)
 
+    def test_retro_last_is_the_time_it_began(self):
+        # what moves while the facts are made belongs to the next retro: retro/last is not later than the facts began
+        lane = self.retro_copy("import time\nopen(%r, 'w').write('%%d' %% time.time())\ntime.sleep(1.5)\n"
+                               "open(sys.argv[2], 'w').write('# facts\\n')" % (self.top + "/began"))
+        self.sh('bash "%s" retro' % lane)
+        self.assertLessEqual(int(self.read(self.lane_root() + "/retro/last")), int(self.read(self.top + "/began")))
+        self.assertGreater(int(self.read(self.lane_root() + "/retro/last")), time.time() - 60)
+
     def test_retro_without_its_facts_prints_no_block(self):
         for facts, say in ((None, "retro_facts.py: no such file"), ("sys.exit('broken')", "retro_facts.py failed"),
                            ("pass", "wrote nothing")):

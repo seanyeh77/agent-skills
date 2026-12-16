@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """python3 test_retro_facts.py: the facts file for a review, from a made-up hook log, lanes folder, transcript and dev-flow log."""
-import json, os, subprocess, sys, tempfile, time, unittest
+import datetime as D, json, os, subprocess, sys, tempfile, time, unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "lean-dev-flow", "scripts", "retro_facts.py")
 SESSION = "11111111-2222-3333-4444-555555555555"
@@ -234,6 +234,34 @@ class Facts(unittest.TestCase):
         self.assertIn("no lane in %s moved since --since" % root, later)
         self.assertIn("另有 5 個 lane", later)
         self.assertNotIn("\n### ", later)
+
+    def test_what_counts_as_moving(self):
+        repo, root = self.make_lanes()
+        T = int(time.time()) - 3600
+        git(repo, "worktree", "add", "-q", "-b", "lane-a3", os.path.join(root, "a3", "tree"), "main")   # no commit of its own
+        with open(os.path.join(root, "a3", "base"), "w") as f:
+            f.write(subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, text=True).stdout)
+        for lane, t in (("a1", None), ("a2", T), ("a3", T - 10)):          # a2: a file exactly at --since
+            if t:
+                for n in os.listdir(os.path.join(root, lane)):
+                    os.utime(os.path.join(root, lane, n), (t, t))
+        os.makedirs(os.path.join(root, "archive", "r-20260101-000000"))
+        for n, t in (("report.md", T - 10), ("review-0123456789ab.md", T + 10)):   # only the review is new
+            with open(os.path.join(root, "archive", "r-20260101-000000", n), "w") as f:
+                f.write("%s 的內容\n" % n)
+            os.utime(os.path.join(root, "archive", "r-20260101-000000", n), (t, t))
+        other = os.path.join(self.d, "other")                                  # nothing but a line of unreviewed.log
+        os.makedirs(other)
+        with open(os.path.join(other, "unreviewed.log"), "w") as f:
+            f.write(D.datetime.fromtimestamp(T, D.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") + " z 1234 into main without review: 剛好\n")
+        lanes = self.section(self.run_it("--lanes", root, other, "--since", "@%d" % T), 3)
+        self.assertIn("### a2\n", lanes)
+        self.assertIn("### r（已刪除", lanes)
+        self.assertNotIn("### a3", lanes)                       # its base commit is new, the lane did nothing
+        self.assertIn("另有 1 個 lane 在 --since 之前", lanes)
+        self.assertIn("lanes 資料夾：" + other, lanes)
+        self.assertIn("without review: 剛好", lanes)
+        self.assertNotIn("其他", lanes)
 
     def test_other_lanes_folders_are_listed_only_when_something_moved(self):
         repo, root = self.make_lanes()
