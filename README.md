@@ -34,12 +34,12 @@ claude plugin update all@seanyeh77-skills   # 也會裝上新加入的 plugin；
 - 擋下不會結束的等法（`LEAN_DEV_FLOW_WAIT`）。
 - 外掛的代理交回超過 1500 字、沒有報告檔、缺題或報告沒提到 lane 的決定檔時退回，最多兩次（`LEAN_DEV_FLOW_HANDBACK`；只在 auto 模式有作用）。
 - 派代理前檢查：額度九成以上或對話 30 萬 token 以上不派新的實作代理（`implementer`、`lead`，或簡報有 lane 區塊的代理）、外掛代理的簡報要有 `lane.sh` 的區塊、載入的外掛比已安裝的舊時說一次（`LEAN_DEV_FLOW_DISPATCH`）。額度要靠 `templates/statusline.sh` 寫檔，設法見 `references/new-project.md`。
-- 有 lane 進行中時，主對話（和 `lead` 代理）不能用編輯工具改程式檔，派修正代理改（`LEAN_DEV_FLOW_COORDINATOR`）。
+- 有 lane 進行中時，主對話（和 `lead` 代理）不能用編輯工具改程式檔，派修正代理改（`LEAN_DEV_FLOW_COORDINATOR`）。合併用 `lane.sh merge`：它先跑專案 `dev.json` 的 `check`，`lane.sh status` 會標出不經它的合併。
 - 訊息裡「需要你決定」標題下的段落用了三個以上程式名稱、或沒寫同意後做到哪一步時，退回重寫一次（`LEAN_DEV_FLOW_ASK`）。
 
 上面的 hook 每次擋下或提醒時，在 `~/.claude/lean-dev-flow-hooks.log` 記一行：時間、哪個 hook、擋下或提醒、session id，不記內容。`scripts/skill_usage.py` 會統計次數。設 `LEAN_DEV_FLOW_LOG=off` 不記。
 
-它也帶三個代理定義（`implementer`、`reviewer`、`fixer`），共用同一份「怎麼壞」固定題和只交回 8 行的回報規則；`reviewer` 用 Sonnet，唯讀但可以跑測試。
+它也帶五個代理定義：`implementer`、`reviewer`、`fixer` 共用同一份「怎麼壞」固定題和回報規則（交回約 8 行、1500 字內），`reviewer` 用 Sonnet，唯讀但可以跑測試；`retro` 是交付後唯讀的根本原因回顧（`lane.sh retro` 產生事實檔），`lead` 主持一份計畫的 lane（試行）。
 
 它也附新專案的範本（`skills/lean-dev-flow/templates/`）：`CLAUDE.md`、同時跑測試並檢查時間和項數的腳本、推送前查密鑰、失敗會自動退回的部署骨架。在 Linux 上測過，還沒在 macOS 試過。
 
