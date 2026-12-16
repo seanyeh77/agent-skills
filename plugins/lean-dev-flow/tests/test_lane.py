@@ -837,6 +837,20 @@ class Lane(unittest.TestCase):
         self.sh('bash "$LANE" rm a')
         self.assertEqual(len(self.archived(root)), 1)
 
+    def test_two_rms_at_once_keep_one_archive(self):
+        a, = self.new("main a")
+        self.work(a)
+        self.sh("git merge -q lane-a")
+        runs = [subprocess.Popen('bash "$LANE" rm a', shell=True, cwd=self.repo, text=True,
+                                 env={**ENV, "LANE_ROOT": self.top + "/lanes", "LANE": LANE},
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(2)]
+        outs = [(r.wait(), r.stdout.read()) for r in runs]
+        for r in runs:
+            r.stdout.close()
+        self.assertIn(0, [c for c, _ in outs], outs)
+        self.assertEqual(len(self.archived(self.lanes(a))), 1, outs)
+        self.assertFalse(os.path.exists(os.path.dirname(a["report"])), outs)
+
     def new_in(self, repo, args):
         out = self.sh('bash "$LANE" new --no-plan test ' + args, cwd=repo)
         return [dict(re.findall(r"^  (\w+): +(.+?)(?: \(.*)?$", b, re.M)) for b in re.split(r"(?m)^lane ", out)[1:]]
