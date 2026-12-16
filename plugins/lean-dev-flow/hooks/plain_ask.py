@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Stop hook: when the main conversation ends a turn with a 需要你決定 section (a line starting with # that holds those
-four characters, as the 決定單 in references/acceptance.md has), that section must be readable without knowing the code.
+"""Stop hook: when the main conversation ends a turn with a 需要你決定 or 決定單 section (a line starting with # that holds
+one of them, as the 決定單 in references/acceptance.md has), that section must be readable without knowing the code.
 Sends the turn back once when it uses more than two names from the program (`code`, snake_case, camelCase, PascalCase,
-key=value, section numbers) or does not say how far a yes goes (「同意後我會做到：…」). Messages without that heading are
+key=value, section numbers) or does not say how far a yes goes: no line that, without list marks and bold, starts with
+同意 and then has 後 and 做到 (「同意後我會做到：…」, also 「同意 A 後我會做到：…」). Messages without that heading are
 not checked: guessing a question from plain words sent back messages that asked nothing.
 
 The section starts at the first such heading and ends at the next heading of the same level or higher. A heading that
@@ -12,7 +13,7 @@ LEAN_DEV_FLOW_ASK=off turns it off; LEAN_DEV_FLOW_ASK_ALLOW="Word,Other" adds na
 A question asked with the question tool is not seen. Anything unexpected means it says nothing; it never fails."""
 import json, os, re, sys
 
-ASKS = re.compile(r"需要你決定")
+ASKS = re.compile(r"需要你決定|決定單")
 ASK_HEADING = re.compile(r"^\s*(#+)")         # 行首 # 開頭: also #需要你決定 without a space
 NOTHING = re.compile(r"^(?:的事|事項)?\s*[：:]?\s*(?:無|沒有|(?<!\d)0\s*件)")
 NOT_BEFORE = re.compile(r"(?:沒有|不需要|無)$")
@@ -27,12 +28,13 @@ NAMES = (
 )
 FINE = {"GitHub", "GitLab", "JavaScript", "TypeScript", "PostgreSQL", "MySQL", "iPhone", "iPad", "macOS", "YouTube",
         "LinkedIn", "PayPal", "WhatsApp", "OpenAI", "DevOps", "WiFi"}
-SCOPE = re.compile(r"同意後")
+SCOPE = re.compile(r"^同意.*?後.*?做到")                        # on one line, after MARKS
+MARKS = re.compile(r"^\s*(?:(?:[-*+>]|\d+[.)])\s+|\*\*|__)*")       # list marks, quotes and bold in front
 MOST = 2            # names from the program that may stay (a product name, a file the user asked about)
 
 
 def asking_part(text):
-    """The 需要你決定 section, or None when the message has none."""
+    """The 需要你決定 or 決定單 section, or None when the message has none."""
     lines = text.splitlines()
     for i, line in enumerate(lines):
         h = ASK_HEADING.match(line)
@@ -68,7 +70,7 @@ def problems(text):
     if len(names) > MOST:
         out.append("用了程式或文件裡的名稱：%s%s。改成使用者看得到的說法，每題先寫他會遇到的情況（具體例子與數字）。"
                    % ("、".join(names[:8]), " 等 %d 個" % len(names) if len(names) > 8 else ""))
-    if not SCOPE.search(part):
+    if not any(SCOPE.match(MARKS.sub("", line, count=1)) for line in part.splitlines()):
         out.append("沒有寫「同意後我會做到：…」（實作、合併到本機主幹、推送、部署各做不做），使用者說好時範圍不清。")
     return out
 
