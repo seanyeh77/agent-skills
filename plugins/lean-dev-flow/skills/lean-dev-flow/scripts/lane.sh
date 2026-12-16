@@ -7,7 +7,7 @@
 #   lane.sh review --plan FILE NAME             prints the block for a review of a plan before any lane (read only), its report file
 #   lane.sh merge [--no-review WHY] [--no-check WHY] NAME...   merges here: a head whose review says 擋合併 0 and whose check passes; undoes a conflict
 #   lane.sh status                              one line per lane with the next command, overlaps, merges without review or by hand; saved as status.md
-#   lane.sh decide TITLE [--affects PATH...]    makes the decision file <decisions>/<slug>.md (待決定), prints its path; commits nothing
+#   lane.sh decide TITLE [--affects PATH...] | --print FILE...   makes the decision file <decisions>/<slug>.md (待決定), prints its path, commits nothing | prints the 決定單 of the files, or exits 1 naming the empty fields
 #   lane.sh retro                               writes retro/facts.md (retro_facts.py), prints the block and the line to start the retro agent
 # --copy takes an ignored file or folder of this checkout along, such as node_modules. A real copy: a link is not matched
 # by the pattern "node_modules/". Do not copy a Python venv, it contains its own path.
@@ -91,6 +91,70 @@ decided(){ # the decision files in commit $1 whose first line is 已決定 (deci
 
 decide(){
   local title= affects=() dir
+  if [ "${1:-}" = --print ]; then # 從決定檔印出決定單；任何一檔缺欄位或欄位是空的就什麼都不印、exit 1
+    shift; [ $# -gt 0 ] || usage
+    python3 -I -c '
+import re, sys
+FIELDS = ("情況", "選項", "建議", "不決定的話", "同意後我會做到")
+HEAD = re.compile(r"^(#{1,6})\s+(.*?)\s*[：:]?\s*$")
+bad, items = [], []
+for path in sys.argv[1:]:
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = re.sub(r"(?s)<!--.*?-->", "", f.read()).splitlines()
+    except (OSError, UnicodeError) as e:
+        bad.append("%s: cannot read (%s)" % (path, e))
+        continue
+    title, parts, cur, why = None, {}, None, []
+    for line in lines[2:]:                       # 第 1、2 行是狀態與 affects
+        h = HEAD.match(line)
+        if h and len(h[1]) == 1 and title is None and cur is None:
+            title = h[2]
+        elif h and len(h[1]) == 2:
+            cur = h[2]
+            if cur in parts:
+                why.append("「%s」出現兩次" % cur)
+            parts[cur] = []
+        elif cur is not None:
+            parts[cur].append(line.rstrip())
+    text = {k: "\n".join(v).strip("\n") for k, v in parts.items()}
+    if not title:
+        why.append("沒有標題（第 3 行 # 標題）")
+    empty = [k for k in FIELDS if not text.get(k, "").strip()]
+    if empty:
+        why.append("缺少或空白的段落：" + "、".join(empty))
+    if why:
+        bad.append("%s: %s" % (path, "；".join(why)))
+    else:
+        items.append((title, text))
+if bad:
+    sys.exit("lane.sh decide --print: 不印半張決定單。\n" + "\n".join("  " + b for b in bad))
+
+def field(label, text):                          # 一段多行：第一行接在標籤後，其他行縮排兩格
+    first, *rest = [l for l in text.splitlines() if l.strip()]
+    return ["- %s：%s" % (label, first.strip())] + ["  " + l.strip() for l in rest]
+
+def options(text):                               # 一行一個選項；已經是清單的照原樣
+    out = []
+    for l in text.splitlines():
+        if not l.strip():
+            continue
+        out.append(l.rstrip() if re.match(r"\s*[-*+]\s", l) or l.startswith((" ", "\t")) else "- " + l.strip())
+    return out
+
+out = ["## 需要你決定：%d 件" % len(items)]
+for i, (title, t) in enumerate(items, 1):
+    out += ["**%d. %s**" % (i, title)] + field("你會遇到的情況", t["情況"]) + options(t["選項"]) \
+        + field("我的建議", t["建議"]) + field("不決定的話", t["不決定的話"]) + [""]
+scopes = [" ".join(l.strip() for l in t["同意後我會做到"].splitlines() if l.strip()) for _, t in items]
+if len(set(scopes)) == 1:
+    out.append("同意後我會做到：" + scopes[0])
+else:
+    out += ["同意第 %d 件後我會做到：%s" % (i, s) for i, s in enumerate(scopes, 1)]
+out.append("全部照建議就回「照建議」。")
+print("\n".join(out))' "$@"
+    return
+  fi
   while [ $# -gt 0 ]; do
     case $1 in
       --affects) shift; [ $# -gt 0 ] || usage; while [ $# -gt 0 ] && [ "$1" != --affects ]; do affects+=("$1"); shift; done ;;
@@ -99,6 +163,7 @@ decide(){
   done
   [ -n "${title// }" ] || usage
   dir=$(decisions_dir)
+  # 新檔帶齊決定單的段落（references/acceptance.md「決定檔」）；<!-- --> 是填寫提示，--print 不算內容
   python3 -I -c '
 import os, re, sys
 top, folder, title, *affects = sys.argv[1:]
@@ -107,13 +172,21 @@ if not slug:
     sys.exit("lane.sh: the title %r has no letter, digit or CJK character to name the file" % title)
 os.makedirs(os.path.join(top, folder), exist_ok=True)
 path = os.path.join(top, folder, slug + ".md")
+body = ("待決定\naffects: %s\n# %s\n\n"
+        "## 情況\n<!-- 使用者會遇到的事，具體例子與數字；不寫程式、檔案、欄位的名稱 -->\n\n"
+        "## 選項\n<!-- 一行一個：- 選項 A：<做法> → 你會看到 <結果> -->\n\n"
+        "## 建議\n<!-- A，因為 <一句>。之後要改：<容易／要重算／不能> -->\n\n"
+        "## 不決定的話\n<!-- 先照哪個做，哪裡會標示 -->\n\n"
+        "## 同意後我會做到\n<!-- 實作、合併到本機主幹、推送、部署各做不做 -->\n\n"
+        "## 決定理由\n<!-- 使用者選了之後寫；--print 不印 -->\n") % (" ".join(affects), title)
 try:
     with open(path, "x", encoding="utf-8") as f:   # x: fails when it exists, also when two run at once
-        f.write("待決定\naffects: %s\n# %s\n\n## 情況\n\n## 選項\n\n## 決定理由\n" % (" ".join(affects), title))
+        f.write(body)
 except FileExistsError:
     sys.exit("lane.sh: %s exists already: open it, or another title (no number is added)" % path)
 print(path)' "$repo" "$dir" "$title" ${affects[@]+"${affects[@]}"}
 }
+
 
 made_trees=() made_dirs=()
 drop(){ # what this "new" made, when it cannot finish: a folder, and for made_trees the worktree and branch too
