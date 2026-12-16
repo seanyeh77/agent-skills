@@ -23,6 +23,8 @@ class Lane(unittest.TestCase):
         return r.stdout + r.stderr
 
     def new(self, args):
+        if "--plan" not in args and "--no-plan" not in args:
+            args = "--no-plan test " + args
         out = self.sh('bash "$LANE" new ' + args)
         return [dict(re.findall(r"^  (\w+): +(.+?)(?: \(.*)?$", b, re.M)) for b in re.split(r"(?m)^lane ", out)[1:]]
 
@@ -58,7 +60,7 @@ class Lane(unittest.TestCase):
     def test_a_copy_that_git_would_see_is_refused(self):
         self.sh("mkdir data && echo 1 > data/f")
         for path in ("data", "missing", "../lanes", "/etc", ".gitignore"):
-            self.sh('bash "$LANE" new --copy %s main a' % path, 1)
+            self.sh('bash "$LANE" new --no-plan test --copy %s main a' % path, 1)
             self.assertNotIn("lane-a", self.sh("git branch"), path)
 
     def test_clean_up_refuses_to_lose_work(self):
@@ -84,10 +86,21 @@ class Lane(unittest.TestCase):
         self.sh('bash "$LANE" rm nosuch', 1)
 
     def test_a_plan_must_say_what_will_be_asked(self):
-        out = self.sh('bash "$LANE" new main z')
+        out = self.sh('bash "$LANE" new main z', 1)
         self.assertIn("no --plan", out)
+        self.assertIn("--no-plan WHY", out)
         self.assertRegex(out, r"/references/acceptance\.md\)")
         self.assertTrue(os.path.isfile(re.search(r"(/\S+/acceptance\.md)", out).group(1)))
+        with open(self.top + "/plan.md", "w") as f:
+            f.write("# Plan\n\n## 驗收題目\n\n1. q\n")
+        for args in ('--no-plan "" main z', '--no-plan " " main z', "--no-plan main z", '--plan ../plan.md --no-plan why main z'):
+            self.sh('bash "$LANE" new ' + args, 1)
+        self.assertNotIn("lane-z", self.sh("git branch"))
+        self.assertFalse(os.path.exists(self.top + "/lanes") and any(
+            os.path.isdir(os.path.join(d, "z")) for d in (os.path.join(self.top + "/lanes", x) for x in os.listdir(self.top + "/lanes"))))
+        z, = self.new('--no-plan "a spike, thrown away" main z')
+        self.assertNotIn("done", z)
+        self.assertIn("z without a plan: a spike, thrown away", self.read(self.lanes(z) + "/unreviewed.log"))
         for text in ("# Plan\n\n## 驗收題目\n\n## Next\n- not here\n", "# Plan\n- a list, no section\n"):
             with open(self.top + "/plan.md", "w") as f:
                 f.write(text)
@@ -102,7 +115,7 @@ class Lane(unittest.TestCase):
     def test_wrong_input_makes_nothing(self):
         self.new("main a")
         for args in ("main b a", "main b b", "main ../b", "nosuch b", "main", ""):
-            self.sh('bash "$LANE" new ' + args, 1)
+            self.sh('bash "$LANE" new --no-plan test ' + args, 1)
             self.assertNotIn("lane-b", self.sh("git branch"), args)
 
 
@@ -210,7 +223,7 @@ class Lane(unittest.TestCase):
         self.assertEqual(self.sh("git status --porcelain"), "")
         self.assertFalse(os.path.exists(os.path.join(self.repo, ".git", "MERGE_HEAD")))
         lanes = os.path.dirname(os.path.dirname(a["report"]))
-        self.assertFalse(os.path.exists(lanes + "/unreviewed.log"))   # nothing merged, nothing to record
+        self.assertNotIn("without review", self.read(lanes + "/unreviewed.log"))   # nothing merged, nothing to record
 
     def test_no_review_is_recorded_after_the_merge(self):
         a, b = self.new("main a b")
@@ -341,7 +354,7 @@ class Lane(unittest.TestCase):
     def test_a_decision_not_committed_stops_new(self):
         self.sh('bash "$LANE" decide "pick one"')
         self.sh("sed -i '1s/.*/已決定：A/' docs/decisions/pick-one.md")
-        out = self.sh('bash "$LANE" new main a', 1)
+        out = self.sh('bash "$LANE" new --no-plan test main a', 1)
         self.assertIn("pick-one.md", out)
         self.assertNotIn("lane-a", self.sh("git branch"))
         self.sh("git add -A && git commit -qm d")
@@ -351,7 +364,7 @@ class Lane(unittest.TestCase):
     def test_a_dev_json_that_cannot_be_read_stops(self):
         for data in ("{not json", "[1]", {"decisions": 3}, {"decisions": ""}):
             self.dev(data)
-            self.sh('bash "$LANE" new main a', 1)
+            self.sh('bash "$LANE" new --no-plan test main a', 1)
             self.assertNotIn("lane-a", self.sh("git branch"), data)
 
     def test_a_failed_check_merges_nothing(self):
@@ -463,6 +476,7 @@ class Lane(unittest.TestCase):
         self.assertIn("quick fix", hand)
         self.assertNotIn("Merge lane-b", hand)
         self.assertNotIn("other", hand)
+        self.assertNotIn("fast-forward", hand)                               # a merge commit is named once
         with open(self.lanes(a) + "/merges.log") as f:
             self.assertIn(self.sh("git rev-parse HEAD~2").strip(), f.read())  # lane.sh's own merge is kept
 
@@ -552,6 +566,19 @@ class Lane(unittest.TestCase):
         self.assertIn("dev.json", out)
         self.assertNotIn("lane-a", self.sh("git branch --merged main"))
 
+    def test_a_python_that_fails_is_not_a_missing_check(self):
+        a, = self.new("main a")
+        self.work(a)
+        self.reviewed(a)
+        self.dev({"check": "true"})
+        os.makedirs(self.top + "/bin")
+        with open(self.top + "/bin/python3", "w") as f:                      # as a traceback ends: exit 1
+            f.write("#!/bin/sh\necho 'Traceback (most recent call last):' >&2\nexit 1\n")
+        os.chmod(self.top + "/bin/python3", 0o755)
+        out = self.sh('PATH="%s/bin:$PATH" bash "$LANE" merge a' % self.top, 1)
+        self.assertNotIn("check:   none", out)
+        self.assertNotIn("lane-a", self.sh("git branch --merged main"))
+
     def test_merge_starts_the_log_of_merges_by_hand(self):
         a, b = self.new("main a b")
         self.work(a)
@@ -574,6 +601,164 @@ class Lane(unittest.TestCase):
         self.assertNotIn("lane-b", out.split("merged by hand", 1)[1])
         self.assertNotIn("lane-c", out.split("merged by hand", 1)[1])    # no commit: its tip is the base
 
+    # lane_setup and lane_probe, a plan review, the retro
+
+    def lane_root(self):
+        return self.read(self.repo + "/.git/lean-dev-flow-lanes").strip()
+
+    def nothing_made(self, *names):
+        self.assertEqual(self.sh("git branch --format='%(refname:short)'").split(), ["main"])
+        self.assertEqual(len(self.sh("git worktree list").splitlines()), 1)
+        root = self.lane_root()
+        for n in names:
+            self.assertFalse(os.path.exists(os.path.join(root, n)), n)
+
+    def test_setup_runs_in_every_worktree_at_once_and_the_probe_once(self):
+        # each setup waits until all three have started: run one after another, the first would give up
+        self.dev({"lane_setup": "pwd > ../setup; touch ../../started-$(basename $(dirname $PWD)); "
+                                "for i in $(seq 50); do [ $(ls ../../ | grep -c ^started-) = 3 ] && exit 0; sleep 0.1; done; exit 1",
+                  "lane_probe": "pwd >> ../../probe"})
+        lanes = self.new("main a b c")
+        root = self.lanes(lanes[0])
+        for lane in lanes:
+            self.assertEqual(self.read(os.path.dirname(lane["report"]) + "/setup").strip(), lane["worktree"])
+            self.assertEqual(lane["setup"], "ran in this worktree: " + json.loads(self.read(self.repo + "/dev.json"))["lane_setup"])
+            self.assertTrue(lane["probe"].startswith("passed: "), lane)
+        self.assertEqual(self.read(root + "/probe").splitlines(), [lanes[0]["worktree"]])
+
+    def test_no_setup_says_none(self):
+        a, = self.new("main a")
+        self.assertEqual((a["setup"], a["probe"]), ("none", "none"))
+        out = self.sh('bash "$LANE" new --no-plan t main b')
+        self.assertIn("setup:   none (no lane_setup in dev.json)", out)
+        self.assertIn("probe:   none (no lane_probe in dev.json)", out)
+
+    def test_a_failed_setup_keeps_no_lane(self):
+        x, = self.new("main x")                                            # made before: left alone
+        self.dev({"lane_setup": "for i in $(seq 30); do echo out-$i; done; [ $(basename $(dirname $PWD)) != b ]",
+                  "lane_probe": "echo probed >> ../../probe"})
+        r = subprocess.run('bash "$LANE" new --no-plan t --copy node_modules main a b c', shell=True, cwd=self.repo,
+                           env={**ENV, "LANE_ROOT": self.top + "/lanes", "LANE": LANE}, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(r.stdout, "")                                      # no block
+        self.assertIn("lane_setup in lane b failed", r.stderr)
+        self.assertNotIn("lane a failed", r.stderr)
+        self.assertIn("out-30", r.stderr)
+        self.assertIn("out-11", r.stderr)
+        self.assertNotIn("out-10\n", r.stderr)                              # the last 20 lines only
+        self.assertFalse(os.path.exists(self.lanes(x) + "/probe"))           # no probe after a failed setup
+        self.assertEqual(sorted(self.sh("git branch --format='%(refname:short)'").split()), ["lane-x", "main"])
+        self.assertEqual(len(self.sh("git worktree list").splitlines()), 2)
+        for n in "abc":
+            self.assertFalse(os.path.exists(self.lanes(x) + "/" + n), n)
+        self.assertTrue(os.path.isdir(x["worktree"]))
+        self.assertNotIn("without a plan: t", self.read(self.lanes(x) + "/unreviewed.log").split("\n", 1)[1])
+
+    def test_a_failed_probe_keeps_no_lane(self):
+        self.dev({"lane_setup": "echo set > ../setup", "lane_probe": "echo the-tool-is-missing; exit 3"})
+        out = self.sh('bash "$LANE" new --no-plan t main a b', 1)
+        self.assertIn("lane_probe in lane a failed", out)
+        self.assertIn("the-tool-is-missing", out)
+        self.assertNotIn("worktree:", out)
+        self.nothing_made("a", "b")
+
+    def test_setup_settings_that_cannot_be_read_make_nothing(self):
+        for data in ({"lane_setup": 1}, {"lane_probe": ""}, "{not json"):
+            self.dev(data)
+            self.sh('bash "$LANE" new --no-plan t main a', 1)
+            self.assertNotIn("lane-a", self.sh("git branch"), data)
+
+    def test_a_failure_while_making_lanes_removes_them_all(self):
+        # git runs post-checkout in each new worktree; failing it for the second lane fails its git worktree add
+        self.sh("printf '#!/bin/sh\\ncase $PWD in */b/tree) exit 1;; esac\\n' > .git/hooks/post-checkout && chmod +x .git/hooks/post-checkout")
+        out = self.sh('bash "$LANE" new --no-plan t main a b c', 1)
+        self.assertIn("lane b: git worktree add failed", out)
+        self.assertNotIn("worktree:", out)
+        self.nothing_made("a", "b", "c")
+
+    def test_two_news_of_one_name_at_once_keep_one_lane(self):
+        self.dev({"lane_setup": "sleep 0.5"})
+        runs = [subprocess.Popen('bash "$LANE" new --no-plan t main a', shell=True, cwd=self.repo, text=True,
+                                 env={**ENV, "LANE_ROOT": self.top + "/lanes", "LANE": LANE},
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(2)]
+        outs = [(r.wait(), r.stdout.read()) for r in runs]
+        for r in runs:
+            r.stdout.close()
+        self.assertEqual(sorted(c for c, _ in outs), [0, 1], outs)
+        a = dict(re.findall(r"^  (\w+): +(.+?)(?: \(.*)?$", [o for c, o in outs if c == 0][0], re.M))
+        self.assertTrue(os.path.isdir(a["worktree"]) and os.path.isfile(a["report"]), outs)
+        self.assertEqual(self.sh("git branch --show-current", cwd=a["worktree"]).strip(), "lane-a")
+
+    def guard(self, kind, prompt):
+        """the plugin's real dispatch_guard: does it refuse this brief?"""
+        hook = os.path.join(os.path.dirname(LANE), "..", "..", "..", "hooks", "dispatch_guard.py")
+        call = {"session_id": "s", "transcript_path": self.top + "/none.jsonl", "tool_name": "Agent", "cwd": self.top,
+                "tool_input": {"subagent_type": kind, "prompt": prompt, "description": "x"}}
+        os.makedirs(self.top + "/config", exist_ok=True)
+        r = subprocess.run(["python3", hook], input=json.dumps(call), capture_output=True, text=True,
+                           env={**os.environ, "TMPDIR": self.top, "CLAUDE_CONFIG_DIR": self.top + "/config", "LEAN_DEV_FLOW_DISPATCH": ""})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return "簡報沒有" in r.stdout
+
+    def test_a_plan_review_block(self):
+        with open(self.top + "/plan.md", "w") as f:
+            f.write("# Plan\n")
+        out = self.sh('bash "$LANE" review --plan ../plan.md first')
+        root = self.lane_root()
+        self.assertEqual(out.splitlines(), [
+            "review plan first (read only: change nothing)",
+            "  plan:     %s/plan.md" % self.top,
+            "  report:   %s/plan-review-first/review.md (first three lines: 擋合併 N, 應修 N, 小問題 N)" % root])
+        self.assertTrue(os.path.isdir(root + "/plan-review-first"))
+        self.assertFalse(self.guard("lean-dev-flow:reviewer", out))
+        self.assertTrue(self.guard("lean-dev-flow:reviewer", out.replace("report:", "file:")))   # the guard does refuse
+        for args in ("../nosuch.md first", "../plan.md ../x", "../plan.md", "../plan.md a b"):
+            self.sh('bash "$LANE" review --plan ' + args, 1)
+        self.assertFalse(os.path.exists(os.path.dirname(root) + "/x"))
+        self.sh("git branch --format='%(refname:short)'")
+        self.assertEqual(self.sh("git branch --format='%(refname:short)'").split(), ["main"])
+
+    def retro_copy(self, facts):
+        """lane.sh beside a stand-in retro_facts.py (None: none at all)"""
+        scripts = self.top + "/plugin/scripts"
+        os.makedirs(scripts)
+        shutil.copy(LANE, scripts + "/lane.sh")
+        if facts is not None:
+            with open(scripts + "/retro_facts.py", "w") as f:
+                f.write("import os, sys\nopen(%r, 'a').write(repr(sys.argv[1:]) + os.getcwd() + '\\n')\n%s\n"
+                        % (self.top + "/facts-args", facts))
+        return scripts + "/lane.sh"
+
+    def test_retro_block(self):
+        lane = self.retro_copy("open(sys.argv[2], 'w').write('# facts\\n')")
+        out = self.sh('bash "%s" retro' % lane)
+        root = self.lane_root()
+        self.assertEqual(self.read(self.top + "/facts-args"), "['--out', '%s/retro/facts.md']%s\n" % (root, self.repo))
+        lines = out.splitlines()
+        self.assertEqual(lines[0], "retro (read only: write nothing but the report)")
+        self.assertEqual(lines[1], "  facts:    %s/retro/facts.md (add the coordinator's observations, at most 15 lines, before dispatching)" % root)
+        self.assertEqual(lines[2], "  previous: none")
+        self.assertRegex(lines[3], r"^  report:   %s/retro/root-cause-\d{8}-\d{4}\.md$" % re.escape(root))
+        self.assertRegex(lines[4], r"^dispatch: .*subagent_type lean-dev-flow:retro.*%s/retro/brief-\d{8}-\d{4}\.md$" % re.escape(root))
+        brief = self.read(lines[4].split()[-1])
+        self.assertEqual(brief.splitlines(), lines[:4])
+        self.assertFalse(self.guard("lean-dev-flow:retro", brief))
+        for name, age in (("root-cause.md", 300), ("root-cause-20990101-0000.md", 100), ("root-cause-old.md", 200)):
+            with open(root + "/retro/" + name, "w") as f:
+                f.write("x")
+            os.utime(root + "/retro/" + name, (time.time() - age, time.time() - age))
+        self.assertIn("  previous: %s/retro/root-cause-20990101-0000.md\n" % root, self.sh('bash "%s" retro' % lane))
+        self.sh('bash "%s" retro --since 2020' % lane, 1)
+
+    def test_retro_without_its_facts_prints_no_block(self):
+        for facts, say in ((None, "retro_facts.py: no such file"), ("sys.exit('broken')", "retro_facts.py failed"),
+                           ("pass", "wrote nothing")):
+            lane = self.retro_copy(facts)
+            out = self.sh('bash "%s" retro' % lane, 1)
+            self.assertIn(say, out)
+            self.assertNotIn("report:", out)
+            shutil.rmtree(self.top + "/plugin")
+
     def conflict(self, lane, path):
         self.work(lane, path)
         return self.sh('bash "$LANE" merge --no-review test %s' % lane["branch"][5:], 1)
@@ -591,9 +776,9 @@ class Lane(unittest.TestCase):
         stop = self.lanes(a) + "/conflict-stop"
         self.assertTrue(os.path.isfile(stop))
         self.assertIn("conflict-stop", self.sh('bash "$LANE" status'))
-        self.assertIn("第二次", self.sh('bash "$LANE" new main c', 1))
+        self.assertIn("第二次", self.sh('bash "$LANE" new --no-plan test main c', 1))
         self.assertNotIn("lane-c", self.sh("git branch"))
-        self.assertIn("needs a reason", self.sh('bash "$LANE" new --shared-ok "" main c', 1))
+        self.assertIn("needs a reason", self.sh('bash "$LANE" new --no-plan test --shared-ok "" main c', 1))
         self.new('--shared-ok "split into two files" main c')
         self.assertFalse(os.path.exists(stop))
         with open(self.lanes(a) + "/unreviewed.log") as f:
