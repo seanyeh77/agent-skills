@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """python3 test_templates.py: the project templates in a small repository, with mistakes planted on purpose."""
 import json, os, re, shutil, signal, subprocess, tempfile, time, unittest
+os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(HERE, "..", "skills", "lean-dev-flow", "templates")

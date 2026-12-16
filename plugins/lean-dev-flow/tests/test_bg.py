@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """python3 test_bg.py: bg.sh returns when the command ends, not when a time is up."""
 import os, subprocess, tempfile, time, unittest
+os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 BG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "lean-dev-flow", "scripts", "bg.sh")
 

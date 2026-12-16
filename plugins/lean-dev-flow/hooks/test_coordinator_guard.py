@@ -2,6 +2,7 @@
 """python3 test_coordinator_guard.py: while a lane exists, the main conversation does not change program files or merge
 by hand; documents, files outside the repository, agents and repositories without lanes are left alone."""
 import json, os, shutil, subprocess, sys, tempfile, unittest
+os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "coordinator_guard.py")
 ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull}

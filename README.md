@@ -38,6 +38,8 @@ claude plugin update all@seanyeh77-skills   # 也會裝上新加入的 plugin；
 - 有 lane 進行中時，主對話不能改程式檔、手動 `git merge` 或 `sed -i`，合併改用 `lane.sh merge`（`LEAN_DEV_FLOW_COORDINATOR`）。
 - 要你做決定的訊息用了三個以上程式名稱、或沒寫同意後做到哪一步時，退回重寫一次（`LEAN_DEV_FLOW_ASK`）。
 
+上面的 hook 每次擋下或提醒時，在 `~/.claude/lean-dev-flow-hooks.log` 記一行：時間、哪個 hook、擋下或提醒、session id，不記內容。`scripts/skill_usage.py` 會統計次數。設 `LEAN_DEV_FLOW_LOG=off` 不記。
+
 它也帶三個代理定義（`implementer`、`reviewer`、`fixer`），共用同一份「怎麼壞」固定題和只交回 8 行的回報規則；`reviewer` 用 Sonnet，唯讀但可以跑測試。
 
 它也附新專案的範本（`skills/lean-dev-flow/templates/`）：`CLAUDE.md`、同時跑測試並檢查時間和項數的腳本、推送前查密鑰、失敗會自動退回的部署骨架。在 Linux 上測過，還沒在 macOS 試過。

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """python3 test_dispatch_guard.py: the hook as Claude Code calls it before the main conversation starts an agent."""
 import json, os, subprocess, sys, tempfile, time, unittest
+os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dispatch_guard.py")
 BLOCK = "lane: a\n  worktree: /x/a\n  report:   /x/a/report.md (write the hand-back here as well)\n"

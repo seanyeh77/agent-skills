@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """python3 test_mutate.py: the four results, the exit codes, and that nothing is left behind."""
 import json, os, shutil, signal, subprocess, sys, tempfile, time, unittest
+os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "lean-dev-flow", "templates", "scripts", "mutate.py")
 ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """python3 test_stale_skill.py: the hook as Claude Code calls it, on made-up plugin folders."""
 import json, os, shutil, subprocess, sys, tempfile, time, unittest
+os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stale_skill.py")
 ME = {"name": "me"}

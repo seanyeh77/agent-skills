@@ -11,7 +11,7 @@
 
 使用者要求更新 skill，或指出成果不對時做：
 
-1. 看實際紀錄，不憑印象。先跑 `scripts/skill_usage.py --since <日期>`，再讀相關的對話。它看不到 claude.ai 聊天和其他主機，那些要請使用者提供例子。
+1. 看實際紀錄，不憑印象。先跑 `scripts/skill_usage.py --since <日期>`：每次載入讀了哪幾份 references、各腳本有幾個對話用過、lean-dev-flow 的 hook 擋了幾次。長期沒人用的腳本和從沒觸發的 hook，提議刪掉。再讀相關的對話。它看不到 claude.ai 聊天和其他主機，那些要請使用者提供例子。
 2. 每個問題先分類，對策不同：
 
 | 情況 | 對策 |

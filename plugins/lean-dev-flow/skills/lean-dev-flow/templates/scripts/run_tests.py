@@ -20,6 +20,7 @@ dev.json. Counts come from pytest, vitest, jest, unittest, node --test and "go t
 import argparse, fcntl, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GUIDE = "; what to do: references/new-project.md of the lean-dev-flow skill, 開始變慢或變亂時"
 # The last lines of the usual runners. Every summary in the output counts, and none may be empty.
 SUMMARIES = (
     r"^(?:=+ )?((?:\d+ [a-z]+(?:, )?)+) in [\d.]+s.*$",                       # pytest
@@ -190,11 +191,11 @@ def main():
     print("%s: %d checks in %.0f s%s" % ("FAILED" if bad else "passed", total, sec, ", problems in " + ", ".join(bad) if bad else ""))
     if not a.only:
         if not bad and total < conf.get("min_checks", 1):
-            print("FAILED: at least %d checks expected (min_checks in dev.json)" % conf["min_checks"])
+            print("FAILED: at least %d checks expected (min_checks in dev.json)%s" % (conf["min_checks"], GUIDE))
             bad = ["min_checks"]
         if sec > conf.get("max_seconds", 1e9):
-            print("slower than the limit of %d s (max_seconds in dev.json); slowest: %s"
-                  % (conf["max_seconds"], ", ".join("%s %.0f s" % (r["name"], r["sec"]) for r in sorted(done, key=lambda r: -r["sec"])[:3])))
+            print("slower than the limit of %d s (max_seconds in dev.json); slowest: %s%s"
+                  % (conf["max_seconds"], ", ".join("%s %.0f s" % (r["name"], r["sec"]) for r in sorted(done, key=lambda r: -r["sec"])[:3]), GUIDE))
     if not bad and not a.only and before and before == state():      # not if something changed meanwhile
         with open(ok_file, "w") as f:
             f.write(before)

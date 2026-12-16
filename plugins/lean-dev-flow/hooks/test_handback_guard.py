@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """python3 test_handback_guard.py: the hook as Claude Code calls it when an agent hands back its report."""
 import json, os, shutil, subprocess, sys, tempfile, unittest
+os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "handback_guard.py")

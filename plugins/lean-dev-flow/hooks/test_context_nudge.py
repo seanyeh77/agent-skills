@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """python3 test_context_nudge.py: the hook as Claude Code calls it, with good, broken and empty transcripts."""
 import json, os, subprocess, sys, tempfile, unittest
+os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "context_nudge.py")
 

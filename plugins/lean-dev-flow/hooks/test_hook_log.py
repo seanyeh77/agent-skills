@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""hook_log.py: a hook that says something adds one line (time, hook, kind, session); its answer is unchanged."""
+import json, os, subprocess, sys, tempfile, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+class HookLog(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.log = os.path.join(self.dir.name, "hooks.log")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def run_hook(self, hook, call, log=None):
+        r = subprocess.run([sys.executable, os.path.join(HERE, hook)], input=json.dumps(call), capture_output=True,
+                           text=True, env={**os.environ, "LEAN_DEV_FLOW_LOG": log or self.log, "TMPDIR": self.dir.name})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def lines(self):
+        if not os.path.exists(self.log):
+            return []
+        with open(self.log) as f:
+            return [l.split() for l in f]
+
+    def test_refusal_is_logged_and_passed_through(self):
+        out = self.run_hook("wait_guard.py", {"tool_name": "Bash", "session_id": "s-1", "tool_input": {"command": "sleep 9 &"}})
+        self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
+        (line,) = self.lines()
+        self.assertEqual(line[1:], ["wait_guard", "deny", "s-1"])
+        self.assertRegex(line[0], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+    def test_silent_hook_writes_nothing(self):
+        out = self.run_hook("wait_guard.py", {"tool_name": "Bash", "session_id": "s-1", "tool_input": {"command": "ls"}})
+        self.assertEqual(out, "")
+        self.assertEqual(self.lines(), [])
+
+    def test_block_and_odd_session(self):
+        msg = "## 需要你決定：1 件\n**1. 用 `foo_bar` 和 `baz_qux` 還是 `x_y`？**\n"
+        out = self.run_hook("plain_ask.py", {"session_id": "a b/../c", "last_assistant_message": msg})
+        self.assertEqual(json.loads(out)["decision"], "block")
+        self.assertEqual(self.lines()[0][1:], ["plain_ask", "block", "abc"])
+
+    def test_off_and_unwritable(self):
+        call = {"tool_name": "Bash", "session_id": "s", "tool_input": {"command": "sleep 9 &"}}
+        self.assertIn("deny", self.run_hook("wait_guard.py", call, log="off"))
+        self.assertIn("deny", self.run_hook("wait_guard.py", call, log=os.path.join(self.dir.name, "no", "such", "x.log")))
+        self.assertEqual(self.lines(), [])
+
+    def test_bad_input_still_exits_zero(self):
+        r = subprocess.run([sys.executable, os.path.join(HERE, "wait_guard.py")], input="not json", capture_output=True,
+                           text=True, env={**os.environ, "LEAN_DEV_FLOW_LOG": self.log})
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+
+if __name__ == "__main__":
+    unittest.main()

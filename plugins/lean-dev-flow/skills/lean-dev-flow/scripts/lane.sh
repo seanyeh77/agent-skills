@@ -39,11 +39,12 @@ new(){
     esac
   done
   [ $# -gt 1 ] || usage
-  if [ -z "$plan" ]; then echo "lane.sh: no --plan: the briefs do not say which questions the work must answer" >&2
+  guide=$(cd "$here/../references" && pwd -P)/acceptance.md
+  if [ -z "$plan" ]; then echo "lane.sh: no --plan: the briefs do not say which questions the work must answer (how to write them: $guide)" >&2
   else
     [ -f "$plan" ] || die "--plan $plan: no such file"
     awk '/^#+ /{on = /驗收題目|[Aa]cceptance questions|[Rr]eview [Ff]ocus/} on && /^ *([-*] |[0-9]+[.、] )/{n++} END{exit !n}' "$plan" \
-      || die "--plan $plan: no section 驗收題目 (or Review Focus) with at least one item (write the questions the review will ask first)"
+      || die "--plan $plan: no section 驗收題目 (or Review Focus) with at least one item (write the questions the review will ask first, as $guide says)"
     plan=$(cd "$(dirname "$plan")" && pwd -P)/$(basename "$plan")
   fi
   base=$(git rev-parse -q --verify "$1^{commit}") || die "no commit $1"

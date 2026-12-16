@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """python3 test_lane.py: lane.sh in a small repository; what must never happen is that work is deleted."""
 import os, re, shutil, socket, subprocess, tempfile, unittest
+os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 LANE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "lean-dev-flow", "scripts", "lane.sh")
 ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
@@ -83,7 +84,10 @@ class Lane(unittest.TestCase):
         self.sh('bash "$LANE" rm nosuch', 1)
 
     def test_a_plan_must_say_what_will_be_asked(self):
-        self.assertIn("no --plan", self.sh('bash "$LANE" new main z'))
+        out = self.sh('bash "$LANE" new main z')
+        self.assertIn("no --plan", out)
+        self.assertRegex(out, r"/references/acceptance\.md\)")
+        self.assertTrue(os.path.isfile(re.search(r"(/\S+/acceptance\.md)", out).group(1)))
         for text in ("# Plan\n\n## 驗收題目\n\n## Next\n- not here\n", "# Plan\n- a list, no section\n"):
             with open(self.top + "/plan.md", "w") as f:
                 f.write(text)

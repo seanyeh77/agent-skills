@@ -8,13 +8,18 @@ Read-only, prints only names, dates and counts, never what was said. One row per
   context      tokens already in the conversation at that moment
   first write  whether the load came before the first change to a file (temporary files and ~/.claude do not count;
                changes made by shell commands are recognised by SHELL_WRITE, so some are missed)
-  refs         files in references/ that were opened (Read, cat, sed -n, head), out of those that exist
+  refs         files in references/ that were opened (Read, cat, sed -n, head), out of those that exist; their names end the row
   check        times a check script of the skill was run
   replies      messages from the user after the load; many can mean corrections, read the session to know
 Work done by subagents counts for refs and check. Chats on claude.ai and other machines are not in here.
+Per skill it then lists its scripts (scripts/ and templates/scripts/) with the number of sessions that ran each, whether
+or not they loaded the skill; sessions started in this repository do not count, they are the skills' own development.
+Last, what the hooks of lean-dev-flow did, from the log they write on this machine (hooks/hook_log.py).
 The transcript is an internal format that may change: check odd figures by hand.
 """
 import argparse, collections, datetime as D, glob, json, os, re
+
+HOOK_LOG = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), "lean-dev-flow-hooks.log")
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # How a skill's check is called when it is not a check* file in its own scripts/ folder.
@@ -52,10 +57,12 @@ def known(also):
         name = os.path.basename(s.rstrip("/"))
         checks = [re.escape(os.path.basename(p)) for p in glob.glob(s + "scripts/check*")]
         checks += [CHECKS[name]] if name in CHECKS else []
+        scripts = {os.path.basename(p) for p in glob.glob(s + "scripts/*") + glob.glob(s + "templates/scripts/*")
+                   if p.endswith((".py", ".sh")) and not os.path.basename(p).startswith(("test_", "_"))}
         skills[name] = ({os.path.basename(p) for p in glob.glob(s + "references/*.md")},
-                        re.compile("|".join(checks)) if checks else None)
+                        re.compile("|".join(checks)) if checks else None, scripts)
     for name in also:
-        skills.setdefault(name, (set(), None))
+        skills.setdefault(name, (set(), None, set()))
     return skills
 
 
@@ -65,8 +72,9 @@ def project_file(path):
 
 
 def session(path, skills, since):
-    """{skill: row}, and whether the session wrote a project file."""
-    rows, context, wrote = {}, 0, False
+    """{skill: row}, whether the session wrote a project file, the scripts it ran, whether it started in this repository."""
+    rows, context, wrote, ran = {}, 0, False, set()
+    names = set().union(*(v[2] for v in skills.values()))
 
     def load(name, when):
         name = name.split(":")[-1]
@@ -83,14 +91,17 @@ def session(path, skills, since):
         command = i.get("command") or "" if b.get("name") == "Bash" else ""
         if SHELL_WRITE.search(command) and "/tmp/" not in command:
             wrote = True
+        ran.update(n for n in names if re.search(r"(?<![\w.-])" + re.escape(n) + r"\b", command))
         opened = i.get("file_path") or "" if b.get("name") == "Read" else command if SHELL_READ.search(command) else ""
         for name, r in rows.items():
-            refs, check = skills[name]
+            refs, check, _ = skills[name]
             r["refs"] |= {x for x in refs if "%s/references/%s" % (name, x) in opened}
             if check and check.search(command):
                 r["check"] += 1
 
     events = [(d["timestamp"], 0, d) for d in lines(path)]
+    cwd = next((d.get("cwd") for _, _, d in events if d.get("cwd")), "") or ""
+    here = cwd == REPO or cwd.startswith(REPO + os.sep)
     for p in glob.glob(path[:-len(".jsonl")] + "/subagents/**/*.jsonl", recursive=True):
         events += [(d["timestamp"], 1, d) for d in lines(p)]
     if not events or max(e[0] for e in events) < since:
@@ -112,7 +123,17 @@ def session(path, skills, since):
             if text.strip() and not AUTO.search(text):
                 for r in rows.values():
                     r["replies"] += 1
-    return rows, wrote
+    return rows, wrote, ran, here
+
+
+def hooks(since):
+    """{(hook, kind): count} from the log the lean-dev-flow hooks write; None when there is no log."""
+    try:
+        with open(HOOK_LOG, encoding="utf-8", errors="replace") as f:
+            found = [l.split() for l in f]
+    except OSError:
+        return None
+    return collections.Counter((l[1], l[2]) for l in found if len(l) >= 3 and l[0][:10] >= since)
 
 
 def main():
@@ -126,20 +147,29 @@ def main():
     skills = known(a.also)
     found = [session(p, skills, a.since) for p in sorted(glob.glob(os.path.expanduser(a.root) + "/*/*.jsonl"))]
     found = [f for f in found if f]
-    by = collections.defaultdict(list)
-    for rows, _ in found:
+    by, runs = collections.defaultdict(list), collections.Counter()
+    for rows, _, ran, here in found:
         for name, r in rows.items():
             by[name].append(r)
-    wrote = [rows for rows, w in found if w]
+        if not here:
+            runs.update(ran)
+    wrote = [rows for rows, w, _, _ in found if w]
     print("%d sessions, %d wrote project files, %d of those loaded none of these skills"
           % (len(found), len(wrote), sum(not r for r in wrote)))
     for name in skills:
-        rs, (refs, check) = sorted(by[name], key=lambda r: r["when"]), skills[name]
+        rs, (refs, check, scripts) = sorted(by[name], key=lambda r: r["when"]), skills[name]
         print("\n%s: loaded in %d sessions" % (name, len(rs)) + (", %d before the first write" % sum(not r["late"] for r in rs) if rs else ""))
         for r in rs:
-            print("  %s  context %4dk  %-18s refs %s  check %s  replies %d" % (
+            print(("  %s  context %4dk  %-18s refs %s  check %s  replies %d" % (
                 day(r["when"]), r["context"] // 1000, "after first write" if r["late"] else "before first write",
-                "%d/%d" % (len(r["refs"]), len(refs)) if refs else "-", r["check"] if check else "-", r["replies"]))
+                "%d/%d" % (len(r["refs"]), len(refs)) if refs else "-", r["check"] if check else "-", r["replies"])
+                   + ("  read " + ",".join(sorted(x[:-3] for x in r["refs"])) if r["refs"] else "")).rstrip())
+        if scripts:
+            print("  scripts, sessions outside this repository: " + ", ".join(
+                "%s %d" % (s, runs[s]) for s in sorted(scripts, key=lambda s: (-runs[s], s))))
+    counted = hooks(a.since)
+    print("\nlean-dev-flow hooks: " + ("no log yet (%s)" % HOOK_LOG if counted is None else
+          ", ".join("%s %s %d" % (h, k, n) for (h, k), n in sorted(counted.items())) or "nothing logged in this period"))
 
 
 if __name__ == "__main__":

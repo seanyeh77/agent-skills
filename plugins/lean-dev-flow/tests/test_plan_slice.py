@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """python3 test_plan_slice.py: which strings are files, shared files, waves (a change after the create) and one file per group."""
 import os, subprocess, sys, tempfile, unittest
+os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "lean-dev-flow", "scripts", "plan_slice.py")
 

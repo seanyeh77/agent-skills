@@ -87,6 +87,12 @@ def main():
 
 if __name__ == "__main__":
     try:
+        import hook_log   # next to this file: counts what the hook did
+    except Exception:
+        hook_log = None
+    if hook_log:
+        hook_log.run("plain_ask", main)
+    try:
         main()
     except Exception:
         pass
