@@ -275,7 +275,12 @@ def lanes(a, since):
     roots = [r for group in a.lanes for r in group] if a.lanes else [lanes_root(a)]
     if not roots[0]:
         return no_data("no lanes folder (--lanes, or lane.sh new in this repository first)")
-    parts = [one_root(r, since, i == 0) for i, r in enumerate(roots)]
+    parts = []
+    for i, r in enumerate(roots):
+        try:
+            parts.append(one_root(r, since, i == 0))
+        except OSError as e:   # one folder that cannot be read must not hide the others; it is named, not skipped
+            parts.append("lanes 資料夾：%s\n\n" % r + no_data("not readable: %s" % e))
     quiet = sum(p is None for p in parts)
     more = "\n其他 %d 個 lanes 資料夾在 --since 之後沒有動靜，沒列出。\n" % quiet if quiet else ""
     return "\n".join(p for p in parts if p is not None) + more

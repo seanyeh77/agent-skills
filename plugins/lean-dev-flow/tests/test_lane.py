@@ -771,6 +771,8 @@ class Lane(unittest.TestCase):
             out = self.sh('bash "%s" retro' % lane, 1)
             self.assertIn(say, out)
             self.assertNotIn("report:", out)
+            if os.path.isfile(self.repo + "/.git/lean-dev-flow-lanes"):                 # none before the first failure
+                self.assertFalse(os.path.exists(self.lane_root() + "/retro/last"), facts)   # the next retro starts earlier
             shutil.rmtree(self.top + "/plugin")
 
     # lane.sh rm keeps the reports; lane.sh retro reads only what moved since the last retro, in every repository

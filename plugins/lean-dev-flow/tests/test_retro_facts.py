@@ -288,6 +288,15 @@ class Facts(unittest.TestCase):
             self.assertIn("其他 2 個 lanes 資料夾在 --since 之後沒有動靜，沒列出。", lanes)
         everything = self.section(self.run_it("--lanes", root, *others), 3)
         self.assertIn("quiet 的報告", everything)                # so the assertion on others[0] above can fail
+        if os.geteuid() != 0:                                     # root reads it anyway
+            os.chmod(others[0], 0)
+            try:
+                locked = self.section(self.run_it("--lanes", root, others[0], others[1]), 3)
+            finally:
+                os.chmod(others[0], 0o755)
+            self.assertIn("lanes 資料夾：%s\n\n沒有資料：not readable" % others[0], locked)
+            self.assertIn("busy 的報告", locked)                  # the others are still there
+            self.assertIn("lanes 資料夾：" + root, locked)
         missing = self.section(self.run_it("--lanes", os.path.join(self.d, "nosuch"), others[1]), 3)
         self.assertIn("does not exist", missing)                 # the first is always shown, with why
         self.assertIn("busy 的報告", missing)
