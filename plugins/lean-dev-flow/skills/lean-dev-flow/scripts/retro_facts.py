@@ -2,20 +2,23 @@
 """The facts file for the review after a delivery (references/maintain.md), written by a script so that the coordinator
 only adds its own observations. lane.sh retro runs it.
 
-    retro_facts.py --out FILE [--since ISO] [--transcript JSONL] [--lanes DIR] [--log FILE]
+    retro_facts.py --out FILE [--since ISO|@SECONDS] [--transcript JSONL] [--lanes DIR...]... [--log FILE]
 
 Sections:
   1. the figures of session_stats.py (it is called, not rewritten)
   2. per hook, how often it refused or reminded (the hook log of hooks/hook_log.py), and the first 200 characters of each
      refused call, found in the transcript and the transcripts of its agents
   3. per lane: the first 8 lines of report.md, the first three lines of each review, unreviewed.log, files that three or
-     more commits changed
+     more commits changed. Lanes removed by lane.sh rm are read from <lanes>/archive/<name>-<time>/. Only lanes with
+     a file (or a commit) newer than --since are listed; the others are counted.
   4. suggestions of earlier reviews marked 採用 but not 已落實於 (the table in the project's dev-flow-log.md)
   5. an empty section for the coordinator's observations, at most 15 lines
 A section it cannot read says 沒有資料 and why; the script still writes the file and exits 0.
 --transcript: default the newest transcript of the current directory's project, as session_stats.py does.
 --lanes: default the lanes folder that lane.sh registered in this repository, else the folder above --out when that is
-<lanes>/retro/. --log: default the first dev-flow-log.md that git tracks here. --since: local time unless it names a zone.
+<lanes>/retro/. More than one: the first is always shown, each other one only when something in it moved since --since
+(lane.sh retro gives the lanes folders of the other repositories this way). --log: default the first dev-flow-log.md that
+git tracks here. --since: local time unless it names a zone; @SECONDS is seconds since the epoch (what lane.sh writes).
 Read-only except for --out; stays on this machine.
 """
 import argparse, collections, datetime as D, glob, json, os, re, subprocess, sys, tempfile
@@ -167,8 +170,6 @@ def git(*args):
 
 
 def lanes_root(a):
-    if a.lanes:
-        return a.lanes
     r = git("rev-parse", "--git-common-dir")
     if r.returncode == 0:
         f = os.path.join(r.stdout.strip(), "lean-dev-flow-lanes")
@@ -184,9 +185,25 @@ def head(path, n):
         return [line.rstrip("\n") for _, line in zip(range(n), f)]
 
 
-def lane(root, name):
-    d = os.path.join(root, name)
-    out = ["### %s" % name, ""]
+def moved(d):
+    """The newest time something happened in lane folder d: its own files, and its last commit after its base (the base
+    is not the lane's work: a lane without a commit counts by its files)."""
+    times = [os.path.getmtime(e.path) for e in os.scandir(d) if e.is_file(follow_symlinks=False)]
+    tree = os.path.join(d, "tree")
+    try:
+        with open(os.path.join(d, "base")) as f:
+            base = f.read().strip()
+    except OSError:
+        base = ""
+    if os.path.isdir(tree):
+        r = git("-C", tree, "log", "-1", "--format=%ct", *(["%s..HEAD" % base] if base else []))
+        if r.returncode == 0 and r.stdout.strip().isdigit():
+            times.append(float(r.stdout.strip()))
+    return max(times, default=float("-inf"))
+
+
+def lane(d, title):
+    out = ["### %s" % title, ""]
     report = os.path.join(d, "report.md")
     if not os.path.isfile(report):
         out.append("報告：沒有資料：no report.md")
@@ -216,27 +233,57 @@ def lane(root, name):
     return "\n".join(out) + "\n"
 
 
-def lanes(a, since):
-    root = lanes_root(a)
-    if not root:
-        return no_data("no lanes folder (--lanes, or lane.sh new in this repository first)")
+ARCHIVED = re.compile(r"^(.+)-(\d{8}-\d{6})(?:-\d+)?$")   # <name>-<YYYYmmdd-HHMMSS>, as lane.sh rm names it
+
+
+def one_root(root, since, first):
+    """The lanes of one lanes folder; None for a folder that is not the first and has nothing since --since."""
     if not os.path.isdir(root):
-        return no_data("lanes folder %s does not exist" % root)
-    names = sorted(n for n in os.listdir(root) if os.path.isfile(os.path.join(root, n, "base")))
-    out = "lanes 資料夾：%s\n\n" % root
-    out += "".join(lane(root, n) + "\n" for n in names) if names else no_data("no lane in %s" % root) + "\n"
+        return no_data("lanes folder %s does not exist" % root) if first else None
+    found = [(os.path.join(root, n), n) for n in sorted(os.listdir(root)) if os.path.isfile(os.path.join(root, n, "base"))]
+    arch = os.path.join(root, "archive")
+    if os.path.isdir(arch):
+        for n in sorted(os.listdir(arch)):
+            m = ARCHIVED.match(n)
+            if os.path.isdir(os.path.join(arch, n)):
+                found.append((os.path.join(arch, n), "%s（已刪除，歸檔於 archive/%s）" % (m[1] if m else n, n)))
+    shown = [(d, t) for d, t in found if moved(d) >= since]
+    old = len(found) - len(shown)
+    kept = []
     log = os.path.join(root, "unreviewed.log")
+    if os.path.isfile(log):
+        for line in head(log, 10_000):
+            try:
+                if stamp(line.split()[0]) < since:
+                    continue
+            except (IndexError, ValueError):
+                pass   # a line without a time is shown: better one too many than one hidden
+            kept.append("- " + line)
+    if not first and not shown and not kept:
+        return None
+    out = "lanes 資料夾：%s\n\n" % root
+    out += "".join(lane(d, t) + "\n" for d, t in shown) if shown else no_data("no lane in %s%s" % (
+        root, " moved since --since" if found else "")) + "\n"
+    if old:
+        out += "另有 %d 個 lane 在 --since 之前就沒有動靜，沒列出。\n\n" % old
     if not os.path.isfile(log):
         return out + "沒審就合（unreviewed.log）：沒有\n"
-    kept = []
-    for line in head(log, 10_000):
-        try:
-            if stamp(line.split()[0]) < since:
-                continue
-        except (IndexError, ValueError):
-            pass   # a line without a time is shown: better one too many than one hidden
-        kept.append("- " + line)
     return out + "沒審就合（unreviewed.log）：\n\n" + ("\n".join(kept) if kept else "沒有") + "\n"
+
+
+def lanes(a, since):
+    roots = [r for group in a.lanes for r in group] if a.lanes else [lanes_root(a)]
+    if not roots[0]:
+        return no_data("no lanes folder (--lanes, or lane.sh new in this repository first)")
+    parts = []
+    for i, r in enumerate(roots):
+        try:
+            parts.append(one_root(r, since, i == 0))
+        except OSError as e:   # one folder that cannot be read must not hide the others; it is named, not skipped
+            parts.append("lanes 資料夾：%s\n\n" % r + no_data("not readable: %s" % e))
+    quiet = sum(p is None for p in parts)
+    more = "\n其他 %d 個 lanes 資料夾在 --since 之後沒有動靜，沒列出。\n" % quiet if quiet else ""
+    return "\n".join(p for p in parts if p is not None) + more
 
 
 def cells(line):
@@ -285,13 +332,15 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--since")
     ap.add_argument("--transcript")
-    ap.add_argument("--lanes")
+    ap.add_argument("--lanes", action="append", nargs="+")
     ap.add_argument("--log")
     a = ap.parse_args()
     try:
+        if a.since and a.since.startswith("@"):   # seconds since the epoch, as lane.sh keeps them; session_stats.py wants ISO
+            a.since = D.datetime.fromtimestamp(float(a.since[1:])).astimezone().isoformat(timespec="seconds")
         since = stamp(a.since) if a.since else float("-inf")
-    except ValueError:
-        sys.exit("--since %s: not a time like 2026-01-31T14:00" % a.since)
+    except (ValueError, OverflowError, OSError):
+        sys.exit("--since %s: not a time like 2026-01-31T14:00 or @1767225600" % a.since)
     a.transcript = a.transcript or default_transcript()
     parts = [("1. session_stats 的數字", lambda: stats(a)), ("2. hook 擋下與提醒", lambda: hooks(a, since)),
              ("3. 各 lane", lambda: lanes(a, since)), ("4. 上次建議的採用狀態", lambda: suggestions(a))]
