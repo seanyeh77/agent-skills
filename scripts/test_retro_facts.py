@@ -2,7 +2,7 @@
 """python3 test_retro_facts.py: the facts file for a review, from a made-up hook log, lanes folder, transcript and dev-flow log."""
 import datetime as D, json, os, subprocess, sys, tempfile, time, unittest
 
-SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "lean-dev-flow", "scripts", "retro_facts.py")
+SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "retro_facts.py")
 SESSION = "11111111-2222-3333-4444-555555555555"
 
 

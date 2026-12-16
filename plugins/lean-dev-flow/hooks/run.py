@@ -6,7 +6,7 @@ changed or added hook works in open sessions without a restart. Only a new event
     run.py EVENT < the call as Claude Code sends it
 
 Each hook runs in this process with the same input, as if it were started alone; their answers are merged into one:
-a refusal (deny before ask, or block) carries every refusing hook's reason and the others' reminders, otherwise every
+a refusal (deny before ask) carries every refusing hook's reason and the others' reminders, otherwise every
 reminder is kept. Anything unexpected means it says nothing; it never fails."""
 import contextlib, io, json, os, re, runpy, sys
 
@@ -16,7 +16,6 @@ TABLE = {
     "PreToolUse": [("Bash", "wait_guard"), ("SubagentHandback", "handback_guard"), ("Agent", "dispatch_guard"),
                    ("Edit|Write|NotebookEdit", "coordinator_guard")],
     "SessionStart": [("startup|resume|clear", "stale_skill")],
-    "Stop": [(None, "plain_ask")],
 }
 
 
@@ -50,9 +49,6 @@ def merge(event, answers):
     said = [s for a in answers for s in [(a.get("hookSpecificOutput") or {}).get("additionalContext")] if s]
     shown = [a["systemMessage"] for a in answers if a.get("systemMessage")]
     out = {}
-    blocks = [a.get("reason") or "" for a in answers if a.get("decision") == "block"]
-    if blocks:
-        out = {"decision": "block", "reason": "\n\n".join(blocks + said)}
     for kind in ("deny", "ask"):
         why = [h.get("permissionDecisionReason") or "" for a in answers for h in [a.get("hookSpecificOutput") or {}]
                if h.get("permissionDecision") == kind]

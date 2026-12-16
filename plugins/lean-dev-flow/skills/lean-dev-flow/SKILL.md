@@ -16,8 +16,6 @@ description: "Use when building or changing software with Claude Code: before de
 | `new-project.md` | 開新專案，或替現有專案補測試、推送、部署的機制（附範本） |
 | `docs.md` | 寫或重建 README、專案文件 |
 | `acceptance.md` | 請使用者同意設計、寫驗收題目、派設計審查時 |
-| `maintain.md` | 功能交付後的回顧、修改這份 skill |
-| `evidence.md` | 想知道某條規則的依據，或考慮刪改它 |
 
 ## 取捨順序
 
@@ -68,7 +66,7 @@ description: "Use when building or changing software with Claude Code: before de
 ## 5. 實作與派工
 
 - 在獨立分支或 worktree 做。小改動直接做。
-- 派工用外掛代理 `lean-dev-flow:implementer`、`:reviewer`、`:fixer`：帶同一份「怎麼壞」固定題；一份計畫可交給 `:lead` 主持（試行到 2027-02-28：協調者脈絡是否低於 120k）。派工前把「驗收題目」寫進計畫：審查會問的每一題，加上設計的每個反目標和情境（`acceptance.md`）。簡報另寫目標、要改的檔案、要跑的指令、時間預算。
+- 派工用外掛代理 `lean-dev-flow:implementer`、`:reviewer`、`:fixer`：帶同一份「怎麼壞」固定題。派工前把「驗收題目」寫進計畫：審查會問的每一題，加上設計的每個反目標和情境（`acceptance.md`）。簡報另寫目標、要改的檔案、要跑的指令、時間預算。
 - 每個代理最多 3 個 task：`scripts/plan_slice.py <計畫>` 列出共用檔案、分波分組並切出各組原文，代理只讀自己那段。
 - 先做通用的路徑，單一項目當成只有一項的批次，不先做單一項目專用的流程再補批次。
 - 規劃者或協調者已經查到的事實（函式名稱、行號、helper）寫進計畫和簡報，後面的代理不重新探索。新的值、清單或規則會有兩處以上用到時，計畫寫明它放在哪一處。動手前先搜尋現成的常數或函式，有就用，不另寫一份。兩份會因為同一個理由一起改才合併，只是長得像不合。
@@ -167,4 +165,4 @@ description: "Use when building or changing software with Claude Code: before de
 - 先講結論，再給截圖或可操作的步驟。
 - 合併、推送、動到使用者正在跑的系統，先問。
 - 請使用者實際試用；試出的問題決定下一批。
-- 交付後回顧：`lane.sh retro`（`references/maintain.md`），協調者 2 分鐘內，小修不用。
+- 交付後在專案的 `docs/dev-flow-log.md` 表格加一列，欄位依序：日期、類型（產品／外掛修正）、外掛版本、牆鐘、協調者脈絡中位數、誤擋、使用者等待、太晚發現的錯、重做；數字用 `scripts/session_stats.py`。改外掛的事不在這裡做。

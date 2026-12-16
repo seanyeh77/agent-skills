@@ -601,7 +601,7 @@ class Lane(unittest.TestCase):
         self.assertNotIn("lane-b", out.split("merged by hand", 1)[1])
         self.assertNotIn("lane-c", out.split("merged by hand", 1)[1])    # no commit: its tip is the base
 
-    # lane_setup and lane_probe, a plan review, the retro
+    # lane_setup and lane_probe, a plan review
 
     def lane_root(self):
         return self.read(self.repo + "/.git/lean-dev-flow-lanes").strip()
@@ -718,64 +718,7 @@ class Lane(unittest.TestCase):
         self.sh("git branch --format='%(refname:short)'")
         self.assertEqual(self.sh("git branch --format='%(refname:short)'").split(), ["main"])
 
-    def retro_copy(self, facts):
-        """lane.sh beside a stand-in retro_facts.py (None: none at all)"""
-        scripts = self.top + "/plugin/scripts"
-        os.makedirs(scripts)
-        shutil.copy(LANE, scripts + "/lane.sh")
-        if facts is not None:
-            with open(scripts + "/retro_facts.py", "w") as f:
-                f.write("import os, sys\nopen(%r, 'a').write(repr(sys.argv[1:]) + os.getcwd() + '\\n')\n%s\n"
-                        % (self.top + "/facts-args", facts))
-        return scripts + "/lane.sh"
-
-    def test_retro_block(self):
-        lane = self.retro_copy("open(sys.argv[2], 'w').write('# facts\\n')")
-        out = self.sh('bash "%s" retro' % lane)
-        root = self.lane_root()
-        self.assertFalse(os.path.exists(root + "/since"))                    # no lane.sh new yet: no --since
-        self.assertEqual(self.read(self.top + "/facts-args"), "['--out', '%s/retro/facts.md', '--lanes', '%s']%s\n" % (root, root, self.repo))
-        last = self.read(root + "/retro/last").strip()
-        os.remove(self.top + "/facts-args")
-        self.sh('bash "%s" retro' % lane)
-        self.assertEqual(self.read(self.top + "/facts-args"),
-                         "['--out', '%s/retro/facts.md', '--since', '@%s', '--lanes', '%s']%s\n" % (root, last, root, self.repo))
-        lines = out.splitlines()
-        self.assertEqual(lines[0], "retro (read only: write nothing but the report)")
-        self.assertEqual(lines[1], "  facts:    %s/retro/facts.md (add the coordinator's observations, at most 15 lines, before dispatching)" % root)
-        self.assertEqual(lines[2], "  previous: none")
-        self.assertRegex(lines[3], r"^  report:   %s/retro/root-cause-\d{8}-\d{4}\.md$" % re.escape(root))
-        self.assertRegex(lines[4], r"^dispatch: .*subagent_type lean-dev-flow:retro.*%s/retro/brief-\d{8}-\d{4}\.md$" % re.escape(root))
-        brief = self.read(lines[4].split()[-1])
-        self.assertEqual(brief.splitlines(), lines[:4])
-        self.assertFalse(self.guard("lean-dev-flow:retro", brief))
-        for name, age in (("root-cause.md", 300), ("root-cause-20990101-0000.md", 100), ("root-cause-old.md", 200)):
-            with open(root + "/retro/" + name, "w") as f:
-                f.write("x")
-            os.utime(root + "/retro/" + name, (time.time() - age, time.time() - age))
-        self.assertIn("  previous: %s/retro/root-cause-20990101-0000.md\n" % root, self.sh('bash "%s" retro' % lane))
-        self.sh('bash "%s" retro --since 2020' % lane, 1)
-
-    def test_retro_last_is_the_time_it_began(self):
-        # what moves while the facts are made belongs to the next retro: retro/last is not later than the facts began
-        lane = self.retro_copy("import time\nopen(%r, 'w').write('%%d' %% time.time())\ntime.sleep(1.5)\n"
-                               "open(sys.argv[2], 'w').write('# facts\\n')" % (self.top + "/began"))
-        self.sh('bash "%s" retro' % lane)
-        self.assertLessEqual(int(self.read(self.lane_root() + "/retro/last")), int(self.read(self.top + "/began")))
-        self.assertGreater(int(self.read(self.lane_root() + "/retro/last")), time.time() - 60)
-
-    def test_retro_without_its_facts_prints_no_block(self):
-        for facts, say in ((None, "retro_facts.py: no such file"), ("sys.exit('broken')", "retro_facts.py failed"),
-                           ("pass", "wrote nothing")):
-            lane = self.retro_copy(facts)
-            out = self.sh('bash "%s" retro' % lane, 1)
-            self.assertIn(say, out)
-            self.assertNotIn("report:", out)
-            if os.path.isfile(self.repo + "/.git/lean-dev-flow-lanes"):                 # none before the first failure
-                self.assertFalse(os.path.exists(self.lane_root() + "/retro/last"), facts)   # the next retro starts earlier
-            shutil.rmtree(self.top + "/plugin")
-
-    # lane.sh rm keeps the reports; lane.sh retro reads only what moved since the last retro, in every repository
+    # lane.sh rm keeps the reports
 
     def age(self, path, seconds):
         """sets the time of path and every file in it (not below) to seconds ago"""
@@ -889,79 +832,6 @@ class Lane(unittest.TestCase):
             self.assertIn(0, [c for c, _ in outs], outs)
             self.assertEqual(len([x for x in self.archived(root) if x.startswith(n + "-")]), 1, outs)
             self.assertFalse(os.path.exists(os.path.dirname(lane["report"])), outs)
-
-    def new_in(self, repo, args):
-        out = self.sh('bash "$LANE" new --no-plan test ' + args, cwd=repo)
-        return [dict(re.findall(r"^  (\w+): +(.+?)(?: \(.*)?$", b, re.M)) for b in re.split(r"(?m)^lane ", out)[1:]]
-
-    def retro_section(self):
-        out = self.sh('HOME="%s" bash "$LANE" retro' % self.top)
-        text = self.read(self.lane_root() + "/retro/facts.md")
-        return out, text[text.index("## 3."):text.index("## 4.")]
-
-    def test_retro_lists_what_moved_since_the_last_retro_in_every_repository(self):
-        a, b, c = self.new("main a b c")
-        root = self.lanes(a)
-        for lane in (a, b, c):
-            n = lane["branch"][5:]
-            with open(lane["report"], "w") as f:
-                f.write("%s 的報告\n" % n)
-            if n != "c":
-                self.work(lane, n)
-        self.sh("git merge -q lane-a lane-b")
-        self.sh('bash "$LANE" rm a b')
-        to_a, to_b = self.archived(root)
-        self.age(root + "/archive/" + to_a, 7200)
-        self.age(root + "/archive/" + to_b, 10)
-        self.age(os.path.dirname(c["report"]), 7200)                          # no commit, old files
-        others = {}
-        for name, ago in (("busy", 0), ("quiet", 7200)):                       # other repositories, the same LANE_ROOT
-            repo = self.top + "/" + name
-            os.makedirs(repo)
-            self.sh("git init -q -b main", cwd=repo)
-            self.work({"worktree": repo}, "base")
-            x, = self.new_in(repo, "main x")
-            with open(x["report"], "w") as f:
-                f.write("%s 的報告\n" % name)
-            self.age(os.path.dirname(x["report"]), ago)
-            others[name] = self.lanes(x)
-            if ago:
-                os.remove(others[name] + "/unreviewed.log")                    # a line of today would count as moving
-        os.makedirs(root + "/retro", exist_ok=True)
-        with open(root + "/retro/last", "w") as f:
-            f.write("%d\n" % (time.time() - 3600))
-        start = int(time.time())
-        out, lanes = self.retro_section()
-        self.assertIn("/retro/last; for an earlier time, edit it)", out)
-        self.assertIn("### b（已刪除，歸檔於 archive/%s）" % to_b, lanes)
-        self.assertIn("b 的報告", lanes)
-        self.assertIn("lanes 資料夾：" + others["busy"], lanes)
-        self.assertIn("busy 的報告", lanes)
-        for gone in ("a 的報告", "c 的報告", "quiet 的報告", others["quiet"]):
-            self.assertNotIn(gone, lanes)
-        self.assertIn("另有 2 個 lane 在 --since 之前", lanes)
-        self.assertIn("其他 1 個 lanes 資料夾", lanes)
-        self.assertGreaterEqual(int(self.read(root + "/retro/last")), start)   # the next retro starts here
-        self.assertLessEqual(int(self.read(root + "/retro/last")), time.time())
-        self.age(others["busy"] + "/x", 10)                                    # moved before this retro began
-        _, lanes = self.retro_section()
-        self.assertNotIn("b 的報告", lanes)
-        self.assertNotIn("busy 的報告", lanes)
-        with open(root + "/retro/last", "w") as f:                               # unreadable: the first new is used
-            f.write("yesterday\n")
-        with open(root + "/since", "w") as f:
-            f.write("%d\n" % (time.time() - 3600))
-        out, lanes = self.retro_section()
-        self.assertIn("retro/last holds no time, not used", out)
-        self.assertIn("%s/since; for an earlier time" % root, out)
-        self.assertIn("b 的報告", lanes)
-        self.assertNotIn("a 的報告", lanes)
-        for f in ("/retro/last", "/since"):
-            os.remove(root + f)
-        out, lanes = self.retro_section()
-        self.assertIn("retro: since the start", out)
-        for n in ("a", "b", "c", "busy", "quiet"):
-            self.assertIn("%s 的報告" % n, lanes)
 
     def conflict(self, lane, path):
         self.work(lane, path)

@@ -1,7 +1,7 @@
 """Runs a hook's main() and, when the hook said something, adds one line to a log on this machine, so that a review can
 count how often each hook refused or reminded (scripts/skill_usage.py in the repository reads it).
 
-A line is: time (UTC), hook, what it did (deny, block or say), session id. Never what was said or what the call held.
+A line is: time (UTC), hook, what it did (deny or say), session id. Never what was said or what the call held.
 The log is ${CLAUDE_CONFIG_DIR:-~/.claude}/lean-dev-flow-hooks.log; LEAN_DEV_FLOW_LOG=off turns it off, LEAN_DEV_FLOW_LOG=PATH
 writes elsewhere. Anything unexpected means no line; the hook's own answer always goes out, and it never fails."""
 import contextlib, datetime, io, json, os, re, sys, tempfile
@@ -25,8 +25,6 @@ def kind(out):
     h = d.get("hookSpecificOutput") or {}
     if h.get("permissionDecision") == "deny":
         return "deny"
-    if d.get("decision") == "block":
-        return "block"
     if h.get("additionalContext") or d.get("systemMessage"):
         return "say"
     return None

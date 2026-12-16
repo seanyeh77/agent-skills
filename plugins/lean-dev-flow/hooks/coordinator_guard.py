@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""PreToolUse hook (Edit, Write, NotebookEdit) for the main conversation and for the lead agent (lean-dev-flow:lead, which
-stands in for the coordinator). While lanes of the repository exist (lane.sh new made them, lane.sh rm has not removed
-them all), the coordinator does not change program files: its one-line changes skip the type check and the review.
-Other agents' calls (agent_id is set, agent_type is not the lead) are never touched. It judges by the file's path only,
-never by the text of a shell command.
+"""PreToolUse hook (Edit, Write, NotebookEdit) for the main conversation. While lanes of the repository exist (lane.sh
+new made them, lane.sh rm has not removed them all), the coordinator does not change program files: its one-line changes
+skip the type check and the review. Agents' calls (agent_id is set) are never touched. It judges by the file's path
+only, never by the text of a shell command.
 
 Lets through: documents (.md, .mdx, .txt, .rst) and files outside the checkout and outside the lanes' worktrees (reports,
 reviews, state). LEAN_DEV_FLOW_COORDINATOR=off turns it off. Anything unexpected means it says nothing; it never fails a
@@ -12,7 +11,6 @@ import glob, json, os, subprocess, sys
 
 DOCS = (".md", ".mdx", ".txt", ".rst")
 MARK = "lean-dev-flow-lanes"   # lane.sh new writes the lanes folder into this file in the git folder
-LEAD = "lean-dev-flow:lead"   # the lead agent of a plan follows the coordinator's rules
 TAIL = "（lean-dev-flow：還有 lane 時才擋，都 lane.sh rm 之後不再擋；關閉：LEAN_DEV_FLOW_COORDINATOR=off）"
 
 
@@ -62,7 +60,7 @@ def main():
     if os.environ.get("LEAN_DEV_FLOW_COORDINATOR", "").strip().lower() in ("off", "0", "false", "no"):
         return
     call = json.load(sys.stdin)
-    if not isinstance(call, dict) or call.get("agent_id") and call.get("agent_type") != LEAD:
+    if not isinstance(call, dict) or call.get("agent_id"):
         return
     why = refuse(call.get("tool_name"), call.get("tool_input") or {}, call.get("cwd") or os.getcwd())
     if why:

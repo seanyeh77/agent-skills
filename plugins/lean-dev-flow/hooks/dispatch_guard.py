@@ -1,34 +1,30 @@
 #!/usr/bin/env python3
-"""PreToolUse hook on Agent, for the main conversation and for the lead agent (lean-dev-flow:lead, which stands in for
-the coordinator; other agents' calls are left alone). Before a new agent starts it checks what nobody remembers
-to check in the middle of the work:
+"""PreToolUse hook on Agent, for the main conversation (agents' calls are left alone). Before a new agent starts it checks
+what nobody remembers to check in the middle of the work:
 
   usage     the status line wrote the account's rate limits to <config>/lean-dev-flow-usage.json (templates/statusline.sh).
             90% or more of the 5-hour or 7-day window: no new builder (an agent cut off half way costs more than
             waiting). 75% or more: said once. No file, an old file or a window that has reset: silence.
-  context   300k tokens or more in this conversation (the lead: in its own transcript): no new builder; finish what
-            runs, `lane.sh status`, hand over.
-  brief     an agent of this plugin needs a block that `lane.sh` prints (new, review, retro: the line report:).
+  context   300k tokens or more in this conversation: no new builder; finish what runs, `lane.sh status`, hand over.
+  brief     an agent of this plugin needs a block that `lane.sh` prints (new, review: the line report:).
   version   said once: this conversation loaded an older copy of the plugin than is installed now.
   repo      said once per repository: the brief's lane block (worktree:) is in another repository than this
             conversation's project, whose hooks and deny rules still govern every command there, its commits too.
 
-A builder is lean-dev-flow:implementer or lean-dev-flow:lead, or an agent from elsewhere whose brief holds a lane block
-(branch: lane-...): it will write code. Reviewers, fixers, the retro agent and agents that only read are never refused
+A builder is lean-dev-flow:implementer, or an agent from elsewhere whose brief holds a lane block
+(branch: lane-...): it will write code. Reviewers, fixers and agents that only read are never refused
 for usage or context: they finish work that is already paid for, or write no code.
 LEAN_DEV_FLOW_DISPATCH=off turns it off; LEAN_DEV_FLOW_USAGE=75,90 and LEAN_DEV_FLOW_CONTEXT_STOP=300000 set the numbers.
 Anything unexpected means it says nothing; it never fails."""
 import hashlib, json, os, re, subprocess, sys, tempfile, time
 
 CONFIG = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
-LEAD = "lean-dev-flow:lead"
 TAIL = 2_000_000          # bytes read from the end of the transcript; one line can be an image
 KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 
 
-def size_now(path, agent=False):
-    """Tokens the last reply was given: of the main conversation, or with agent=True of the agent whose own transcript
-    this is (all its lines are marked isSidechain). None if not found. The transcript is an internal format."""
+def size_now(path):
+    """Tokens the last reply of the main conversation was given, or None if not found. The transcript is an internal format."""
     with open(path, "rb") as f:
         f.seek(0, os.SEEK_END)
         f.seek(max(0, f.tell() - TAIL))
@@ -41,24 +37,12 @@ def size_now(path, agent=False):
         except ValueError:
             continue                     # the first line of the tail is usually cut
         msg = d.get("message")
-        if d.get("type") != "assistant" or (d.get("isSidechain") and not agent) or not isinstance(msg, dict):
+        if d.get("type") != "assistant" or d.get("isSidechain") or not isinstance(msg, dict):
             continue
         n = sum((msg.get("usage") or {}).get(k) or 0 for k in KEYS)
         if n:                            # replies made up locally (an API error) have zeros
             return n
     return None
-
-
-def own_transcript(call):
-    """(path, agent) of the caller's own transcript. An agent's is <session transcript without .jsonl>/subagents/
-    agent-<agent_id>.jsonl (seen on disk); a path that already names that file is used as it is."""
-    path, agent = call["transcript_path"], call.get("agent_id")
-    if not agent:
-        return path, False
-    name = "agent-%s.jsonl" % re.sub(r"[^\w-]", "", str(agent))
-    if os.path.basename(path) == name:
-        return path, True
-    return os.path.join(os.path.splitext(path)[0], "subagents", name), True
 
 
 def usage():
@@ -131,12 +115,12 @@ def main():
     if os.environ.get("LEAN_DEV_FLOW_DISPATCH", "").strip().lower() in ("off", "0", "false", "no"):
         return
     call = json.load(sys.stdin)
-    if call.get("agent_id") and call.get("agent_type") != LEAD or call.get("tool_name") != "Agent":
+    if call.get("agent_id") or call.get("tool_name") != "Agent":
         return
     args = call.get("tool_input") or {}
     kind, brief, session = args.get("subagent_type") or "", args.get("prompt") or "", str(call.get("session_id"))
     ours = kind.startswith("lean-dev-flow:")
-    builds = kind.endswith((":implementer", ":lead")) or not ours and bool(re.search(r"branch:\s+lane-", brief))
+    builds = kind.endswith(":implementer") or not ours and bool(re.search(r"branch:\s+lane-", brief))
     warn, stop = (float(x) for x in (os.environ.get("LEAN_DEV_FLOW_USAGE") or "75,90").split(","))
     deny, say = [], []
 
@@ -146,7 +130,7 @@ def main():
     elif used is not None and used >= warn and once(session, "usage"):
         say.append("額度已用 %d%%：剩下的工作排優先順序，先問使用者要不要等重置；到 %d%% 會擋下新的實作代理。" % (used, stop))
     try:
-        size = size_now(*own_transcript(call))
+        size = size_now(call["transcript_path"])
     except Exception:
         size = None
     limit = int(os.environ.get("LEAN_DEV_FLOW_CONTEXT_STOP") or 300_000)

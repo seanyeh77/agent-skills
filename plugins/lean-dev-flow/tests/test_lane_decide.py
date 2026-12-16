@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """python3 test_lane_decide.py: lane.sh decide makes a decision file with every part of a 決定單, and decide --print
 prints the 決定單 from the files, or nothing at all when one of them has a part missing or empty."""
-import json, os, shutil, subprocess, sys, tempfile, unittest
-os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
+import os, shutil, subprocess, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LANE = os.path.join(HERE, "..", "skills", "lean-dev-flow", "scripts", "lane.sh")
-ASK = os.path.join(HERE, "..", "hooks", "plain_ask.py")
-ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "LEAN_DEV_FLOW_ASK": "", "LEAN_DEV_FLOW_ASK_ALLOW": ""}
+ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull}
 PARTS = ("情況", "選項", "建議", "不決定的話", "同意後我會做到")
 
 FILLED = {
@@ -50,12 +48,6 @@ class Decide(unittest.TestCase):
     def print_(self, *paths, want=0):
         return self.run_('bash "$LANE" decide --print ' + " ".join("'%s'" % p for p in paths), want)
 
-    def ask(self, msg):
-        r = subprocess.run([sys.executable, ASK], input=json.dumps({"session_id": "s", "last_assistant_message": msg}),
-                           capture_output=True, text=True, env=ENV)
-        self.assertEqual((r.returncode, r.stderr), (0, ""))
-        return r.stdout
-
     def test_a_new_file_has_every_part_and_keeps_lines_1_and_2(self):
         path = self.new("美元成本用哪天的匯率")
         with open(path, encoding="utf-8") as f:
@@ -81,16 +73,6 @@ class Decide(unittest.TestCase):
             "",
             "同意後我會做到：實作 → 合併到本機主幹（可退回）；不推送、不部署。",
             "全部照建議就回「照建議」。", ""]))
-
-    def test_the_printed_sheet_passes_plain_ask(self):
-        one = self.new("美元成本用哪天的匯率", FILLED)
-        two = self.new("卡片沒有帳單時", {**FILLED, "同意後我會做到": "只實作，不合併。"})
-        for paths in ((one,), (one, two)):
-            sheet = self.print_(*paths).stdout
-            self.assertEqual(self.ask("## 交付\n完成。\n\n" + sheet), "", sheet)
-            # the same sheet without its scope lines is sent back: the check looks at them
-            cut = "\n".join(l for l in sheet.splitlines() if not l.startswith("同意"))
-            self.assertIn("同意後", self.ask(cut), cut)
 
     def test_two_files_one_sheet(self):
         one = self.new("一", FILLED)

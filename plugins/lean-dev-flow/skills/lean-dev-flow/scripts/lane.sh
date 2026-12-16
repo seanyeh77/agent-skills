@@ -8,7 +8,6 @@
 #   lane.sh merge [--no-review WHY] [--no-check WHY] NAME...   merges here: a head whose review says 擋合併 0 and whose check passes; undoes a conflict
 #   lane.sh status                              one line per lane with the next command, overlaps, merges without review or by hand; saved as status.md
 #   lane.sh decide TITLE [--affects PATH...] | --print FILE...   makes the decision file <decisions>/<slug>.md (待決定), prints its path, commits nothing | prints the 決定單 of the files, or exits 1 naming the empty fields
-#   lane.sh retro                               writes retro/facts.md (retro_facts.py), prints the block and the line to start the retro agent
 # --copy takes an ignored file or folder of this checkout along, such as node_modules. A real copy: a link is not matched
 # by the pattern "node_modules/". Do not copy a Python venv, it contains its own path.
 # Each block names a report file in the lane folder: the agent writes its hand-back there too, so it survives a stalled session.
@@ -28,10 +27,9 @@
 # "new" names the lanes folder in the repository's git folder (lean-dev-flow-lanes): the plugin's hook finds the lanes there.
 # Lanes are in ${LANE_ROOT:-~/.cache/lanes}, outside the session's shared temp folder. Ports start at ${LANE_PORT:-4300}.
 # rm keeps report.md, handback.md, review-*.md and check-*.ok of a lane it removes in archive/<name>-<YYYYmmdd-HHMMSS>/
-# (times kept), so a retro still reads them. retro gives retro_facts.py --since: the time of the last retro (retro/last,
-# written when retro ends), else $root/since; and with --lanes the lanes folders of the other repositories in the same
-# LANE_ROOT (retro_facts.py lists only those where something moved since then).
-# No lane is named like what lane.sh keeps in the lanes folder (archive, retro, since, ...: the list is in bad_name);
+# (times kept), so they can still be read after the lane is gone.
+# No lane is named like what lane.sh keeps in the lanes folder (archive, since, ...: the list is in bad_name; retro is
+# the folder older versions wrote);
 # new, rm and every command that takes a lane name refuse them.
 # Trust: an agent can write in its lane folder, so it could write a review file or a check-<head>.ok itself. lane.sh trusts
 # them: the agents are helpers that make mistakes, not adversaries; these files catch mistakes, they do not stop an attack.
@@ -523,42 +521,6 @@ merge(){
   if [ -n "$check" ]; then echo "next: lane.sh rm $*"; else echo "next: run the project's checks, then lane.sh rm $*"; fi
 }
 
-retro(){ # the facts for a retro agent, and its block
-  local facts prev= f stamp now since= from d others=()
-  [ $# = 0 ] || usage
-  now=$(date +%s)   # written to retro/last at the end: what moves while the facts are made is in the next retro too
-  # retro_facts.py is the plugin's own; run as a script, python looks for imports beside it, not in this checkout
-  [ -f "$here/retro_facts.py" ] || die "$here/retro_facts.py: no such file, so no facts for a retro (this lean-dev-flow does not ship it)"
-  mkdir -p "$root/retro" && echo "$root" > "$common/lean-dev-flow-lanes"
-  facts=$root/retro/facts.md
-  for from in "$root/retro/last" "$root/since"; do # a file that cannot be read or holds no number: the next, else all
-    since=$(head -n 1 "$from" 2>/dev/null) || since=
-    [[ $since =~ ^[0-9]+$ ]] && break
-    [ ! -e "$from" ] || echo "lane.sh: $from holds no time, not used" >&2
-    since= from=
-  done
-  if [ -n "$since" ]; then echo "retro: since $(date -d "@$since" '+%F %T' 2>/dev/null || date -r "$since" '+%F %T') ($from; for an earlier time, edit it)" >&2
-  else echo "retro: since the start (no $root/retro/last or $root/since)" >&2; fi
-  for d in "$all"/*/; do # lanes folders of other repositories in the same LANE_ROOT
-    d=${d%/}
-    [ "$d" != "$root" ] && [ -d "$d" ] && others+=("$d")
-  done
-  python3 "$here/retro_facts.py" --out "$facts" ${since:+--since "@$since"} --lanes "$root" ${others[@]+"${others[@]}"} >&2 || die "retro_facts.py failed (its output is above): no retro block"
-  [ -s "$facts" ] || die "retro_facts.py wrote nothing to $facts: no retro block"
-  for f in "$root"/retro/root-cause*.md; do
-    if [ -f "$f" ] && { [ -z "$prev" ] || [ "$f" -nt "$prev" ]; }; then prev=$f; fi
-  done
-  stamp=$(date +%Y%m%d-%H%M)
-  cat <<EOF | tee "$root/retro/brief-$stamp.md"
-retro (read only: write nothing but the report)
-  facts:    $facts (add the coordinator's observations, at most 15 lines, before dispatching)
-  previous: ${prev:-none}
-  report:   $root/retro/root-cause-$stamp.md
-EOF
-  echo "dispatch: start an agent in the background with subagent_type lean-dev-flow:retro, its brief the whole of $root/retro/brief-$stamp.md"
-  echo "$now" > "$root/retro/last"
-}
-
 by_hand(){ # merges of a lane branch into HEAD made since lane.sh keeps merges.log ($root/since), but not by lane.sh merge
   local since sha t p1 p2 rest tree n tip line
   since=$(cat "$root/since" 2>/dev/null) || return 0
@@ -611,4 +573,4 @@ status(){
   echo "saved to $out: a new conversation continues from this file"
 }
 
-case ${1:-} in new) shift; new "$@" ;; decide) shift; decide "$@" ;; review) shift; review "$@" ;; retro) shift; retro "$@" ;; merge) shift; merge "$@" ;; status) shift; status "$@" ;; rm) shift; remove "$@" ;; overlap) shift; overlap "$@" ;; *) usage ;; esac
+case ${1:-} in new) shift; new "$@" ;; decide) shift; decide "$@" ;; review) shift; review "$@" ;; merge) shift; merge "$@" ;; status) shift; status "$@" ;; rm) shift; remove "$@" ;; overlap) shift; overlap "$@" ;; *) usage ;; esac

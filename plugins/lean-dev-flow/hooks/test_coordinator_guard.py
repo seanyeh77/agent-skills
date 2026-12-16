@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""python3 test_coordinator_guard.py: while a lane exists, the main conversation (and the lead agent) does not change
+"""python3 test_coordinator_guard.py: while a lane exists, the main conversation does not change
 program files; documents, files outside the repository, shell commands, other agents and repositories without lanes are
 left alone."""
 import json, os, shutil, subprocess, sys, tempfile, unittest
@@ -72,9 +72,7 @@ class Guard(unittest.TestCase):
         self.assertIsNone(self.ask("Edit", file_path=self.repo + "/src/x.ts", agent_id="a1"))
         self.assertIsNone(self.ask("Edit", file_path=self.repo + "/src/x.ts", agent_id="a1", agent_type="lean-dev-flow:implementer"))
         self.assertIsNone(self.ask("Edit", file_path=self.repo + "/src/x.ts", agent_id="a1", agent_type="general-purpose"))
-        why = self.ask("Edit", file_path=self.repo + "/src/x.ts", agent_id="a1", agent_type="lean-dev-flow:lead")
-        self.assertIsNotNone(why)                                         # the lead stands in for the coordinator
-        self.assertIsNone(self.ask("Write", file_path=self.repo + "/docs/plan.md", agent_id="a1", agent_type="lean-dev-flow:lead"))
+        self.assertIsNone(self.ask("Edit", file_path=self.repo + "/src/x.ts", agent_id="a1", agent_type="lean-dev-flow:lead"))
         for off in ("off", "0", "false", "OFF"):
             self.assertIsNone(self.ask("Edit", file_path=self.repo + "/src/x.ts", env={"LEAN_DEV_FLOW_COORDINATOR": off}))
         self.assertIsNotNone(self.ask("Edit", file_path=self.repo + "/src/x.ts", env={"LEAN_DEV_FLOW_COORDINATOR": "on"}))

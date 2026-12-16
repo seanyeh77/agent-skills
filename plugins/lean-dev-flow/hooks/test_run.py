@@ -41,7 +41,7 @@ class Launcher(unittest.TestCase):
         with open(os.path.join(self.dir, "plugins", "installed_plugins.json"), "w") as f:
             json.dump({"version": 2, "plugins": {"lean-dev-flow@market": entries}}, f)
 
-    def launch(self, root, event="Stop", cwd=None):
+    def launch(self, root, event="PreToolUse", cwd=None):
         env = {**os.environ, "CLAUDE_CONFIG_DIR": self.dir, "CLAUDE_PLUGIN_ROOT": root}
         if root is None:
             del env["CLAUDE_PLUGIN_ROOT"]
@@ -51,32 +51,32 @@ class Launcher(unittest.TestCase):
         return r.stdout
 
     def test_runs_the_newest_install(self):
-        self.assertIn("2.0.0 Stop {}", self.launch(os.path.join(self.cache, "1.0.0")))
+        self.assertIn("2.0.0 PreToolUse {}", self.launch(os.path.join(self.cache, "1.0.0")))
 
     def test_highest_version_whatever_the_order(self):
         self.install("10.0.0", "2.0.0")
-        self.assertIn("10.0.0 Stop", self.launch(os.path.join(self.cache, "1.0.0")))
+        self.assertIn("10.0.0 PreToolUse", self.launch(os.path.join(self.cache, "1.0.0")))
         self.install("2.0.0", "10.0.0")
-        self.assertIn("10.0.0 Stop", self.launch(os.path.join(self.cache, "1.0.0")))
+        self.assertIn("10.0.0 PreToolUse", self.launch(os.path.join(self.cache, "1.0.0")))
 
     def test_project_scope_only_in_its_folder(self):
         here, other = os.path.join(self.dir, "a"), os.path.join(self.dir, "b")
         os.makedirs(os.path.join(here, "sub"))
         os.makedirs(other)
         self.install("2.0.0", ("10.0.0", here))
-        self.assertIn("10.0.0 Stop", self.launch(os.path.join(self.cache, "1.0.0"), cwd=os.path.join(here, "sub")))
-        self.assertIn("2.0.0 Stop", self.launch(os.path.join(self.cache, "1.0.0"), cwd=other))
+        self.assertIn("10.0.0 PreToolUse", self.launch(os.path.join(self.cache, "1.0.0"), cwd=os.path.join(here, "sub")))
+        self.assertIn("2.0.0 PreToolUse", self.launch(os.path.join(self.cache, "1.0.0"), cwd=other))
 
     def test_project_scope_not_in_a_neighbour_with_the_same_start(self):
         here = os.path.join(self.dir, "proj")
         os.makedirs(here)
         os.makedirs(here + "2")
         self.install("2.0.0", ("10.0.0", here))
-        self.assertIn("2.0.0 Stop", self.launch(os.path.join(self.cache, "1.0.0"), cwd=here + "2"))
+        self.assertIn("2.0.0 PreToolUse", self.launch(os.path.join(self.cache, "1.0.0"), cwd=here + "2"))
 
     def test_never_older_than_the_loaded_one(self):
         self.install("2.0.0")
-        self.assertIn("10.0.0 Stop", self.launch(os.path.join(self.cache, "10.0.0")))
+        self.assertIn("10.0.0 PreToolUse", self.launch(os.path.join(self.cache, "10.0.0")))
 
     def test_no_plugin_root_runs_nothing_from_the_project(self):
         # Without the variable the folder would be "", and hooks/run.py would be read from the user's project.
@@ -94,12 +94,12 @@ class Launcher(unittest.TestCase):
     def test_own_copy_when_not_installed_from_a_marketplace(self):
         own = os.path.join(self.dir, "work", "lean-dev-flow")
         shutil.copytree(os.path.join(self.cache, "1.0.0"), own)
-        self.assertIn("1.0.0 Stop", self.launch(own))
+        self.assertIn("1.0.0 PreToolUse", self.launch(own))
 
     def test_own_copy_when_the_list_is_broken(self):
         with open(os.path.join(self.dir, "plugins", "installed_plugins.json"), "w") as f:
             f.write("{")
-        self.assertIn("1.0.0 Stop", self.launch(os.path.join(self.cache, "1.0.0")))
+        self.assertIn("1.0.0 PreToolUse", self.launch(os.path.join(self.cache, "1.0.0")))
 
     def test_files_of_the_project_are_not_imported(self):
         # Hooks run in the user's project: a json.py there must not run (python -c would put the folder first on sys.path).
@@ -107,9 +107,9 @@ class Launcher(unittest.TestCase):
         os.makedirs(project)
         with open(os.path.join(project, "json.py"), "w") as f:
             f.write("open(%r, 'w').close()\n" % os.path.join(self.dir, "hijacked"))
-        r = subprocess.run(["bash", "-c", command("Stop")], input="{}", capture_output=True, text=True, cwd=project,
+        r = subprocess.run(["bash", "-c", command("PreToolUse")], input="{}", capture_output=True, text=True, cwd=project,
                            env={**os.environ, "CLAUDE_CONFIG_DIR": self.dir, "CLAUDE_PLUGIN_ROOT": os.path.join(self.cache, "1.0.0")})
-        self.assertIn("2.0.0 Stop", r.stdout)
+        self.assertIn("2.0.0 PreToolUse", r.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.dir, "hijacked")))
 
     def test_nothing_runnable_is_silent(self):
@@ -119,7 +119,7 @@ class Launcher(unittest.TestCase):
         with open(os.path.join(HERE, "hooks.json"), encoding="utf-8") as f:
             events = json.load(f)["hooks"]
         self.assertEqual(set(events), set(run.TABLE))
-        self.assertEqual({command(e).replace(" %s 2>" % e, " EVENT 2>") for e in events}, {command("Stop").replace(" Stop 2>", " EVENT 2>")})
+        self.assertEqual({command(e).replace(" %s 2>" % e, " EVENT 2>") for e in events}, {command("PreToolUse").replace(" PreToolUse 2>", " EVENT 2>")})
 
 
 class Run(unittest.TestCase):
@@ -134,9 +134,8 @@ class Run(unittest.TestCase):
         self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertIsNone(self.call("PreToolUse", {"tool_name": "Read", "session_id": "s", "tool_input": {"command": "sleep 9 &"}}))
 
-    def test_stop_and_sources(self):
-        msg = "## 需要你決定：1 件\n**1. 用 `foo_bar` 和 `baz_qux` 還是 `x_y`？**\n"
-        self.assertEqual(self.call("Stop", {"session_id": "s", "last_assistant_message": msg})["decision"], "block")
+    def test_sources(self):
+        self.assertIsNone(self.call("Stop", {"session_id": "s", "last_assistant_message": "x"}))
         self.assertEqual(run.wanted("SessionStart", {"source": "compact"}), [])
         self.assertEqual(run.wanted("SessionStart", {"source": "resume"}), ["stale_skill"])
         self.assertEqual(run.wanted("PreToolUse", {"tool_name": "Bash"}), ["wait_guard"])
@@ -151,11 +150,9 @@ class Run(unittest.TestCase):
         self.assertEqual(run.merge("PreToolUse", [say("a"), ask, deny, deny2])["hookSpecificOutput"],
                          {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "no\n\nalso\n\na"})
         self.assertEqual(run.merge("PreToolUse", [ask])["hookSpecificOutput"]["permissionDecision"], "ask")
-        self.assertEqual(run.merge("Stop", [{"decision": "block", "reason": "x"}, {"decision": "block", "reason": "y"}]),
-                         {"decision": "block", "reason": "x\n\ny"})
         self.assertEqual(run.merge("PreToolUse", [say("a"), {"systemMessage": "m"}, say("b")]),
                          {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "a\n\nb"}, "systemMessage": "m"})
-        self.assertIsNone(run.merge("Stop", []))
+        self.assertIsNone(run.merge("PreToolUse", []))
         self.assertEqual(run.merge("PreToolUse", [{"systemMessage": "m"}, deny])["systemMessage"], "m")
 
     def test_each_hook_starts_as_if_alone(self):
@@ -176,7 +173,7 @@ class Run(unittest.TestCase):
                 os.environ.pop("KEEP", None)
 
     def test_bad_input(self):
-        r = subprocess.run([sys.executable, os.path.join(HERE, "run.py"), "Stop"], input="[", capture_output=True, text=True)
+        r = subprocess.run([sys.executable, os.path.join(HERE, "run.py"), "PreToolUse"], input="[", capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stdout), (0, ""))
 
     def test_every_hook_in_the_table_exists(self):
