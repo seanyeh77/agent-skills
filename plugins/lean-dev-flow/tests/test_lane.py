@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """python3 test_lane.py: lane.sh in a small repository; what must never happen is that work is deleted."""
-import json, os, re, shutil, socket, subprocess, tempfile, unittest
+import json, os, re, shutil, socket, subprocess, tempfile, time, unittest
 os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 LANE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "lean-dev-flow", "scripts", "lane.sh")
@@ -492,6 +492,87 @@ class Lane(unittest.TestCase):
         self.assertNotIn("merged by hand", self.sh('bash "$LANE" status'))
         self.sh("GIT_COMMITTER_DATE='2099-01-01T00:00:00' git merge -q --no-ff --no-edit lane-a")
         self.assertIn("merged by hand", self.sh('bash "$LANE" status'))
+
+    def test_a_decision_named_in_cjk_is_listed(self):
+        path = self.sh('bash "$LANE" decide "中文 標題"').strip()
+        self.assertEqual(os.path.basename(path), "中文-標題.md")
+        self.sh("sed -i '1s/.*/已決定：選A/' '%s'" % path)
+        with open(self.repo + "/docs/decisions/長.md", "w", encoding="utf-8") as f:   # longer than a pipe holds
+            f.write("已決定：長的\naffects: x\n" + "字" * 200_000 + "\n")
+        self.sh("git add -A && git commit -qm d")
+        a, = self.new("main a")
+        want = sorted(a["worktree"] + "/docs/decisions/" + n for n in ("中文-標題.md", "長.md"))
+        self.assertEqual(sorted(a["decisions"].split()), want)
+        self.assertEqual(sorted(self.read(os.path.dirname(a["report"]) + "/decisions").splitlines()), want)
+
+    def test_a_json_py_in_the_checkout_is_not_imported(self):
+        for name in ("json", "re"):
+            with open(self.repo + "/%s.py" % name, "w") as f:
+                f.write("open(%r, 'w').write('ran')\nraise SystemExit('PWNED')\n" % (self.top + "/pwned"))
+        self.sh("git add -A && git commit -qm planted")
+        self.dev({"check": "true", "decisions": "notes"})
+        self.assertTrue(self.sh('bash "$LANE" decide "t"').strip().endswith("/notes/t.md"))
+        a, = self.new("main a")
+        self.work(a)
+        self.reviewed(a)
+        self.assertNotIn("PWNED", self.sh('bash "$LANE" merge a'))
+        self.assertFalse(os.path.exists(self.top + "/pwned"))
+
+    def test_the_check_runs_on_the_head_that_is_merged(self):
+        self.dev({"check": "echo run >> ../count"})
+        a, = self.new("main a")
+        self.work(a)
+        self.work(a, "g")
+        self.reviewed(a)
+        tree, count = a["worktree"], self.lanes(a) + "/a/count"
+        for move in ("git checkout -q --detach HEAD~1", "git checkout -q --detach", "git checkout -q -b other"):
+            self.sh(move, cwd=tree)
+            out = self.sh('bash "$LANE" merge a', 1)
+            self.assertIn("nothing merged", out, move)
+            self.assertFalse(os.path.exists(count), move)                 # refused before the check ran
+            self.assertNotIn("lane-a", self.sh("git branch --merged main"), move)
+            self.sh("git checkout -q lane-a", cwd=tree)
+        self.dev({"check": "git checkout -q --detach HEAD~1"})          # moved by the check itself
+        out = self.sh('bash "$LANE" merge a', 1)
+        self.assertIn("after the check", out)
+        self.assertEqual([f for f in os.listdir(self.lanes(a) + "/a") if f.endswith(".ok")], [])
+        self.assertNotIn("lane-a", self.sh("git branch --merged main"))
+        self.sh("git checkout -q lane-a", cwd=tree)
+        self.dev({"check": "echo run >> ../count"})
+        self.sh('bash "$LANE" merge a')
+        self.assertIn("lane-a", self.sh("git branch --merged main"))
+
+    def test_a_check_python_cannot_print_stops_the_merge(self):
+        a, = self.new("main a")
+        self.work(a)
+        self.reviewed(a)
+        self.dev('{"check": "echo \\ud800"}')                          # a lone surrogate: valid JSON, not UTF-8
+        out = self.sh('bash "$LANE" merge a', 1)
+        self.assertNotIn("check:   none", out)
+        self.assertIn("dev.json", out)
+        self.assertNotIn("lane-a", self.sh("git branch --merged main"))
+
+    def test_merge_starts_the_log_of_merges_by_hand(self):
+        a, b = self.new("main a b")
+        self.work(a)
+        self.work(b, "g")
+        self.reviewed(a)
+        os.remove(self.lanes(a) + "/since")                              # lanes made by an older lane.sh
+        self.sh('bash "$LANE" merge a')
+        since = self.read(self.lanes(a) + "/since").strip()
+        self.sh("GIT_COMMITTER_DATE='@%s +0000' git merge -q --no-ff --no-edit lane-b" % since)
+        time.sleep(1.1)                                                  # status, if it started the log, would start it later
+        self.assertIn("Merge branch 'lane-b'", self.sh('bash "$LANE" status').split("merged by hand", 1)[1])
+
+    def test_a_fast_forward_by_hand_is_named(self):
+        a, b, c = self.new("main a b c")
+        self.work(a)
+        self.work(b, "g")
+        self.sh("git merge -q --ff-only lane-a")                          # no merge commit
+        out = self.sh('bash "$LANE" status')
+        self.assertIn("lane-a fast-forward", out.split("merged by hand", 1)[1])
+        self.assertNotIn("lane-b", out.split("merged by hand", 1)[1])
+        self.assertNotIn("lane-c", out.split("merged by hand", 1)[1])    # no commit: its tip is the base
 
     def conflict(self, lane, path):
         self.work(lane, path)

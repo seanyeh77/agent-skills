@@ -22,6 +22,8 @@
 # Merges by lane.sh are kept in merges.log; status names the merges of a lane branch made since then without it.
 # "new" names the lanes folder in the repository's git folder (lean-dev-flow-lanes): the plugin's hook finds the lanes there.
 # Lanes are in ${LANE_ROOT:-~/.cache/lanes}, outside the session's shared temp folder. Ports start at ${LANE_PORT:-4300}.
+# Trust: an agent can write in its lane folder, so it could write a review file or a check-<head>.ok itself. lane.sh trusts
+# them: the agents are helpers that make mistakes, not adversaries; these files catch mistakes, they do not stop an attack.
 set -euo pipefail
 die(){ echo "lane.sh: $*" >&2; exit 1; }
 usage(){ sed -n -e '2s/^# *//p' -e '3,20{/^#   lane\.sh /s/^# *//p;}' "$0" >&2; exit 1; }
@@ -34,7 +36,9 @@ root=$all/$project-$(printf %s "$common" | git hash-object --stdin | cut -c1-6)
 
 devjson(){ # prints the text of key $1 in dev.json at the top of this checkout. Exit 1: no dev.json or no such key.
   # Exit 2, saying why: the file cannot be read or the value is not text. Callers stop on 2 (st=0; v=$(devjson K) || st=$?).
-  python3 -c '
+  # Only exit 10 of python means "no key": anything it did not expect (a traceback, no python3) stops the caller.
+  # -I: a json.py in this checkout is not imported.
+  python3 -I -c '
 import json, sys
 def bad(why):
     print("lane.sh: %s: %s" % (sys.argv[1], why), file=sys.stderr)
@@ -43,17 +47,21 @@ try:
     with open(sys.argv[1], encoding="utf-8") as f:
         d = json.load(f)
 except FileNotFoundError:
-    sys.exit(1)
+    sys.exit(10)
 except Exception as e:
     bad(e)
 if not isinstance(d, dict):
     bad("not a JSON object")
 if sys.argv[2] not in d:
-    sys.exit(1)
+    sys.exit(10)
 v = d[sys.argv[2]]
 if not isinstance(v, str) or not v.strip():
     bad("\"%s\" must be a text that is not empty" % sys.argv[2])
-print(v)' "$repo/dev.json" "$1" || return $(( $? == 1 ? 1 : 2 ))
+try:
+    v.encode("utf-8")
+except UnicodeError as e:
+    bad("\"%s\": %s" % (sys.argv[2], e))
+print(v)' "$repo/dev.json" "$1" || return $(( $? == 10 ? 1 : 2 ))
 }
 
 decisions_dir(){ # the decisions folder, relative to the top of the checkout
@@ -67,12 +75,13 @@ decisions_dir(){ # the decisions folder, relative to the top of the checkout
 }
 
 decided(){ # the decision files in commit $1 whose first line is 已決定 (decided, not yet done), one path per line
-  local d=$1 dir=$2 p
-  git ls-tree --name-only "$d" -- "$dir/" | while IFS= read -r p; do
+  local d=$1 dir=$2 p first
+  # -z: a name that is not ASCII comes as it is, not quoted ("\344..."), so git cat-file finds it
+  git ls-tree -z --name-only "$d" -- "$dir/" | while IFS= read -r -d '' p; do
     case $p in *.md) ;; *) continue ;; esac
-    git show "$d:$p" | head -n 1 | grep -qE '^已決定[：:]' && echo "$p"
+    first=$(git cat-file blob "$d:$p" | head -n 1) || [ -n "$first" ] || die "cannot read $p in ${d:0:12}"   # a long file: head ends git early (SIGPIPE)
+    case $first in 已決定：*|已決定:*) echo "$p" ;; esac
   done
-  return 0
 }
 
 decide(){
@@ -85,7 +94,7 @@ decide(){
   done
   [ -n "${title// }" ] || usage
   dir=$(decisions_dir)
-  python3 -c '
+  python3 -I -c '
 import os, re, sys
 top, folder, title, *affects = sys.argv[1:]
 slug = re.sub(r"-+", "-", "".join(c if c.isalnum() else "-" for c in title)).strip("-")[:60].strip("-")
@@ -256,16 +265,26 @@ EOF
   done
 }
 
+same_tree(){ # the lane's worktree is on branch lane-$1 at commit $2, so the check runs the code that is merged
+  local n=$1 head=$2 when=$3 at on
+  at=$(git -C "$root/$n/tree" rev-parse -q --verify HEAD) || at=
+  on=$(git -C "$root/$n/tree" symbolic-ref -q HEAD) || on="no branch"
+  [ "$at" = "$head" ] && [ "$on" = "refs/heads/lane-$n" ] \
+    || die "lane $n: $root/$n/tree is at ${at:0:12} on $on $when the check, not at ${head:0:12} on lane-$n, nothing merged: git -C $root/$n/tree switch lane-$n, then merge again"
+}
+
 run_check(){ # runs dev.json's check $2 in lane $1's worktree for commit $3, unless a pass of the same command for it is kept
   local n=$1 cmd=$2 head=$3 ok log
   ok=$root/$n/check-${head:0:12}.ok; log=$root/$n/check-${head:0:12}.log
   if [ -s "$ok" ] && [ "$(head -n 1 "$ok")" = "$cmd" ]; then echo "check $n ${head:0:12}: passed before ($ok)"; return 0; fi
+  same_tree "$n" "$head" before
   echo "check $n ${head:0:12}: $cmd"
   if ! (cd "$root/$n/tree" && TMPDIR=$root/$n/tmp bash -c "$cmd") > "$log" 2>&1; then
     tail -n 20 "$log" | sed 's/^/  /' >&2
     die "lane $n: the check failed on ${head:0:12} (all of it: $log), nothing merged. Send a fixer into $root/$n/tree. Not code: lane.sh merge --no-check WHY $n"
   fi
   [ "$(git rev-parse "lane-$n")" = "$head" ] || die "lane $n: a commit came in while the check ran, nothing merged: lane.sh review $n, then merge again"
+  same_tree "$n" "$head" after
   printf '%s\n%s\n' "$cmd" "$(date -u +%FT%TZ)" > "$ok"
 }
 
@@ -300,6 +319,7 @@ merge(){
   into=$(git symbolic-ref -q --short HEAD) || die "not on a branch"
   [ -z "$(git status --porcelain --untracked-files=no)" ] || die "uncommitted changes in this checkout: commit or stash them first"
   mkdir -p "$root"
+  [ -s "$root/since" ] || date +%s > "$root/since"
   mkdir "$root/merge.lock" 2>/dev/null || die "another lane.sh merge runs now (if none does: rmdir $root/merge.lock)"
   trap 'rmdir "$root/merge.lock" 2>/dev/null' EXIT
   if [ -z "$nocheck" ]; then
@@ -345,13 +365,25 @@ merge(){
 }
 
 by_hand(){ # merges of a lane branch into HEAD made since lane.sh keeps merges.log ($root/since), but not by lane.sh merge
-  local since sha t p1 p2 rest
+  local since sha t p1 p2 rest tree n tip line
   since=$(cat "$root/since" 2>/dev/null) || return 0
   git log --first-parent --merges -n 500 --format='%H %ct %P' HEAD | while read -r sha t p1 p2 rest; do
     [ "$t" -ge "$since" ] || continue
     grep -qF " $sha " "$root/merges.log" 2>/dev/null && continue
     [ -n "$(git for-each-ref --points-at "$p2" --format=x 'refs/heads/lane-*')" ] || git log -1 --format=%s "$sha" | grep -q 'lane-' || continue
     echo "${sha:0:12} $(git log -1 --format=%s "$sha")"
+  done
+  # a fast-forward (git merge lane-x when HEAD had not moved on) makes no merge commit: the lane's own commits are then on
+  # HEAD's first-parent line, where lane.sh merge (--no-ff) never puts them
+  line=$(git rev-list --first-parent -n 500 HEAD)
+  for tree in "$root"/*/tree; do
+    [ -d "$tree" ] || continue
+    n=$(basename "$(dirname "$tree")")
+    tip=$(git rev-parse -q --verify "refs/heads/lane-$n") || continue
+    [ "$tip" != "$(cat "$root/$n/base" 2>/dev/null)" ] || continue
+    grep -qxF "$tip" <<< "$line" || continue
+    grep -qF " $n ${tip:0:12}" "$root/merges.log" 2>/dev/null && continue
+    echo "${tip:0:12} lane-$n fast-forward (no merge commit): $(git log -1 --format=%s "$tip")"
   done
 }
 
