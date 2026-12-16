@@ -124,6 +124,9 @@ class Decide(unittest.TestCase):
         with open(notitle, "w", encoding="utf-8") as f:
             f.write(text)
         self.assertIn("沒有標題", self.print_(notitle, want=1).stderr)
+        with open(notitle, "w", encoding="utf-8") as f:              # a # line inside a part is not the title
+            f.write(text.replace("## 情況\n", "## 情況\n# 小標\n"))
+        self.assertIn("沒有標題", self.print_(notitle, want=1).stderr)
         twice = self.new("兩次", FILLED, extra="\n## 建議\nB\n")
         self.assertIn("「建議」出現兩次", self.print_(twice, want=1).stderr)
         r = self.print_(self.repo + "/no-such.md", want=1)
