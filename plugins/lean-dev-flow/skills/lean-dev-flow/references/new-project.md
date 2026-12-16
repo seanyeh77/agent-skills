@@ -27,6 +27,7 @@ cp -rn <skill 資料夾>/templates/. <專案>/
 6. 自己寫執行腳本時照 `run_tests.py` 的做法：沒列進清單、沒回報、跳過或 0 項檢查，都算失敗。分組同時跑時，慢的先跑，每次列出最慢的幾個檔案。啟動的東西都帶這次執行的標記，用自己的標籤和暫存目錄，中斷時全部停掉；被強制結束留下的，下次開始時清掉。
 7. 有金額、權限這類判斷邏輯時，用 `scripts/mutate.py` 檢查測試，並把清單檔提交進專案：改到同一個檔案時直接重跑。需要先安裝套件的專案加 `--setup`。
 8. 推送用 `scripts/push.py`：測試過的那一版才會推，並檢查密鑰。還沒部署就先刪掉 `scripts/deploy.sh`。
+9. 提交前檢查放在 git 的 pre-commit：把 `templates/githooks/pre-commit`（複製後在專案的 `githooks/`）裡的 `check` 換成快速的型別、lint 指令，跑一次 `git config core.hooksPath githooks`。worktree 共用這個設定，lane 裡的提交也會跑。`git commit --no-verify` 會跳過它，由 `lane.sh merge` 合併前跑的 `dev.json` `check` 接住，所以 `check` 要包含這些檢查。不要用 Claude Code 的 PreToolUse hook 解析 Bash 指令來做：指令文字含那幾個字（grep、寫檔）就會誤擋，而且一段對話的 hook 管它所有的指令，在別的 repo 提交也被擋。
 
 ## 額度顯示（每台機器一次）
 

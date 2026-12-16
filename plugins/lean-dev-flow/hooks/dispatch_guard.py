@@ -10,13 +10,15 @@ to check in the middle of the work:
             runs, `lane.sh status`, hand over.
   brief     an agent of this plugin needs a block that `lane.sh` prints (new, review, retro: the line report:).
   version   said once: this conversation loaded an older copy of the plugin than is installed now.
+  repo      said once per repository: the brief's lane block (worktree:) is in another repository than this
+            conversation's project, whose hooks and deny rules still govern every command there, its commits too.
 
 A builder is lean-dev-flow:implementer or lean-dev-flow:lead, or an agent from elsewhere whose brief holds a lane block
 (branch: lane-...): it will write code. Reviewers, fixers, the retro agent and agents that only read are never refused
 for usage or context: they finish work that is already paid for, or write no code.
 LEAN_DEV_FLOW_DISPATCH=off turns it off; LEAN_DEV_FLOW_USAGE=75,90 and LEAN_DEV_FLOW_CONTEXT_STOP=300000 set the numbers.
 Anything unexpected means it says nothing; it never fails."""
-import json, os, re, sys, tempfile, time
+import hashlib, json, os, re, subprocess, sys, tempfile, time
 
 CONFIG = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
 LEAD = "lean-dev-flow:lead"
@@ -97,10 +99,32 @@ def versions(cwd):
 def once(session, what):
     mark = os.path.join(tempfile.gettempdir(), "lean-dev-flow-said-%d-%s-%s" % (
         os.getuid() if hasattr(os, "getuid") else 0, re.sub(r"[^\w-]", "", session), what))
-    if os.path.exists(mark):
+    try:   # O_EXCL: of two calls at the same moment only one says it
+        os.close(os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600))
+    except FileExistsError:
         return False
-    os.close(os.open(mark, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600))
     return True
+
+
+def common_dir(folder):
+    """The repository folder <folder> belongs to (git rev-parse --git-common-dir, absolute and real), or None."""
+    if not folder or not os.path.isdir(folder):
+        return None
+    r = subprocess.run(["git", "-C", folder, "rev-parse", "--git-common-dir"], capture_output=True, text=True, timeout=5,
+                       stdin=subprocess.DEVNULL, env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
+    out = r.stdout.strip()
+    return os.path.realpath(os.path.join(folder, out)) if r.returncode == 0 and out else None
+
+
+def other_repo(brief, call):
+    """The repository of the lane block's worktree when it is not this conversation's project, else None. The project
+    is CLAUDE_PROJECT_DIR (set for hooks), else the call's cwd; nothing found or git failing means None: never a guess."""
+    m = re.search(r"(?m)^\s*worktree:[ \t]+(\S.*?)\s*$", brief)
+    if not m:
+        return None
+    here = common_dir(os.environ.get("CLAUDE_PROJECT_DIR") or call.get("cwd"))
+    there = common_dir(m.group(1)) if here else None
+    return there if there and there != here else None
 
 
 def main():
@@ -134,6 +158,12 @@ def main():
         v = versions(os.path.realpath(call.get("cwd") or os.getcwd()))
         if v and once(session, "version"):
             say.append("這段對話載入的 lean-dev-flow 是 %s，已安裝的是 %s：新的代理定義和腳本在這段對話用不到。到交付點請使用者打 /reload-plugins 或重開 Claude Code（/clear 不會重新載入）。" % v)
+    except Exception:
+        pass
+    try:
+        repo = other_repo(brief, call)
+        if repo and once(session, "repo-" + hashlib.sha1(repo.encode()).hexdigest()[:16]):
+            say.append("工作在另一個 repo：這段對話的專案設定（hook、deny）會管所有指令，包括那個 repo 的 commit；確認它放行，或在那個 repo 開對話。（worktree 屬於 %s）" % repo)
     except Exception:
         pass
 
