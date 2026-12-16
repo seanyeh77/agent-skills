@@ -852,6 +852,9 @@ class Lane(unittest.TestCase):
             self.assertIn("name %s: lane.sh uses it in the lanes folder" % n, out)
             self.assertNotIn("lane-ok", self.sh("git branch"), n)                 # refused before anything is made
             self.assertEqual(len(self.sh("git worktree list").splitlines()), 1, n)
+        for n in ("../b", "-b", "b.c"):                                          # refused by name, not by git later
+            self.assertIn("name %s: letters, digits, - and _ only" % n, self.sh("bash \"$LANE\" new --no-plan t main ok '%s'" % n, 1))
+            self.assertIn("no lane %s: name %s: letters" % (n, n), self.sh("bash \"$LANE\" rm '%s'" % n, 1))
 
     def test_rm_of_a_reserved_name_keeps_the_archive(self):
         a, = self.new("main a")
