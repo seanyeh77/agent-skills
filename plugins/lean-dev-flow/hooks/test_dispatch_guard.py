@@ -51,7 +51,8 @@ class Dispatch(unittest.TestCase):
             "tool_input": {"subagent_type": kind, "prompt": prompt, "description": "x"}, **more})
         r = subprocess.run([sys.executable, HOOK], input=stdin, capture_output=True, text=True, env={
             **os.environ, "TMPDIR": self.dir, "CLAUDE_CONFIG_DIR": self.config, "CLAUDE_PLUGIN_ROOT": self.plugin,
-            "LEAN_DEV_FLOW_DISPATCH": "", "LEAN_DEV_FLOW_USAGE": "", "LEAN_DEV_FLOW_CONTEXT_STOP": "", **(env or {})})
+            "LEAN_DEV_FLOW_DISPATCH": "", "LEAN_DEV_FLOW_USAGE": "", "LEAN_DEV_FLOW_CONTEXT_STOP": "", "CLAUDE_PROJECT_DIR": "",
+            **(env or {})})
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         if not r.stdout:
             return None, ""
@@ -208,6 +209,94 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(self.call(agent_id="a1", agent_type="lean-dev-flow:implementer"), (None, ""))
         self.assertEqual(self.call(agent_id="a1", agent_type="general-purpose"), (None, ""))
         self.assertEqual(self.call(agent_id="a1", agent_type="lean-dev-flow:lead")[0], "deny")
+
+    def repo(self, name, worktree=None):
+        """A real git repository under the test folder; with worktree, also a linked worktree of it. Returns its folder."""
+        top = os.path.join(self.dir, name)
+        git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True,
+                                        env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
+        git("init", "-q", top)
+        git("-C", top, "commit", "-q", "--allow-empty", "-m", "init")
+        if worktree:
+            git("-C", top, "worktree", "add", "-q", "-b", "lane-" + name, os.path.join(self.dir, worktree))
+        return top
+
+    def lane(self, worktree):
+        return "lane a\n  worktree: %s\n  branch:   lane-a\n  report:   /x/a/report.md (write the hand-back here as well)\n" % worktree
+
+    def test_worktree_in_another_repo_is_said_once_per_repo(self):
+        here, there, third = self.repo("here"), self.repo("there", worktree="there-tree"), self.repo("third", worktree="third-tree")
+        what, said = self.call(prompt=self.lane(os.path.join(self.dir, "there-tree")), cwd=here)
+        self.assertEqual(what, "say")
+        self.assertIn("工作在另一個 repo", said)
+        self.assertIn(os.path.realpath(os.path.join(there, ".git")), said)
+        self.assertEqual(self.call(prompt=self.lane(os.path.join(self.dir, "there-tree")), cwd=here), (None, ""))   # once
+        self.assertEqual(self.call(prompt=self.lane(there), cwd=here), (None, ""))       # same repo, main folder: still once
+        self.assertEqual(self.call(prompt=self.lane(os.path.join(self.dir, "third-tree")), cwd=here)[0], "say")  # a new repo
+        self.assertEqual(self.call(prompt=self.lane(there), cwd=here, session_id="s2")[0], "say")      # a new conversation
+
+    def test_worktree_in_the_same_repo_is_silence(self):
+        here = self.repo("here", worktree="here-tree")
+        os.makedirs(os.path.join(here, "sub"))
+        for cwd in (here, os.path.join(here, "sub"), os.path.join(self.dir, "here-tree")):
+            self.assertEqual(self.call(prompt=self.lane(os.path.join(self.dir, "here-tree")), cwd=cwd), (None, ""), cwd)
+        link = os.path.join(self.dir, "link")                                  # another path to the same repo
+        os.symlink(here, link)
+        self.assertEqual(self.call(prompt=self.lane(os.path.join(self.dir, "here-tree")), cwd=link), (None, ""))
+        self.assertEqual(self.call(prompt=self.lane(here + "/"), cwd=here), (None, ""))
+
+    def test_the_project_dir_comes_before_cwd(self):
+        here, there = self.repo("here"), self.repo("there", worktree="there-tree")
+        tree = os.path.join(self.dir, "there-tree")
+        # the project is the other repo itself: cwd elsewhere does not matter
+        self.assertEqual(self.call(prompt=self.lane(tree), cwd=here, env={"CLAUDE_PROJECT_DIR": there}), (None, ""))
+        self.assertEqual(self.call(prompt=self.lane(tree), cwd=there, env={"CLAUDE_PROJECT_DIR": here})[0], "say")
+
+    def test_no_project_or_no_worktree_or_no_git_is_silence(self):
+        here, there = self.repo("here"), self.repo("there", worktree="there-tree")
+        tree = os.path.join(self.dir, "there-tree")
+        plain = os.path.join(self.dir, "plain")                                # a folder outside any repository
+        os.makedirs(plain)
+        nogit = os.path.join(self.dir, "nogit")                                # PATH without git: git cannot run
+        os.makedirs(nogit)
+        for name, more, env in (("no cwd, no project dir", {}, None), ("cwd not a repo", {"cwd": plain}, None),
+                                ("cwd missing", {"cwd": os.path.join(self.dir, "gone")}, None),
+                                ("project dir not a repo", {"cwd": here}, {"CLAUDE_PROJECT_DIR": plain}),
+                                ("git missing", {"cwd": here}, {"PATH": nogit})):
+            self.assertEqual(self.call(prompt=self.lane(tree), env=env, **more), (None, ""), name)
+        for worktree in (os.path.join(self.dir, "gone-tree"), plain):         # worktree missing, or not in a repo
+            self.assertEqual(self.call(prompt=self.lane(worktree), cwd=here), (None, ""), worktree)
+        self.assertEqual(self.call(prompt=BLOCK.replace("  worktree: /x/a/tree\n", ""), cwd=here), (None, ""))
+        self.assertEqual(self.call(prompt=self.lane(tree), cwd=here)[0], "say")   # none of the above used up the one time
+
+    def test_another_repo_changes_no_refusal_or_pass(self):
+        here, there = self.repo("here"), self.repo("there", worktree="there-tree")
+        tree = os.path.join(self.dir, "there-tree")
+        self.size(310_000)
+        what, said = self.call(prompt=self.lane(tree), cwd=here)               # still refused for size, and told
+        self.assertEqual(what, "deny")
+        self.assertIn("310k", said)
+        self.assertIn("工作在另一個 repo", said)
+        self.assertEqual(self.call("lean-dev-flow:reviewer", prompt=self.lane(tree), cwd=here), (None, ""))   # passes
+        self.size(20_000)
+        what, said = self.call(prompt="去做\n  worktree: %s\n" % tree, cwd=here, session_id="s3")   # no report: still refused
+        self.assertEqual(what, "deny")
+        self.assertIn("lane.sh new", said)
+
+    def test_two_calls_at_once_say_it_once(self):
+        here, there = self.repo("here"), self.repo("there", worktree="there-tree")
+        stdin = json.dumps({"session_id": "s4", "transcript_path": self.log, "tool_name": "Agent", "cwd": here,
+                            "tool_input": {"subagent_type": "lean-dev-flow:implementer", "prompt": self.lane(os.path.join(self.dir, "there-tree"))}})
+        env = {**os.environ, "TMPDIR": self.dir, "CLAUDE_CONFIG_DIR": self.config, "CLAUDE_PLUGIN_ROOT": self.plugin,
+               "LEAN_DEV_FLOW_DISPATCH": "", "LEAN_DEV_FLOW_USAGE": "", "LEAN_DEV_FLOW_CONTEXT_STOP": "", "CLAUDE_PROJECT_DIR": ""}
+        for _ in range(5):
+            procs = [subprocess.Popen([sys.executable, HOOK], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
+                     for _ in range(8)]
+            outs = [p.communicate(stdin)[0] for p in procs]
+            self.assertEqual(sum("工作在另一個 repo" in o for o in outs), 1, outs)
+            for name in os.listdir(self.dir):
+                if name.startswith("lean-dev-flow-said-"):
+                    os.remove(os.path.join(self.dir, name))
 
     def test_setting_and_anything_unexpected(self):
         self.usage(99)

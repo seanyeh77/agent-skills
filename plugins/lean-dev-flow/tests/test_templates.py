@@ -315,6 +315,52 @@ class Project(unittest.TestCase):
         self.deploy(1)
         self.assertEqual(self.live(), "old")
 
+    # --- githooks/pre-commit
+    def pre_commit(self, check):
+        p = os.path.join(self.dir, "githooks", "pre-commit")
+        with open(p) as f:
+            text = f.read()
+        self.assertEqual(text.count("\ncheck=''\n"), 1)
+        with open(p, "w") as f:
+            f.write(text.replace("\ncheck=''\n", "\ncheck='%s'\n" % check))
+
+    def head(self, where="."):
+        return self.sh("git -C %s rev-parse HEAD" % where).strip()
+
+    def test_pre_commit_stops_a_failing_check_here_and_in_a_worktree(self):
+        self.pre_commit("test ! -e broken")
+        self.commit()
+        self.sh("git config core.hooksPath githooks && git worktree add -q -b lane-x ../lane")
+        for where in (".", "../lane"):
+            before = self.head(where)
+            self.sh("cd %s && touch broken && git add -A" % where)
+            out = self.sh("cd %s && git commit -q -m bad" % where, want=1)
+            self.assertIn("檢查失敗（test ! -e broken）", out)
+            self.assertEqual(self.head(where), before, where)                   # nothing was committed
+            self.sh("cd %s && git rm -q --cached broken && rm broken && echo ok > ok && git add ok && git commit -q -m good" % where)
+            self.assertNotEqual(self.head(where), before, where)                # a passing check lets it through
+        self.sh("touch broken && git add -A && git commit -q --no-verify -m skipped")   # skipped: lane.sh merge's check catches it
+
+    def test_pre_commit_as_shipped_refuses_until_filled_in(self):
+        self.sh("git config core.hooksPath githooks && touch x && git add x")
+        before = self.head()
+        self.assertIn("check 還沒填", self.sh("git commit -q -m x", want=1))
+        self.assertEqual(self.head(), before)
+        other = os.path.join(self.top, "other")                                # another repository: not this hook's business
+        self.sh("git init -q %s && cd %s && touch y && git add y && git commit -q -m y" % (other, other))
+
+    def test_pre_commit_is_plain_sh_and_runnable(self):
+        p = os.path.join(TEMPLATES, "githooks", "pre-commit")
+        self.assertTrue(os.access(p, os.X_OK))
+        with open(p) as f:
+            self.assertEqual(f.readline(), "#!/bin/sh\n")
+        for shell in ("sh", "dash"):
+            if shutil.which(shell):
+                self.sh("%s -n %s" % (shell, p))
+        self.pre_commit("exit 7")
+        out = self.sh("githooks/pre-commit", want=1)
+        self.assertIn("檢查失敗", out)
+
 
 class DevJson(unittest.TestCase):
     def test_template_shows_every_key_lane_sh_reads(self):
@@ -323,6 +369,20 @@ class DevJson(unittest.TestCase):
         for key in ("lane_setup", "lane_probe", "check", "decisions"):
             self.assertIsInstance(c.get(key), str, key)
             self.assertTrue(c[key].strip(), key)
+
+
+class Named(unittest.TestCase):
+    def test_every_template_the_skill_names_exists(self):
+        skill = os.path.dirname(TEMPLATES)
+        docs = [os.path.join(skill, "SKILL.md")] + [os.path.join(skill, "references", n)
+                                                     for n in sorted(os.listdir(os.path.join(skill, "references"))) if n.endswith(".md")]
+        named = set()
+        for d in docs:
+            with open(d, encoding="utf-8") as f:
+                named |= set(re.findall(r"templates/[\w./-]*\w", f.read()))
+        self.assertIn("templates/githooks/pre-commit", named)
+        for n in sorted(named):     # the skill's templates, or the plugin's own (statusline.sh)
+            self.assertTrue(os.path.exists(os.path.join(skill, n)) or os.path.exists(os.path.join(skill, "..", "..", n)), n)
 
 
 if __name__ == "__main__":
