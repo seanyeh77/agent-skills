@@ -844,6 +844,31 @@ class Lane(unittest.TestCase):
         self.sh('bash "$LANE" rm a')
         self.assertEqual(len(self.archived(root)), 1)
 
+    RESERVED = ("archive", "retro", "since", "conflict-stop", "plan-review-x")   # what lane.sh itself keeps in the lanes folder
+
+    def test_new_refuses_the_names_lane_sh_uses_itself(self):
+        for n in self.RESERVED:
+            out = self.sh('bash "$LANE" new --no-plan t main ok %s' % n, 1)
+            self.assertIn("name %s: lane.sh uses it in the lanes folder" % n, out)
+            self.assertNotIn("lane-ok", self.sh("git branch"), n)                 # refused before anything is made
+            self.assertEqual(len(self.sh("git worktree list").splitlines()), 1, n)
+
+    def test_rm_of_a_reserved_name_keeps_the_archive(self):
+        a, = self.new("main a")
+        self.work(a)
+        self.sh("git merge -q lane-a")
+        root = self.lanes(a)
+        self.sh('bash "$LANE" rm a')
+        to, = self.archived(root)
+        # a lane named archive made before new refused the name: committed and merged, so rm would take it
+        self.sh("git worktree add -q -b lane-archive '%s/archive/tree' main" % root)
+        self.sh("git merge -q lane-archive")
+        for n in self.RESERVED:
+            self.assertIn("name %s: lane.sh uses it in the lanes folder" % n, self.sh('bash "$LANE" rm %s' % n, 1))
+            self.assertIn("name %s: lane.sh uses it in the lanes folder" % n, self.sh('bash "$LANE" review %s' % n, 1))
+        self.assertEqual(self.archived(root), sorted([to, "tree"]))
+        self.assertTrue(os.path.isfile(root + "/archive/" + to + "/report.md"))
+
     def test_two_rms_at_once_keep_one_archive(self):
         lanes = self.new("main a b c d e f")            # a race shows only sometimes: six tries
         root = self.lanes(lanes[0])

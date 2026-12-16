@@ -31,6 +31,8 @@
 # (times kept), so a retro still reads them. retro gives retro_facts.py --since: the time of the last retro (retro/last,
 # written when retro ends), else $root/since; and with --lanes the lanes folders of the other repositories in the same
 # LANE_ROOT (retro_facts.py lists only those where something moved since then).
+# No lane is named like what lane.sh keeps in the lanes folder (archive, retro, since, ...: the list is in bad_name);
+# new, rm and every command that takes a lane name refuse them.
 # Trust: an agent can write in its lane folder, so it could write a review file or a check-<head>.ok itself. lane.sh trusts
 # them: the agents are helpers that make mistakes, not adversaries; these files catch mistakes, they do not stop an attack.
 set -euo pipefail
@@ -137,8 +139,15 @@ failed(){ # $1 failed: its command $2, the end of the output $3
   { echo "lane.sh: $1 failed: $2"; echo "  the last 20 lines of its output:"; tail -n 20 "$3" | sed 's/^/    /'; } >&2
 }
 
+bad_name(){ # why $1 cannot name a lane (prints it, exit 0), else exit 1. The one list of what lane.sh keeps in $root
+  # without a dot: a lane of that name would share its folder (rm archive would delete the archive of every lane).
+  [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || { echo "name $1: letters, digits, - and _ only"; return 0; }
+  case $1 in archive|retro|since|conflict-stop|plan-review-*) echo "name $1: lane.sh uses it in the lanes folder"; return 0 ;; esac
+  return 1
+}
+
 new(){
-  local copies=() base n p port others plan= noplan= shared= dir list paths setup= probe= st pids=() bad= i
+  local copies=() base n p port others plan= noplan= shared= dir list paths setup= probe= st pids=() bad= i why
   while :; do
     case ${1:-} in
       --copy) [ $# -gt 1 ] || usage; copies+=("${2%/}"); shift 2 ;;
@@ -174,7 +183,7 @@ new(){
   done
   [ -z "$(printf '%s\n' "$@" | sort | uniq -d)" ] || die "the same name twice"
   for n in "$@"; do
-    [[ $n =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || die "name $n: letters, digits, - and _ only"
+    ! why=$(bad_name "$n") || die "$why"
     ! git show-ref -q --verify "refs/heads/lane-$n" && [ ! -e "$root/$n" ] || die "lane $n exists already: lane.sh rm $n, or another name"
   done
   for p in ${copies[@]+"${copies[@]}"}; do
@@ -258,11 +267,12 @@ archive(){ # copies the reports of lane $1 to a new archive/<name>-<time>/ (time
 }
 
 remove(){
-  local n tree bad=0 to
+  local n tree bad=0 to why
   [ $# -gt 0 ] || usage
   for n in "$@"; do
     tree=$root/$n/tree
-    if [[ ! $n =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || [ ! -d "$tree" ]; then echo "no lane $n" >&2; bad=1
+    if why=$(bad_name "$n"); then echo "no lane $n: $why" >&2; bad=1
+    elif [ ! -d "$tree" ]; then echo "no lane $n" >&2; bad=1
     elif [ -n "$(git -C "$tree" status --porcelain --untracked-files=normal)" ]; then echo "kept $n: uncommitted work in $tree" >&2; bad=1
     elif ! kept "$(git -C "$tree" rev-parse HEAD)" "lane-$n" || ! kept "lane-$n" "lane-$n"; then echo "kept $n: commits in $tree that are not merged into another branch" >&2; bad=1
     elif ! mkdir "$root/$n/rm.lock" 2>/dev/null; then echo "kept $n: another lane.sh rm removes it now (if none does: rmdir $root/$n/rm.lock)" >&2; bad=1
@@ -308,7 +318,7 @@ counts(){ # prints "BLOCK SHOULD MINOR" when the first three lines of review fil
        NR == 3 { exit } END { if (a == "" || b == "" || c == "") exit 1; print a + 0, b + 0, c + 0 }' "$1"
 }
 
-lane_dir(){ [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] && [ -d "$root/$1/tree" ] || die "no lane $1"; }
+lane_dir(){ local why; ! why=$(bad_name "$1") || die "no lane $1: $why"; [ -d "$root/$1/tree" ] || die "no lane $1"; }
 
 review(){
   local n base last head plan
