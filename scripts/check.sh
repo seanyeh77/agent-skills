@@ -14,7 +14,7 @@ limit(){
     slidev-decks) echo 24590 ;;
     pptx-decks) echo 23350 ;;
     motion-canvas) echo 9400 ;;
-    lean-dev-flow) echo 5600 ;;
+    lean-dev-flow) echo 5470 ;;
     teaching-materials-style) echo 6600 ;;
     ui-design-system) echo 12200 ;;
     bash-terminal-progress-ui) echo 10200 ;;
@@ -78,6 +78,22 @@ for s in plugins/*/skills/*/; do
     grep -qF "$(basename "$r")" "$f" || fail "$f does not mention $r"
   done
 done
+# lean-dev-flow grew in its code once SKILL.md had a limit, so its code has limits too. They only go down: to add, first
+# remove; after a removal, lower the number. Code: .py and .sh files under the plugin not named test_*. Hooks: .py files in
+# hooks/ that are not tests, leaving out run.py (it runs the others) and hook_log.py (it logs for them). Subcommands: the
+# names in the case at the end of lane.sh. A count that cannot be made fails.
+ldf=plugins/lean-dev-flow
+code=$(find "$ldf" -type f \( -name '*.py' -o -name '*.sh' \) ! -name 'test_*' ! -path '*/__pycache__/*' -exec cat {} + | wc -l)
+hooks=$(find "$ldf/hooks" -maxdepth 1 -type f -name '*.py' ! -name 'test_*' ! -name run.py ! -name hook_log.py | wc -l)
+subs=$(grep -E '^case \$\{1:-\} in ' "$ldf/skills/lean-dev-flow/scripts/lane.sh" | grep -oE '[a-z]+\) shift' | wc -l)
+at_most(){ # COUNT LIMIT WHAT
+  if [ "$1" -lt 1 ]; then fail "$ldf: could not count its $3 (0 found): fix the count in check.sh"
+  elif [ "$1" -gt "$2" ]; then fail "$ldf has $1 $3, the limit is $2: remove before adding"; fi
+}
+at_most "$code" 2678 "lines of code"
+at_most "$hooks" 5 hooks
+at_most "$subs" 7 "lane.sh subcommands"
+sizes+="  lean-dev-flow code: $code of 2678 lines, $hooks of 5 hooks, $subs of 7 lane.sh subcommands"$'\n'
 for p in plugins/*/; do
   grep -qF "\"./${p%/}\"" .claude-plugin/marketplace.json || fail "$p is not in marketplace.json"
 done

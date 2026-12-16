@@ -139,6 +139,80 @@ class Push(unittest.TestCase):
         self.sh("touch extra")
         self.assertIn("uncommitted", self.sh("scripts/push.sh", 1))
 
+    # a new minor version of lean-dev-flow needs 3 product deliveries on the one before it
+
+    def ldf(self, version, push=False):
+        os.makedirs(self.top + "/r/plugins/lean-dev-flow/.claude-plugin", exist_ok=True)
+        with open(self.top + "/r/plugins/lean-dev-flow/.claude-plugin/plugin.json", "w") as f:
+            json.dump({"name": "lean-dev-flow", "version": version}, f)
+        self.sh("git add -A && git commit -qm 'lean-dev-flow %s'" % version + (" && git push -q origin main" if push else ""))
+
+    def delivery_logs(self, *logs):
+        """Each log is a list of (類型, 外掛版本) rows, or text as it is; returns the paths of the logs."""
+        paths = []
+        for i, rows in enumerate(logs):
+            path = "%s/log%d.md" % (self.top, i)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(rows if isinstance(rows, str) else "# 流程紀錄\n\n| 日期 | 類型 | 外掛版本 | 牆鐘 |\n|---|---|---|---|\n"
+                        + "".join("| 2027-01-0%d | %s | %s | 40 |\n" % (n + 1, k, v) for n, (k, v) in enumerate(rows)))
+            paths.append(path)
+        with open(self.top + "/conf/delivery-logs", "w") as f:
+            f.write("".join(p + "\n" for p in paths))
+        return paths
+
+    def gate(self):
+        os.makedirs(self.top + "/conf")
+        self.env["AGENT_SKILLS_DELIVERY_LOGS"] = self.top + "/conf/delivery-logs"
+        self.ldf("1.22.0", push=True)
+        self.ldf("1.23.0")
+
+    def test_minor_version_without_the_list_stops_and_says_how(self):
+        self.gate()
+        out = self.sh("scripts/push.sh", 1)
+        self.assertIn("cannot be read", out)
+        self.assertIn("mkdir -p %s/conf && echo" % self.top, out)
+        self.assertIn("--first-baseline", out)
+        self.assertEqual(self.published()[0], "lean-dev-flow 1.22.0")
+
+    def test_minor_version_counts_product_rows_since_the_last_minor(self):
+        self.gate()
+        self.delivery_logs([("產品", "1.22.0"), ("外掛修正", "1.22.1"), ("產品", "1.21.3")], [("產品", "1.22.1")])
+        self.assertIn("2 product deliveries on 1.22 or later", self.sh("scripts/push.sh", 1))
+        self.assertIn("2 product deliveries", self.sh("scripts/push.sh 00000000", 1))        # the push step too
+        self.delivery_logs([("產品", "1.22.0"), ("外掛修正", "1.22.1"), ("產品", "1.21.3")], [("產品", "1.22.1"), ("產品", "1.22.1")])
+        self.sh("scripts/push.sh " + self.code())
+        self.assertEqual(self.published()[0], "lean-dev-flow 1.23.0")
+
+    def test_unreadable_or_odd_logs_stop(self):
+        self.gate()
+        self.delivery_logs([("產品", "1.22.0")] * 3)
+        os.remove(self.top + "/log0.md")
+        self.assertIn("log0.md (listed in", self.sh("scripts/push.sh", 1))
+        self.delivery_logs("| 日期 | 版本 |\n|---|---|\n| 1 | 產品 |\n")
+        self.assertIn("no table with the columns 類型 and 外掛版本", self.sh("scripts/push.sh", 1))
+        with open(self.top + "/conf/delivery-logs", "w") as f:
+            f.write("\n")
+        self.assertIn("lists no delivery log", self.sh("scripts/push.sh", 1))
+        self.assertEqual(self.published()[0], "lean-dev-flow 1.22.0")
+
+    def test_a_fix_is_not_counted(self):
+        self.gate()
+        self.sh("git reset -q --hard HEAD~1")
+        self.ldf("1.22.1")
+        self.sh("scripts/push.sh " + self.code())
+        self.assertEqual(self.published()[0], "lean-dev-flow 1.22.1")
+
+    def test_first_baseline_lets_one_release_through_and_keeps_why(self):
+        self.gate()
+        self.assertIn("needs a reason", self.sh("scripts/push.sh --first-baseline ''", 1))
+        out = self.sh("scripts/push.sh --first-baseline 'the first release after the reset'", 3)
+        code = re.search(r"scripts/push\.sh ([0-9a-f]{8})$", out, re.M)[1]
+        self.assertFalse(os.path.exists(self.top + "/conf/release-gate.log"))                # kept when it pushes
+        self.sh("scripts/push.sh --first-baseline 'the first release after the reset' " + code)
+        self.assertEqual(self.published()[0], "lean-dev-flow 1.23.0")
+        with open(self.top + "/conf/release-gate.log") as f:
+            self.assertRegex(f.read(), r"^\S+Z [0-9a-f]{12} the first release after the reset\n$")
+
 
 if __name__ == "__main__":
     unittest.main()
