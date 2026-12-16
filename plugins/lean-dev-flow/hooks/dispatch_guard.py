@@ -40,12 +40,11 @@ def versions():
         me = json.load(f)
     with open(os.path.join(CONFIG, "plugins", "installed_plugins.json"), encoding="utf-8") as f:
         every = json.load(f).get("plugins") or {}
-    for key, copies in every.items():
-        if key.split("@")[0] == me["name"]:
-            for c in copies:
-                if c.get("version") and c["version"] != me.get("version") and os.path.realpath(c.get("installPath", "")) != own:
-                    return me.get("version"), c["version"]
-    return None
+    number = lambda v: [int(x) for x in re.findall(r"\d+", str(v or ""))]
+    newest = max((c["version"] for key, copies in every.items() if key.split("@")[0] == me["name"] for c in copies
+                  if c.get("version") and os.path.realpath(c.get("installPath", "")) != own),
+                 key=number, default=None)
+    return (me.get("version"), newest) if newest and number(newest) > number(me.get("version")) else None
 
 
 def once(session, what):
@@ -86,7 +85,7 @@ def main():
     try:
         v = versions()
         if v and once(session, "version"):
-            say.append("這段對話載入的 lean-dev-flow 是 %s，已安裝的是 %s：新的代理定義、腳本和檢查在這段對話用不到。到交付點請使用者打 /reload-plugins 或重開 Claude Code（/clear 不會重新載入）。" % v)
+            say.append("這段對話載入的 lean-dev-flow 是 %s，已安裝的是 %s：新的代理定義和腳本在這段對話用不到。到交付點請使用者打 /reload-plugins 或重開 Claude Code（/clear 不會重新載入）。" % v)
     except Exception:
         pass
 

@@ -11,8 +11,8 @@ MAX = 1_000_000   # bytes; past this the oldest half is dropped
 
 def path():
     where = os.environ.get("LEAN_DEV_FLOW_LOG", "").strip()
-    if where.lower() in ("off", "0", "false", "no"):
-        return None
+    if where.lower() in ("off", "0", "false", "no") or (where and not os.path.isabs(where)):
+        return None   # a relative path would write into the user's project
     return where or os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"),
                                  "lean-dev-flow-hooks.log")
 
@@ -39,11 +39,14 @@ def note(hook, what, session):
     session = re.sub(r"[^\w-]", "", str(session or ""))[:64] or "-"
     line = "%s %s %s %s\n" % (datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), hook, what, session)
     try:
-        if os.path.getsize(p) > MAX:
+        if os.path.getsize(p) > MAX and not os.path.islink(p):
             with open(p, encoding="utf-8", errors="replace") as f:
                 keep = f.readlines()
-            with open(p, "w", encoding="utf-8") as f:
+            new = "%s.%d.tmp" % (p, os.getpid())
+            fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.writelines(keep[len(keep) // 2:])
+            os.replace(new, p)   # a line another session adds meanwhile can be lost; it is a count, not a record
     except OSError:
         pass
     fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0), 0o600)

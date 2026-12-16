@@ -52,4 +52,4 @@ if [ -n "$old" ]; then
   echo "update by hand: $manual" >&2
   exit 4
 fi
-echo "installed plugins match the repository; type /reload-plugins in each open session to load them (/clear does not; a changed hook needs a restart)"
+echo "installed plugins match the repository; type /reload-plugins in each open session to load them (/clear does not; lean-dev-flow hooks need nothing, unless hooks.json gained an event: then restart)"

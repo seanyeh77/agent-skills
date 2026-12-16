@@ -27,7 +27,7 @@
 ## 修改與發佈
 
 1. 改 skill。新增 plugin 時也加進 `plugins/all` 的 `dependencies`，其他機器才會自動裝上。`<!-- shared:… -->` 之間的文字改 plugin 的 `shared/`，再跑 `scripts/sync_shared.py`。然後升它的 `plugin.json` 的 `version`。
-2. `scripts/check.sh` 通過後 commit。`scripts/push.sh` 列出會發佈的 commit 和一個代碼；把清單給使用者看，同意後才帶代碼再跑一次。推送到 main 後它會更新本機安裝的外掛並比對版本；以 4 結束時，照它印的指令手動更新。之後開著的 session 打 `/reload-plugins`（改了 hook 要重開）。曾經連發三版都沒裝上，跑的一直是舊版。其他機器靠 marketplace 的自動更新拿到新版。
+2. `scripts/check.sh` 通過後 commit。`scripts/push.sh` 列出會發佈的 commit 和一個代碼；把清單給使用者看，同意後才帶代碼再跑一次。推送到 main 後它會更新本機安裝的外掛並比對版本；以 4 結束時，照它印的指令手動更新。之後開著的 session 打 `/reload-plugins`。hook 不用：每次都跑已安裝的最新版（`hooks/run.py`），只有 `hooks.json` 多了新的事件才要重開。曾經連發三版都沒裝上，跑的一直是舊版。其他機器靠 marketplace 的自動更新拿到新版。
 3. 字數上限在 `scripts/check.sh`，只降不升。
 4. 新腳本發佈前要在一個真專案跑一次，不只跑合成輸入的測試：曾有兩個腳本只過了單元測試，在第一個真專案就是壞的。
 

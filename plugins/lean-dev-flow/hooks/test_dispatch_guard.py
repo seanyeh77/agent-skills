@@ -121,6 +121,16 @@ class Dispatch(unittest.TestCase):
         self.assertIn("1.17.0", said)
         self.assertEqual(self.call(), (None, ""))
 
+    def test_version_is_the_newest_install_and_only_when_newer(self):
+        install = lambda *vs: self.json(os.path.join(self.config, "plugins", "installed_plugins.json"), {"plugins": {
+            "lean-dev-flow@someone": [{"version": v, "installPath": os.path.join(self.dir, "cache", v)} for v in vs]}})
+        install("1.9.0", "1.17.0", "1.10.0")
+        what, said = self.call()
+        self.assertIn("1.17.0", said)
+        self.assertNotIn("1.10.0", said)
+        install("1.9.0")          # an older install elsewhere is not a newer version
+        self.assertEqual(self.call(env={"TMPDIR": tempfile.mkdtemp(dir=self.dir)}), (None, ""))
+
     def test_a_refusal_keeps_the_reminders(self):
         self.usage(80)
         self.installed("1.17.0")

@@ -26,7 +26,7 @@ claude plugin marketplace update seanyeh77-skills
 claude plugin update all@seanyeh77-skills   # 也會裝上新加入的 plugin；其他已裝的 plugin 各跑一次
 ```
 
-`claude plugin list` 可以看目前裝的是哪一版。已經讀進對話的 skill 內容不會變；hook 要重開 Claude Code 才會換成新版。
+`claude plugin list` 可以看目前裝的是哪一版。已經讀進對話的 skill 內容不會變，要打 `/reload-plugins`。lean-dev-flow 的 hook 不用：每次執行都找已安裝的最新版，只有新增一種事件時才要重開 Claude Code（從 1.20.0 起；從更舊的版本升上來要重開一次）。
 
 `lean-dev-flow` 另外裝了幾個 hook，都只讀寫本機的檔案，不對外傳送，需要 `python3`，沒有就不動作。每個都可以用環境變數設 `off` 關閉：
 

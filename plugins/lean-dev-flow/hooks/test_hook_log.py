@@ -49,6 +49,21 @@ class HookLog(unittest.TestCase):
         self.assertIn("deny", self.run_hook("wait_guard.py", call, log=os.path.join(self.dir.name, "no", "such", "x.log")))
         self.assertEqual(self.lines(), [])
 
+    def test_relative_path_writes_nothing(self):
+        call = {"tool_name": "Bash", "session_id": "s", "tool_input": {"command": "sleep 9 &"}}
+        r = subprocess.run([sys.executable, os.path.join(HERE, "wait_guard.py")], input=json.dumps(call), capture_output=True,
+                           text=True, cwd=self.dir.name, env={**os.environ, "LEAN_DEV_FLOW_LOG": "x.log"})
+        self.assertIn("deny", r.stdout)
+        self.assertEqual(os.listdir(self.dir.name), [])
+
+    def test_big_log_keeps_the_newer_half(self):
+        with open(self.log, "w") as f:
+            f.write("".join("2026-01-01T00:00:00Z old deny %07d\n" % i for i in range(40000)))
+        self.run_hook("wait_guard.py", {"tool_name": "Bash", "session_id": "new", "tool_input": {"command": "sleep 9 &"}})
+        rows = self.lines()
+        self.assertEqual((len(rows), rows[0][3], rows[-1][3]), (20001, "0020000", "new"))
+        self.assertEqual(sorted(os.listdir(self.dir.name)), ["hooks.log"])
+
     def test_bad_input_still_exits_zero(self):
         r = subprocess.run([sys.executable, os.path.join(HERE, "wait_guard.py")], input="not json", capture_output=True,
                            text=True, env={**os.environ, "LEAN_DEV_FLOW_LOG": self.log})
