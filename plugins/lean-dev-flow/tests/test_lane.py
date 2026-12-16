@@ -834,22 +834,31 @@ class Lane(unittest.TestCase):
         self.assertTrue(os.path.isdir(a["worktree"]) and os.path.isfile(da + "/report.md"))
         self.assertIn("lane-a", self.sh("git branch"))
         self.sh("git worktree unlock '%s'" % a["worktree"])
+        os.mkdir(da + "/rm.lock")                                               # another rm is under way
+        self.assertIn("kept a: another lane.sh rm removes it now", self.sh('bash "$LANE" rm a', 1))
+        self.assertEqual(self.archived(root), [])
+        self.assertTrue(os.path.isdir(a["worktree"]))
+        os.rmdir(da + "/rm.lock")
         self.sh('bash "$LANE" rm a')
         self.assertEqual(len(self.archived(root)), 1)
 
     def test_two_rms_at_once_keep_one_archive(self):
-        a, = self.new("main a")
-        self.work(a)
-        self.sh("git merge -q lane-a")
-        runs = [subprocess.Popen('bash "$LANE" rm a', shell=True, cwd=self.repo, text=True,
-                                 env={**ENV, "LANE_ROOT": self.top + "/lanes", "LANE": LANE},
-                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(2)]
-        outs = [(r.wait(), r.stdout.read()) for r in runs]
-        for r in runs:
-            r.stdout.close()
-        self.assertIn(0, [c for c, _ in outs], outs)
-        self.assertEqual(len(self.archived(self.lanes(a))), 1, outs)
-        self.assertFalse(os.path.exists(os.path.dirname(a["report"])), outs)
+        lanes = self.new("main a b c d e f")            # a race shows only sometimes: six tries
+        root = self.lanes(lanes[0])
+        for lane in lanes:
+            self.work(lane, lane["branch"])
+        self.sh("git merge -q lane-a lane-b lane-c lane-d lane-e lane-f")
+        for lane in lanes:
+            n = lane["branch"][5:]
+            runs = [subprocess.Popen('bash "$LANE" rm ' + n, shell=True, cwd=self.repo, text=True,
+                                     env={**ENV, "LANE_ROOT": self.top + "/lanes", "LANE": LANE},
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(2)]
+            outs = [(r.wait(), r.stdout.read()) for r in runs]
+            for r in runs:
+                r.stdout.close()
+            self.assertIn(0, [c for c, _ in outs], outs)
+            self.assertEqual(len([x for x in self.archived(root) if x.startswith(n + "-")]), 1, outs)
+            self.assertFalse(os.path.exists(os.path.dirname(lane["report"])), outs)
 
     def new_in(self, repo, args):
         out = self.sh('bash "$LANE" new --no-plan test ' + args, cwd=repo)

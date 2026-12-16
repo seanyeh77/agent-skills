@@ -265,8 +265,9 @@ remove(){
     if [[ ! $n =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || [ ! -d "$tree" ]; then echo "no lane $n" >&2; bad=1
     elif [ -n "$(git -C "$tree" status --porcelain --untracked-files=normal)" ]; then echo "kept $n: uncommitted work in $tree" >&2; bad=1
     elif ! kept "$(git -C "$tree" rev-parse HEAD)" "lane-$n" || ! kept "lane-$n" "lane-$n"; then echo "kept $n: commits in $tree that are not merged into another branch" >&2; bad=1
-    elif ! to=$(archive "$n"); then echo "kept $n: its reports could not be copied to $root/archive" >&2; bad=1
-    elif ! git worktree remove "$tree"; then rm -rf "$to"; echo "kept $n: git worktree remove failed" >&2; bad=1   # nothing removed: no archive
+    elif ! mkdir "$root/$n/rm.lock" 2>/dev/null; then echo "kept $n: another lane.sh rm removes it now (if none does: rmdir $root/$n/rm.lock)" >&2; bad=1
+    elif ! to=$(archive "$n"); then rmdir "$root/$n/rm.lock"; echo "kept $n: its reports could not be copied to $root/archive" >&2; bad=1
+    elif ! git worktree remove "$tree"; then rm -rf "$to"; rmdir "$root/$n/rm.lock"; echo "kept $n: git worktree remove failed" >&2; bad=1   # nothing removed: no archive
     else
       git branch -qD "lane-$n" && rm -rf "${root:?}/$n" && echo "removed $n (reports in $to)" || bad=1
     fi
