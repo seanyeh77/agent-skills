@@ -37,11 +37,9 @@ class HookLog(unittest.TestCase):
         self.assertEqual(out, "")
         self.assertEqual(self.lines(), [])
 
-    def test_block_and_odd_session(self):
-        msg = "## 需要你決定：1 件\n**1. 用 `foo_bar` 和 `baz_qux` 還是 `x_y`？**\n"
-        out = self.run_hook("plain_ask.py", {"session_id": "a b/../c", "last_assistant_message": msg})
-        self.assertEqual(json.loads(out)["decision"], "block")
-        self.assertEqual(self.lines()[0][1:], ["plain_ask", "block", "abc"])
+    def test_odd_session(self):
+        self.run_hook("wait_guard.py", {"tool_name": "Bash", "session_id": "a b/../c", "tool_input": {"command": "sleep 9 &"}})
+        self.assertEqual(self.lines()[0][1:], ["wait_guard", "deny", "abc"])
 
     def test_off_and_unwritable(self):
         call = {"tool_name": "Bash", "session_id": "s", "tool_input": {"command": "sleep 9 &"}}

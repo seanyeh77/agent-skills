@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Where the time of a Claude Code session went, for the review after a feature (see references/maintain.md).
+"""Where the time of a Claude Code session went, for the row in dev-flow-log.md after a delivery (SKILL.md section 10).
 
     session_stats.py [TRANSCRIPT.jsonl] [--since 2026-01-31T14:00] [--until ...] [--tests REGEX] [--git BASE] [--tasks N]
 

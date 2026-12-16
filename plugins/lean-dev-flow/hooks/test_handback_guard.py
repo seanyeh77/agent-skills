@@ -108,10 +108,9 @@ class Handback(unittest.TestCase):
         self.write("", os.path.join(self.lane, "decisions"))
         self.assertEqual(self.call(self.short, agent="a5"), "")              # an empty list asks for nothing
 
-    def test_retro_and_lead_reports_need_no_fixed_questions(self):
-        self.write("# 根本原因\n沒有固定題。\n")
-        for i, kind in enumerate(("lean-dev-flow:retro", "lean-dev-flow:lead")):
-            self.assertEqual(self.call(self.short, kind=kind, agent="k%d" % i), "", kind)
+    def test_other_agents_of_the_plugin_need_no_fixed_questions(self):
+        self.write("# 報告\n沒有固定題。\n")
+        self.assertEqual(self.call(self.short, kind="lean-dev-flow:other", agent="k0"), "")
         self.assertIn("固定題", self.call(self.short, kind="lean-dev-flow:fixer", agent="k3"))
 
     def test_no_report_file(self):
@@ -175,7 +174,7 @@ class Handback(unittest.TestCase):
 
     def test_only_agents_of_this_plugin(self):
         self.assertEqual(self.call("x" * 5000, kind="general-purpose"), "")
-        self.assertIn("上限", self.call("x" * 5000, kind="lean-dev-flow:retro"))
+        self.assertIn("上限", self.call("x" * 5000, kind="lean-dev-flow:reviewer"))
         self.assertEqual(self.call("x" * 5000, kind=""), "")
         self.assertEqual(self.call("x", stdin=json.dumps({"tool_name": "SubagentHandback", "tool_input": {"message": "x"}})), "")
         self.assertEqual(self.call("x", stdin=json.dumps({"tool_name": "Bash", "agent_type": "lean-dev-flow:fixer",

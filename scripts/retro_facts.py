@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The facts file for the review after a delivery (references/maintain.md), written by a script so that the coordinator
-only adds its own observations. lane.sh retro runs it.
+"""The facts file for a review of lean-dev-flow (scripts/lean-dev-flow-maintain.md), written by a script so that the
+maintainer only adds observations. A maintainer's tool: it is not shipped with the plugin.
 
     retro_facts.py --out FILE [--since ISO|@SECONDS] [--transcript JSONL] [--lanes DIR...]... [--log FILE]
 
@@ -17,14 +17,14 @@ A section it cannot read says 沒有資料 and why; the script still writes the 
 --transcript: default the newest transcript of the current directory's project, as session_stats.py does.
 --lanes: default the lanes folder that lane.sh registered in this repository, else the folder above --out when that is
 <lanes>/retro/. More than one: the first is always shown, each other one only when something in it moved since --since
-(lane.sh retro gives the lanes folders of the other repositories this way). --log: default the first dev-flow-log.md that
-git tracks here. --since: local time unless it names a zone; @SECONDS is seconds since the epoch (what lane.sh writes).
+(give the lanes folders of the other repositories this way). --log: default the first dev-flow-log.md that
+git tracks here. --since: local time unless it names a zone; @SECONDS is seconds since the epoch.
 Read-only except for --out; stays on this machine.
 """
 import argparse, collections, datetime as D, glob, json, os, re, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PLUGIN = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
+PLUGIN = os.path.join(os.path.dirname(HERE), "plugins", "lean-dev-flow")
 REFUSED = re.compile(r"^(?:Error: )?(PreToolUse|PostToolUse):(\S+) hook error: ")
 SHOWN = 200          # characters of a refused call
 LISTED = 60          # refused calls listed at most
@@ -46,7 +46,7 @@ def default_transcript():
 
 
 def stats(a):
-    cmd = [sys.executable, os.path.join(HERE, "session_stats.py")]
+    cmd = [sys.executable, os.path.join(PLUGIN, "skills", "lean-dev-flow", "scripts", "session_stats.py")]
     cmd += [a.transcript] if a.transcript else []
     cmd += ["--since", a.since] if a.since else []
     try:
@@ -299,7 +299,7 @@ def suggestions(a):
             return no_data("not in a git repository and no --log")
         found = r.stdout.split()
         if not found:
-            return no_data("git tracks no dev-flow-log.md here (references/maintain.md, step 4)")
+            return no_data("git tracks no dev-flow-log.md here")
         path = os.path.join(top.stdout.strip(), found[0])
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -336,7 +336,7 @@ def main():
     ap.add_argument("--log")
     a = ap.parse_args()
     try:
-        if a.since and a.since.startswith("@"):   # seconds since the epoch, as lane.sh keeps them; session_stats.py wants ISO
+        if a.since and a.since.startswith("@"):   # seconds since the epoch; session_stats.py wants ISO
             a.since = D.datetime.fromtimestamp(float(a.since[1:])).astimezone().isoformat(timespec="seconds")
         since = stamp(a.since) if a.since else float("-inf")
     except (ValueError, OverflowError, OSError):

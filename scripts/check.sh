@@ -92,14 +92,12 @@ for p in sorted(pathlib.Path("plugins").glob("*/.claude-plugin/plugin.json")):
 [ -z "$missing" ] || fail "not in the dependencies of plugins/all (add it, then raise its version): $missing"
 python3 scripts/sync_shared.py --check || fail "shared text (see above)"
 
-# evidence.md says why each rule is there: every entry must still point at a rule (see its first lines), so moving or
-# deleting a rule updates it. A rule marked 試行 (on trial) carries a date to decide by, and fails once that date passed.
+# A rule marked 試行 (on trial) carries a date to decide by, and fails once that date passed.
 r=$(python3 -c '
 import datetime, pathlib, re, sys
 bad, today = [], datetime.date.today().isoformat()
 for skill in sorted(pathlib.Path("plugins").glob("*/skills/*")):
-    plugin, docs = skill.parent.parent, [skill / "SKILL.md", *sorted(skill.glob("references/*.md"))]
-    for d in docs:
+    for d in [skill / "SKILL.md", *sorted(skill.glob("references/*.md"))]:
         if not d.exists():
             continue
         for m in re.finditer(r"(?<!「)(?<!當時是)試行(?!規則)(到 (\d{4}-\d\d-\d\d))?", d.read_text(encoding="utf-8")):
@@ -107,19 +105,6 @@ for skill in sorted(pathlib.Path("plugins").glob("*/skills/*")):
                 bad.append("%s: 試行 without a date: write 試行到 YYYY-MM-DD" % d)
             elif m.group(2) < today:
                 bad.append("%s: 試行到 %s has passed: keep the rule (drop 試行), delete it, or set a new date" % (d, m.group(2)))
-    ev = skill / "references" / "evidence.md"
-    if not ev.exists():
-        continue
-    text = "".join(p.read_text(encoding="utf-8", errors="replace") for p in sorted(plugin.rglob("*"))
-                   if p.is_file() and p != ev and p.suffix in (".md", ".py", ".sh", ".json") and "__pycache__" not in p.parts)
-    for line in ev.read_text(encoding="utf-8").splitlines():
-        m = re.match(r"- (?:<!-- 規則：(.+?) --> )?\*\*(.+?)\*\*", line)
-        if not m or "已刪" in m.group(2):
-            continue
-        key = m.group(1) or re.split(r"[：；，。…（(、]", m.group(2))[0].strip("「」` ")
-        if key not in text:
-            bad.append("%s: \"%s\" is in no other file of %s: the rule moved or went. Mark the entry 已刪, or put "
-                       "<!-- 規則：a phrase of the rule --> before it" % (ev, key, plugin))
 print("\n".join(bad)); sys.exit(bool(bad))') || fail "$r"
 
 # Files that lean-dev-flow names must exist.
