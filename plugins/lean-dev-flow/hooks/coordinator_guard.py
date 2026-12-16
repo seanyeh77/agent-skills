@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
-"""PreToolUse hook (Edit, Write, NotebookEdit, Bash) for the main conversation only. While lanes of the repository exist
-(lane.sh new made them, lane.sh rm has not removed them all), the coordinator does not change program files, does not
-merge by hand and does not edit with `sed -i`. Its one-line changes skip the type check and the review, and every manual
-merge is context the conversation keeps paying for: lane.sh merge checks the review and undoes a conflict, an agent
-resolves it in its own lane. Calls made inside agents (agent_id is set) are never touched.
+"""PreToolUse hook (Edit, Write, NotebookEdit) for the main conversation and for the lead agent (lean-dev-flow:lead, which
+stands in for the coordinator). While lanes of the repository exist (lane.sh new made them, lane.sh rm has not removed
+them all), the coordinator does not change program files: its one-line changes skip the type check and the review.
+Other agents' calls (agent_id is set, agent_type is not the lead) are never touched. It judges by the file's path only,
+never by the text of a shell command.
 
-Lets through: documents (.md, .mdx, .txt, .rst), files outside the checkout and outside the lanes' worktrees (reports,
-reviews, state), `git merge --ff-only` and `git merge --abort`. LEAN_DEV_FLOW_COORDINATOR=off turns it off.
-Anything unexpected means it says nothing; it never fails a tool call."""
-import glob, json, os, re, subprocess, sys
+Lets through: documents (.md, .mdx, .txt, .rst) and files outside the checkout and outside the lanes' worktrees (reports,
+reviews, state). LEAN_DEV_FLOW_COORDINATOR=off turns it off. Anything unexpected means it says nothing; it never fails a
+tool call."""
+import glob, json, os, subprocess, sys
 
 DOCS = (".md", ".mdx", ".txt", ".rst")
 MARK = "lean-dev-flow-lanes"   # lane.sh new writes the lanes folder into this file in the git folder
-GIT_MERGE = re.compile(r"\bgit\s+(?:(?:-[Cc]\s+(?:'[^']*'|\"[^\"]*\"|\S+)|--?[\w-]+(?:=\S+)?)\s+)*merge(?![\w-])")
-SED_I = re.compile(r"(?:^|[\s;&|(])sed\s(?:[^|;&\n]*\s)?(?:-[A-Za-z]*i|--in-place)")
+LEAD = "lean-dev-flow:lead"   # the lead agent of a plan follows the coordinator's rules
 TAIL = "（lean-dev-flow：還有 lane 時才擋，都 lane.sh rm 之後不再擋；關閉：LEAN_DEV_FLOW_COORDINATOR=off）"
 
 
@@ -42,16 +41,6 @@ def under(path, folder):
 
 
 def refuse(tool, args, cwd):
-    if tool == "Bash":
-        command = args.get("command") or ""
-        if not lanes(cwd):
-            return None
-        for part in re.split(r"&&|\|\||[;|\n]", command):
-            if GIT_MERGE.search(part) and not re.search(r"\s--(?:ff-only|abort)\b", part):
-                return "手動合併改用 `lane.sh merge 名稱…`：它只合審查寫「擋合併 0」的提交，衝突時自動退回。衝突交給代理在它自己的 lane 解。"
-        if SED_I.search(command):
-            return "`sed -i` 直接改檔，跳過了型別檢查、測試與審查：派修正代理（一兩行也一樣），或寫進下一個代理的簡報。"
-        return None
     if tool not in ("Edit", "Write", "NotebookEdit"):
         return None
     path = args.get("file_path") or args.get("notebook_path") or ""
@@ -73,7 +62,7 @@ def main():
     if os.environ.get("LEAN_DEV_FLOW_COORDINATOR", "").strip().lower() in ("off", "0", "false", "no"):
         return
     call = json.load(sys.stdin)
-    if not isinstance(call, dict) or call.get("agent_id"):
+    if not isinstance(call, dict) or call.get("agent_id") and call.get("agent_type") != LEAD:
         return
     why = refuse(call.get("tool_name"), call.get("tool_input") or {}, call.get("cwd") or os.getcwd())
     if why:

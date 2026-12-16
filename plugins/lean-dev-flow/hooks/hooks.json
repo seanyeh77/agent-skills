@@ -1,5 +1,5 @@
 {
-  "description": "Every event runs hooks/run.py of the newest install of this plugin that applies here (user scope, or a project scope for this folder; never older than the loaded one), so a changed hook works in open sessions without a restart (only a new event here needs one). Says once when the conversation passes 250k tokens (off: LEAN_DEV_FLOW_CONTEXT=off), at the start when a loaded skill is an old copy (off: LEAN_DEV_FLOW_SOURCE=off), refuses three ways of waiting that do not return (off: LEAN_DEV_FLOW_WAIT=off), sends back an agent's hand-back that is too long or has no report file (off: LEAN_DEV_FLOW_HANDBACK=off), checks usage, context size, the brief and the plugin version before an agent starts (off: LEAN_DEV_FLOW_DISPATCH=off), refuses program edits, manual git merge and sed -i in the main conversation while lanes exist (off: LEAN_DEV_FLOW_COORDINATOR=off), and sends back once a question to the user written in the program's names (off: LEAN_DEV_FLOW_ASK=off). Each one that refuses or reminds adds a line (time, hook, kind, session id) to ~/.claude/lean-dev-flow-hooks.log (off: LEAN_DEV_FLOW_LOG=off)",
+  "description": "Every event runs hooks/run.py of the newest install of this plugin that applies here (user scope, or a project scope for this folder; never older than the loaded one), so a changed hook works in open sessions without a restart (only a new event here needs one). Says at the start when a loaded skill is an old copy (off: LEAN_DEV_FLOW_SOURCE=off), refuses three ways of waiting that do not return (off: LEAN_DEV_FLOW_WAIT=off), sends back an agent's hand-back that is over 1500 characters, has no report file or leaves out a decision file (off: LEAN_DEV_FLOW_HANDBACK=off), checks usage, context size, the brief and the plugin version before an agent starts (also for the lead agent) (off: LEAN_DEV_FLOW_DISPATCH=off), refuses program file edits in the main conversation and the lead agent while lanes exist (off: LEAN_DEV_FLOW_COORDINATOR=off), and sends back once a 需要你決定 section written in the program's names (off: LEAN_DEV_FLOW_ASK=off). Each one that refuses or reminds adds a line (time, hook, kind, session id) to ~/.claude/lean-dev-flow-hooks.log (off: LEAN_DEV_FLOW_LOG=off)",
   "hooks": {
     "SessionStart": [
       {
@@ -18,17 +18,6 @@
           {
             "type": "command",
             "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 -I -c 'import json,os,re,runpy,sys\nr=sys.argv[1]\nif not os.path.isabs(r):sys.exit(0)\nv=lambda s:[int(x) for x in re.findall(r\"\\d+\",str(s or \"\"))]\nh=lambda d:os.path.join(d,\"hooks\",\"run.py\")\nb=([],\"\")\ntry:\n if os.path.isfile(h(r)):b=(v(json.load(open(os.path.join(r,\".claude-plugin\",\"plugin.json\"))).get(\"version\")),r)\nexcept Exception:b=([],r)\np=os.path.normpath(r).split(os.sep)\ntry:\n if len(p)>3 and p[-4]==\"cache\":\n  c=os.environ.get(\"CLAUDE_CONFIG_DIR\") or os.path.expanduser(\"~/.claude\");w=os.getcwd()\n  for e in json.load(open(os.path.join(c,\"plugins\",\"installed_plugins.json\")))[\"plugins\"].get(p[-2]+\"@\"+p[-3],[]):\n   n=e.get(\"installPath\") or \"\";q=(e.get(\"projectPath\") or \"\").rstrip(os.sep)\n   if os.path.isabs(n) and os.path.isfile(h(n)) and (not q or w==q or w.startswith(q+os.sep)) and v(e.get(\"version\"))>b[0]:b=(v(e.get(\"version\")),n)\nexcept Exception:pass\nif not b[1]:sys.exit(0)\nsys.argv=[h(b[1])]+sys.argv[2:];runpy.run_path(sys.argv[0],run_name=\"__main__\")' \"${CLAUDE_PLUGIN_ROOT}\" PreToolUse 2>/dev/null || exit 0",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 -I -c 'import json,os,re,runpy,sys\nr=sys.argv[1]\nif not os.path.isabs(r):sys.exit(0)\nv=lambda s:[int(x) for x in re.findall(r\"\\d+\",str(s or \"\"))]\nh=lambda d:os.path.join(d,\"hooks\",\"run.py\")\nb=([],\"\")\ntry:\n if os.path.isfile(h(r)):b=(v(json.load(open(os.path.join(r,\".claude-plugin\",\"plugin.json\"))).get(\"version\")),r)\nexcept Exception:b=([],r)\np=os.path.normpath(r).split(os.sep)\ntry:\n if len(p)>3 and p[-4]==\"cache\":\n  c=os.environ.get(\"CLAUDE_CONFIG_DIR\") or os.path.expanduser(\"~/.claude\");w=os.getcwd()\n  for e in json.load(open(os.path.join(c,\"plugins\",\"installed_plugins.json\")))[\"plugins\"].get(p[-2]+\"@\"+p[-3],[]):\n   n=e.get(\"installPath\") or \"\";q=(e.get(\"projectPath\") or \"\").rstrip(os.sep)\n   if os.path.isabs(n) and os.path.isfile(h(n)) and (not q or w==q or w.startswith(q+os.sep)) and v(e.get(\"version\"))>b[0]:b=(v(e.get(\"version\")),n)\nexcept Exception:pass\nif not b[1]:sys.exit(0)\nsys.argv=[h(b[1])]+sys.argv[2:];runpy.run_path(sys.argv[0],run_name=\"__main__\")' \"${CLAUDE_PLUGIN_ROOT}\" PostToolUse 2>/dev/null || exit 0",
             "timeout": 10
           }
         ]

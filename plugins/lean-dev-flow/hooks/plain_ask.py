@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Stop hook: when the main conversation ends a turn by asking the user to decide something, the question must be
-readable without knowing the code. Sends the turn back once when the part that asks uses more than two names from the
-program (`code`, snake_case, camelCase, PascalCase, key=value, section numbers) or does not say how far a yes goes
-(「同意後我會做到：…」). The template is the 決定單 in references/acceptance.md.
+"""Stop hook: when the main conversation ends a turn with a 需要你決定 section (a line starting with # that holds those
+four characters, as the 決定單 in references/acceptance.md has), that section must be readable without knowing the code.
+Sends the turn back once when it uses more than two names from the program (`code`, snake_case, camelCase, PascalCase,
+key=value, section numbers) or does not say how far a yes goes (「同意後我會做到：…」). Messages without that heading are
+not checked: guessing a question from plain words sent back messages that asked nothing.
 
-The part that asks starts at the first line that asks. If that line is a heading, it ends at the next heading of the
-same level or higher; otherwise at the next heading.
+The section starts at the first such heading and ends at the next heading of the same level or higher. A heading that
+says there is nothing (「需要你決定：無」, 「0 件」, 「沒有需要你決定」) is no section.
 
 LEAN_DEV_FLOW_ASK=off turns it off; LEAN_DEV_FLOW_ASK_ALLOW="Word,Other" adds names that are fine to use.
 A question asked with the question tool is not seen. Anything unexpected means it says nothing; it never fails."""
 import json, os, re, sys
 
-ASKS = re.compile(r"(?:需要|待|請|要|等)(?:你|您|使用者)來?(?:決定|選擇|選)|待決定|待決事項|由你決定")
+ASKS = re.compile(r"需要你決定")
+ASK_HEADING = re.compile(r"^\s*(#+)")         # 行首 # 開頭: also #需要你決定 without a space
 NOTHING = re.compile(r"^(?:的事|事項)?\s*[：:]?\s*(?:無|沒有|(?<!\d)0\s*件)")
 NOT_BEFORE = re.compile(r"(?:沒有|不需要|無)$")
 HEADING = re.compile(r"^(#{1,6})\s")
@@ -30,16 +32,17 @@ MOST = 2            # names from the program that may stay (a product name, a fi
 
 
 def asking_part(text):
-    """The lines that ask the user to decide, or None when nothing is asked."""
+    """The 需要你決定 section, or None when the message has none."""
     lines = text.splitlines()
     for i, line in enumerate(lines):
-        m = next((m for m in ASKS.finditer(line)
-                  if not NOT_BEFORE.search(line[:m.start()]) and not NOTHING.match(line[m.end():])), None)
+        h = ASK_HEADING.match(line)
+        m = h and next((m for m in ASKS.finditer(line)
+                        if not NOT_BEFORE.search(line[:m.start()]) and not NOTHING.match(line[m.end():])), None)
         if m:
             break
     else:
         return None
-    level = heading_level(line) or 7             # a plain line: any heading ends it
+    level = min(len(h[1]), 6)
     end = next((j for j in range(i + 1, len(lines)) if 0 < heading_level(lines[j]) <= level), len(lines))
     return "\n".join(lines[i:end])
 
