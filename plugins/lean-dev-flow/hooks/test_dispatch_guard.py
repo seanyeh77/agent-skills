@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""python3 test_dispatch_guard.py: the hook as Claude Code calls it before the main conversation starts an agent."""
+"""python3 test_dispatch_guard.py: the hook as Claude Code calls it before the main conversation (or the lead agent)
+starts an agent."""
 import json, os, subprocess, sys, tempfile, time, unittest
 os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dispatch_guard.py")
-BLOCK = "lane: a\n  worktree: /x/a\n  report:   /x/a/report.md (write the hand-back here as well)\n"
+BLOCK = "lane a\n  worktree: /x/a/tree\n  branch:   lane-a\n  report:   /x/a/report.md (write the hand-back here as well)\n"
+REVIEW_PLAN = "review plan p (read only: change nothing)\n  plan:     /x/plan.md\n  report:   /x/plan-review-p/review.md\n"
+RETRO = "retro (read only: write nothing but the report)\n  facts:    /x/retro/facts.md\n  previous: none\n  report:   /x/retro/root-cause-20261216-1200.md\n"
 
 
-def reply(n):
-    return json.dumps({"type": "assistant", "message": {"usage": {"input_tokens": 2, "cache_read_input_tokens": n - 2}}})
+def reply(n, **more):
+    return json.dumps({"type": "assistant", "message": {"usage": {"input_tokens": 2, "cache_read_input_tokens": n - 2}}, **more})
 
 
 class Dispatch(unittest.TestCase):
@@ -38,9 +41,9 @@ class Dispatch(unittest.TestCase):
                   {"five_hour": {"used_percentage": five, "resets_at": time.time() + reset},
                    "seven_day": {"used_percentage": seven, "resets_at": time.time() + 86400}})
 
-    def size(self, n):
-        with open(self.log, "w") as f:
-            f.write(reply(n) + "\n")
+    def size(self, n, path=None, **more):
+        with open(path or self.log, "w") as f:
+            f.write(reply(n, **more) + "\n")
 
     def call(self, kind="lean-dev-flow:implementer", prompt=BLOCK, stdin=None, env=None, **more):
         stdin = stdin if stdin is not None else json.dumps({
@@ -76,10 +79,11 @@ class Dispatch(unittest.TestCase):
         what, said = self.call()
         self.assertEqual(what, "deny")
         self.assertIn("95%", said)
-        self.assertEqual(self.call("general-purpose", prompt="build it")[0], "deny")
+        self.assertEqual(self.call("general-purpose", prompt="build it\n" + BLOCK)[0], "deny")
         what, said = self.call("lean-dev-flow:reviewer")                         # finishes paid work: only told
         self.assertEqual(what, "say")
         self.assertEqual(self.call("lean-dev-flow:fixer"), (None, ""))           # told once
+        self.assertEqual(self.call("general-purpose", prompt="build it"), (None, ""))  # no lane: it writes no code here
         self.usage(10, seven=92)
         self.assertEqual(self.call()[0], "deny")
 
@@ -112,6 +116,54 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(self.call("lean-dev-flow:reviewer"), (None, ""))
         self.assertEqual(self.call("lean-dev-flow:fixer"), (None, ""))
         self.assertEqual(self.call(env={"LEAN_DEV_FLOW_CONTEXT_STOP": "400000"}), (None, ""))
+
+    def test_who_counts_as_a_builder(self):
+        self.size(310_000)
+        for kind, prompt in (("lean-dev-flow:implementer", BLOCK), ("lean-dev-flow:lead", BLOCK), ("general-purpose", BLOCK),
+                             ("", "do it\n" + BLOCK), ("Explore", "  branch:\tlane-x\n")):
+            self.assertEqual(self.call(kind, prompt=prompt)[0], "deny", (kind, prompt))
+        for kind, prompt in (("lean-dev-flow:retro", RETRO), ("general-purpose", "read docs/x.md and sum it up"),
+                             ("Explore", "find where branch names are made"), ("general-purpose", "branch: main\n"),
+                             ("lean-dev-flow:reviewer", BLOCK), ("lean-dev-flow:fixer", BLOCK), ("lean-dev-flow:reviewer", REVIEW_PLAN)):
+            self.assertEqual(self.call(kind, prompt=prompt), (None, ""), (kind, prompt))
+
+    def test_blocks_of_review_plan_and_retro_pass_the_brief_check(self):
+        for kind, prompt in (("lean-dev-flow:reviewer", REVIEW_PLAN), ("lean-dev-flow:retro", RETRO)):
+            self.assertEqual(self.call(kind, prompt=prompt), (None, ""), kind)
+        self.assertEqual(self.call("lean-dev-flow:retro", prompt="回顧這次交付")[0], "deny")
+
+    def test_the_lead_is_checked_like_the_coordinator_with_its_own_transcript(self):
+        own = os.path.join(self.dir, "t", "subagents", "agent-a1.jsonl")
+        os.makedirs(os.path.dirname(own))
+        self.size(20_000)                                    # the main conversation is small
+        self.size(310_000, own, isSidechain=True)             # the lead's own transcript is not
+        what, said = self.call(agent_id="a1", agent_type="lean-dev-flow:lead")
+        self.assertEqual(what, "deny")
+        self.assertIn("310k", said)
+        self.assertEqual(self.call(agent_id="a1", agent_type="lean-dev-flow:lead", prompt="去做 Task 3")[0], "deny")
+        self.size(20_000, own, isSidechain=True)
+        self.size(400_000)                                    # the main conversation's size is not the lead's
+        self.assertEqual(self.call(agent_id="a1", agent_type="lean-dev-flow:lead"), (None, ""))
+        os.remove(own)                                        # no transcript of its own: not refused for size
+        self.assertEqual(self.call(agent_id="a1", agent_type="lean-dev-flow:lead"), (None, ""))
+        self.size(310_000, own, isSidechain=True)
+        self.assertEqual(self.call(agent_id="a1", agent_type="lean-dev-flow:lead", transcript_path=own)[0], "deny")
+        self.assertEqual(self.call(agent_id="a1", agent_type="lean-dev-flow:implementer", prompt="去做"), (None, ""))
+        self.assertEqual(self.call(agent_id="a1", prompt="去做"), (None, ""))
+
+    def test_size_is_the_last_reply_of_the_main_conversation(self):
+        sizes = (("main last", [reply(400_000), reply(20_000)], None), ("agent reply skipped", [reply(20_000), reply(400_000, isSidechain=True)], None),
+                 ("zeros skipped", [reply(400_000), json.dumps({"type": "assistant", "message": {"usage": {"input_tokens": 0}}})], "deny"),
+                 ("cut first line", ["x" * 3_000_000, reply(310_000), '{"type":"user"}'], "deny"))
+        for name, lines, want in sizes:
+            with open(self.log, "w") as f:
+                f.write("\n".join(lines))
+            self.assertEqual(self.call()[0], want, name)
+        for lines in ((), ("",), ("not json \"usage\"",), ('["usage"]',), ('{"type":"assistant","message":"usage"}',),
+                      ('{"type":"assistant","message":{"usage":"many"}}',), ('{"type":"assistant","message":{"usage":{"input_tokens":"9"}}}',)):
+            with open(self.log, "w") as f:
+                f.write("\n".join(lines))
+            self.assertEqual(self.call(), (None, ""), lines)
 
     def test_version(self):
         self.installed("1.17.0")
@@ -151,9 +203,11 @@ class Dispatch(unittest.TestCase):
         self.assertIn("1.17.0", said)
         self.assertEqual(self.call(), (None, ""))                                # both were said, so not again
 
-    def test_only_the_main_conversation(self):
+    def test_only_the_main_conversation_and_the_lead(self):
         self.usage(99)
         self.assertEqual(self.call(agent_id="a1", agent_type="lean-dev-flow:implementer"), (None, ""))
+        self.assertEqual(self.call(agent_id="a1", agent_type="general-purpose"), (None, ""))
+        self.assertEqual(self.call(agent_id="a1", agent_type="lean-dev-flow:lead")[0], "deny")
 
     def test_setting_and_anything_unexpected(self):
         self.usage(99)

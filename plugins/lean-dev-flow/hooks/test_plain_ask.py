@@ -40,6 +40,8 @@ class PlainAsk(unittest.TestCase):
         self.assertEqual(self.call("## 交付\n完成。\n\n## 需要你決定：無\n\n`a_b` `c_d` `e_f`"), "")
         self.assertEqual(self.call("完成，沒有需要你決定的事。`a_b` `c_d` `e_f`"), "")
         self.assertEqual(self.call("待決定：0 件。`a_b` `c_d` `e_f`"), "")
+        self.assertEqual(self.call("## 需要你決定：0 件\n`a_b` `c_d` `e_f`"), "")
+        self.assertEqual(self.call("## 沒有需要你決定的事\n`a_b` `c_d` `e_f`"), "")
 
     def test_without_how_far_a_yes_goes(self):
         said = self.call(GOOD.replace(SCOPE, ""))
@@ -57,12 +59,24 @@ class PlainAsk(unittest.TestCase):
         moved = GOOD.replace(SCOPE, "") + "\n## 下一步\n" + SCOPE
         self.assertIn("同意後", self.call(moved))
 
-    def test_a_question_in_a_plain_line_runs_to_the_next_heading(self):
-        msg = "做完了。以下需要你決定：\n1. 要不要改 `a_b`、`c_d` 和 `e_f`？\n\n" + SCOPE + "\n## 紀錄\n`x_y` `z_w`\n"
-        said = self.call(msg)
+    def test_only_a_heading_with_the_four_characters_is_checked(self):
+        names = "\n1. 要不要改 `a_b`、`c_d` 和 `e_f`？\n"
+        for msg in ("做完了。以下需要你決定：" + names,                                 # a plain line asks
+                    "## 待決定\n" + names, "## 請你選擇\n" + names, "## 需要決定\n" + names,   # other words
+                    "需要你決定 # 1\n" + names, "`#` 需要你決定" + names):
+            self.assertEqual(self.call(msg), "", msg)
+        for msg in ("## 需要你決定" + names, "#需要你決定" + names, "### 這次需要你決定的事（2 件）" + names,
+                    "  # 需要你決定" + names, "####### 需要你決定" + names):
+            said = self.call(msg)
+            self.assertIn("a_b", said, msg)
+            self.assertIn("同意後", said, msg)
+        said = self.call("以下需要你決定：見下。\n\n## 需要你決定\n" + names)              # a plain line first, the heading later
         self.assertIn("a_b", said)
-        self.assertNotIn("x_y", said)
-        self.assertEqual(self.call("以下需要你決定：要不要加匯出？\n" + SCOPE + "## 紀錄\n`a_b` `c_d` `e_f`\n"), "")
+        # the section ends at the next heading of its own level: indented, and at level 6
+        self.assertIn("a_b", self.call("  # 需要你決定\n要不要加匯出？\n" + SCOPE + "## 細節" + names))
+        self.assertEqual(self.call("###### 需要你決定\n要不要加匯出？\n" + SCOPE + "###### 附錄" + names), "")
+        self.assertIn("同意後", self.call("## 需要你決定：1 件\n要不要加匯出？\n"))    # names are fine, the scope line is not there
+        self.assertEqual(self.call("## 需要你決定：1 件\n要不要加匯出？\n" + SCOPE), "")
 
     def test_two_names_are_fine(self):
         self.assertEqual(self.call(GOOD.replace("- 我的建議：A。", "- 我的建議：A，改 `a_b` 和 `c_d`。")), "")

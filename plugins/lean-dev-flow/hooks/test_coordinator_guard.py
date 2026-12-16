@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""python3 test_coordinator_guard.py: while a lane exists, the main conversation does not change program files or merge
-by hand; documents, files outside the repository, agents and repositories without lanes are left alone."""
+"""python3 test_coordinator_guard.py: while a lane exists, the main conversation (and the lead agent) does not change
+program files; documents, files outside the repository, shell commands, other agents and repositories without lanes are
+left alone."""
 import json, os, shutil, subprocess, sys, tempfile, unittest
 os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
@@ -22,8 +23,9 @@ class Guard(unittest.TestCase):
 
     def ask(self, tool, cwd=None, env=None, **args):
         call = {"tool_name": tool, "tool_input": args, "cwd": cwd or self.repo}
-        if "agent_id" in args:
-            call["agent_id"] = args.pop("agent_id")
+        for key in ("agent_id", "agent_type"):
+            if key in args:
+                call[key] = args.pop(key)
         r = subprocess.run([sys.executable, HOOK], input=json.dumps(call), capture_output=True, text=True,
                            env={**ENV, **(env or {})})
         self.assertEqual((r.returncode, r.stderr), (0, ""))
@@ -51,22 +53,16 @@ class Guard(unittest.TestCase):
             self.assertIsNone(self.ask("Write", file_path=path), path)
         self.assertIsNone(self.ask("Read", file_path=self.repo + "/src/x.ts"))
 
-    def test_manual_merges_and_in_place_edits_are_refused(self):
-        for c in ("git merge lane-a", "git merge --no-ff lane-a", "cd x && git -C '/a b' merge lane-b", "git -c x=y merge lane-a",
-                  "git merge --continue", "sed -i 's/a/b/' src/x.ts", "sed -Ei 's/a/b/' f", "sed -i.bak s/a/b/ f",
-                  "sed --in-place -e s/a/b/ f", "true; sed -i '' x f"):
-            self.assertIsNotNone(self.ask("Bash", command=c), c)
-
-    def test_other_commands_are_left_alone(self):
-        for c in ("git merge --ff-only lane-a", "git merge --abort", "git merge-base --is-ancestor a b", "git mergetool",
-                  "bash lane.sh merge a", "lane.sh merge --no-review typo a", "sed -n '1,5p' f", "cat f | sed 's/i/j/'",
-                  "git log --merges", "git merge --ff-only x && git log", ""):
+    def test_shell_commands_are_never_judged_by_their_text(self):
+        heredoc = "cat > /tmp/x.sh <<'EOF'\ngit merge lane-a\nsed -i s/a/b/ f\nEOF"
+        for c in ("git merge lane-a", "git merge --no-ff lane-a", "git -C '/a b' merge lane-b", "sed -i 's/a/b/' src/x.ts",
+                  "sed --in-place -e s/a/b/ f", heredoc, "git log --grep 'git merge or sed -i'", ""):
             self.assertIsNone(self.ask("Bash", command=c), c)
+        self.assertIsNotNone(self.ask("Edit", file_path=self.repo + "/src/x.ts"))   # the same lane still refuses edits
 
     def test_only_while_a_lane_exists(self):
         shutil.rmtree(self.root + "/a")
         self.assertIsNone(self.ask("Edit", file_path=self.repo + "/src/x.ts"))
-        self.assertIsNone(self.ask("Bash", command="git merge lane-a"))
         os.makedirs(self.root + "/a/tree")
         os.remove(self.repo + "/.git/lean-dev-flow-lanes")
         self.assertIsNone(self.ask("Edit", file_path=self.repo + "/src/x.ts"))
@@ -74,7 +70,11 @@ class Guard(unittest.TestCase):
 
     def test_agents_and_the_switch(self):
         self.assertIsNone(self.ask("Edit", file_path=self.repo + "/src/x.ts", agent_id="a1"))
-        self.assertIsNone(self.ask("Bash", command="git merge lane-a", agent_id="a1"))
+        self.assertIsNone(self.ask("Edit", file_path=self.repo + "/src/x.ts", agent_id="a1", agent_type="lean-dev-flow:implementer"))
+        self.assertIsNone(self.ask("Edit", file_path=self.repo + "/src/x.ts", agent_id="a1", agent_type="general-purpose"))
+        why = self.ask("Edit", file_path=self.repo + "/src/x.ts", agent_id="a1", agent_type="lean-dev-flow:lead")
+        self.assertIsNotNone(why)                                         # the lead stands in for the coordinator
+        self.assertIsNone(self.ask("Write", file_path=self.repo + "/docs/plan.md", agent_id="a1", agent_type="lean-dev-flow:lead"))
         for off in ("off", "0", "false", "OFF"):
             self.assertIsNone(self.ask("Edit", file_path=self.repo + "/src/x.ts", env={"LEAN_DEV_FLOW_COORDINATOR": off}))
         self.assertIsNotNone(self.ask("Edit", file_path=self.repo + "/src/x.ts", env={"LEAN_DEV_FLOW_COORDINATOR": "on"}))
