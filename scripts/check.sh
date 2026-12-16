@@ -83,7 +83,7 @@ done
 # hooks/ that are not tests, leaving out run.py (it runs the others) and hook_log.py (it logs for them). Subcommands: the
 # names in the case at the end of lane.sh. A count that cannot be made fails.
 ldf=plugins/lean-dev-flow
-code=$(find "$ldf" -type f \( -name '*.py' -o -name '*.sh' \) ! -name 'test_*' ! -path '*/__pycache__/*' -exec cat {} + | wc -l)
+code=$(find "$ldf" -type f \( -name '*.py' -o -name '*.sh' \) ! -name 'test_*' ! -path '*/__pycache__/*' -exec awk 'END{print NR}' {} + | awk '{n+=$1} END{print n+0}')
 hooks=$(find "$ldf/hooks" -maxdepth 1 -type f -name '*.py' ! -name 'test_*' ! -name run.py ! -name hook_log.py | wc -l)
 subs=$(grep -E '^case \$\{1:-\} in ' "$ldf/skills/lean-dev-flow/scripts/lane.sh" | grep -oE '[a-z]+\) shift' | wc -l)
 at_most(){ # COUNT LIMIT WHAT

@@ -219,6 +219,20 @@ class Push(unittest.TestCase):
         self.assertEqual(self.published()[0], "lean-dev-flow 1.23.0")
         with open(self.top + "/conf/release-gate.log") as f:
             self.assertRegex(f.read(), r"^\S+Z [0-9a-f]{12} the first release after the reset\n$")
+        self.ldf("1.24.0")                                                                     # the second time: refused
+        for args in ("", " 00000000"):
+            self.assertIn("used once already", self.sh("scripts/push.sh --first-baseline again" + args, 1))
+        self.assertEqual(self.published()[0], "lean-dev-flow 1.23.0")
+
+    def test_first_baseline_is_refused_when_the_gate_log_has_a_line(self):
+        self.gate()
+        with open(self.top + "/conf/release-gate.log", "w") as f:
+            f.write("\n")                                                                      # blank: not a use yet
+        self.sh("scripts/push.sh --first-baseline first", 3)
+        with open(self.top + "/conf/release-gate.log", "a") as f:
+            f.write("2026-12-16T00:00:00Z 0123456789ab by hand\n")
+        self.assertIn("used once already", self.sh("scripts/push.sh --first-baseline first", 1))
+        self.assertEqual(self.published()[0], "lean-dev-flow 1.22.0")
 
 
 if __name__ == "__main__":

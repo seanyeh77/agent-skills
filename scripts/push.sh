@@ -8,7 +8,7 @@
 # run on the version published before it (scripts/lean-dev-flow-maintain.md). The logs are listed one path per line in
 # $AGENT_SKILLS_DELIVERY_LOGS, default ~/.config/agent-skills/delivery-logs, kept out of this repository. No list, a log
 # that cannot be read or a log without the columns: stop. --first-baseline WHY lets one release through and keeps WHY
-# in release-gate.log beside that list.
+# in release-gate.log beside that list. Only once: when release-gate.log holds a line, --first-baseline is refused.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 baseline=
@@ -26,6 +26,11 @@ commits=$(git rev-list "$base..$head")
 code=$(printf '%s\n' "$branch" "$commits" | git hash-object --stdin | cut -c1-8)
 logs=${AGENT_SKILLS_DELIVERY_LOGS:-${XDG_CONFIG_HOME:-$HOME/.config}/agent-skills/delivery-logs}
 plugin=plugins/lean-dev-flow/.claude-plugin/plugin.json
+gate=$(dirname "$logs")/release-gate.log
+if [ -n "$baseline" ] && grep -q '[^[:space:]]' "$gate" 2>/dev/null; then
+  echo "--first-baseline was used once already ($gate): it is for the first release only. Record 3 product deliveries, or ship a fix (x.y.Z)." >&2
+  exit 1
+fi
 if [ -z "$baseline" ] && [ -f "$plugin" ]; then
   python3 -c '
 import json, re, sys
@@ -83,7 +88,7 @@ fi
 scripts/check.sh
 if [ -n "$baseline" ]; then
   mkdir -p "$(dirname "$logs")"
-  echo "$(date -u +%FT%TZ) ${head:0:12} $baseline" >> "$(dirname "$logs")/release-gate.log"
+  echo "$(date -u +%FT%TZ) ${head:0:12} $baseline" >> "$gate"
 fi
 git push origin "$head:refs/heads/$branch"
 
