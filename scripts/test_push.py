@@ -176,7 +176,7 @@ class Push(unittest.TestCase):
 
     def test_minor_version_counts_product_rows_since_the_last_minor(self):
         self.gate()
-        self.delivery_logs([("產品", "1.22.0"), ("外掛修正", "1.22.1"), ("產品", "1.21.3")], [("產品", "1.22.1")])
+        self.delivery_logs([("產品", "1.22.0"), ("外掛修正", "1.22.1"), ("產品", "1.21.3"), ("試用", "1.22.0")], [("產品", "1.22.1")])
         self.assertIn("2 product deliveries on 1.22 or later", self.sh("scripts/push.sh", 1))
         self.assertIn("2 product deliveries", self.sh("scripts/push.sh 00000000", 1))        # the push step too
         self.delivery_logs([("產品", "1.22.0"), ("外掛修正", "1.22.1"), ("產品", "1.21.3")], [("產品", "1.22.1"), ("產品", "1.22.1")])
@@ -201,6 +201,13 @@ class Push(unittest.TestCase):
         self.ldf("1.22.1")
         self.sh("scripts/push.sh " + self.code())
         self.assertEqual(self.published()[0], "lean-dev-flow 1.22.1")
+
+    def test_a_plugin_not_published_yet_is_not_counted(self):
+        os.makedirs(self.top + "/conf")
+        self.env["AGENT_SKILLS_DELIVERY_LOGS"] = self.top + "/conf/delivery-logs"   # no list: would stop a new minor
+        self.ldf("1.23.0")
+        self.sh("scripts/push.sh " + self.code())
+        self.assertEqual(self.published()[0], "lean-dev-flow 1.23.0")
 
     def test_first_baseline_lets_one_release_through_and_keeps_why(self):
         self.gate()
