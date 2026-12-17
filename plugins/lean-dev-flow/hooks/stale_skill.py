@@ -8,9 +8,11 @@ this plugin's own copy is CLAUDE_PLUGIN_ROOT. A copy is old when
     origin/main of the repository that LEAN_DEV_FLOW_SOURCE names (as of its last fetch or push).
 What it cannot know: a version that nothing on this machine has seen yet. Right after a start the marks may be missing;
 then it takes the newest copy as the loaded one, so a copy that arrived too late for this start shows at the next /clear.
+So it also says, once per machine, that auto-update was never turned on for the marketplace this plugin came from (a third
+party's starts off): without it no new version arrives here. Turned off by hand counts as an answer.
 
 LEAN_DEV_FLOW_SOURCE=off turns it off. The marks and folders are internal formats: anything unexpected means silence."""
-import glob, json, os, re, subprocess, sys
+import glob, json, os, re, subprocess
 
 
 def read(path):
@@ -75,6 +77,19 @@ def published(top, names):
             yield Copy(json.loads(r.stdout))
 
 
+def no_auto_update(top, own):
+    """The name of the marketplace this copy came from when its auto-update was never set, the first time; else None."""
+    conf, shop = os.path.dirname(top), own.split(os.sep)[-3]
+    known = (read(top + "/known_marketplaces.json") or {}).get(shop)
+    if not known or not own.startswith(os.path.realpath(top) + "/cache/") or os.environ.get("DISABLE_AUTOUPDATER"):
+        return None
+    wanted = ((read(conf + "/settings.json") or {}).get("extraKnownMarketplaces") or {}).get(shop) or {}
+    if known["source"]["source"] in ("directory", "file") or "autoUpdate" in known or "autoUpdate" in wanted:
+        return None
+    os.close(os.open(conf + "/lean-dev-flow-auto-update-said", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+    return shop
+
+
 def main():
     if os.environ.get("LEAN_DEV_FLOW_SOURCE", "").lower() == "off":
         return
@@ -107,23 +122,23 @@ def main():
         if fetch:
             steps.append("在 claude.ai 按「Check for updates」" if c.path.startswith(top + "/synced/") else
                          "執行 claude plugin marketplace update 和 claude plugin update %s@%s" % (name, c.path.split("/")[-3]))
+    lines = []
     if old:
-        line = "載入的 skill 是舊副本：%s%s。請%s%s（/clear 不會重新載入外掛）。" % (
+        lines.append("載入的 skill 是舊副本：%s%s。請%s%s（/clear 不會重新載入外掛）。" % (
             "、".join(old[:3]), " 等 %d 個" % len(old) if len(old) > 3 else "",
             "".join(s + "，" for s in dict.fromkeys(steps)) + ("再" if steps else ""),
-            "重開 Claude Code" if synced else "打 /reload-plugins，或重開 Claude Code")
-        print(json.dumps({"systemMessage": line, "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": line}}))
+            "重開 Claude Code" if synced else "打 /reload-plugins，或重開 Claude Code"))
+    try:
+        shop = no_auto_update(top, own)
+    except Exception:   # said before, or a file that looks different
+        shop = None
+    if shop:
+        lines.append("%s 沒有打開自動更新，出了新版這台機器不會知道。要打開：在 /plugin 的 Marketplaces 分頁選它，打開自動更新；或請 Claude 在使用者的 settings.json 的 "
+                     "extraKnownMarketplaces.%s 加上 \"autoUpdate\": true。（只提醒這一次）" % (shop, shop))
+    if lines:
+        print(json.dumps({"systemMessage": "".join(lines), "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "".join(lines)}}))
 
 
 if __name__ == "__main__":
-    try:
-        import hook_log   # next to this file: counts what the hook did
-    except Exception:
-        hook_log = None
-    if hook_log:
-        hook_log.run("stale_skill", main)
-    try:
-        main()
-    except Exception:
-        pass
-    sys.exit(0)
+    import hook_log   # next to this file: runs main, counts what the hook did, exits 0
+    hook_log.run("stale_skill", main)

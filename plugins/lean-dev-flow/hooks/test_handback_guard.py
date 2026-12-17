@@ -138,6 +138,7 @@ class Handback(unittest.TestCase):
         os.makedirs(os.path.join(plugin, "hooks"))
         os.makedirs(os.path.join(plugin, "shared"))
         hook = shutil.copy(HOOK, os.path.join(plugin, "hooks"))
+        shutil.copy(os.path.join(HERE, "hook_log.py"), os.path.join(plugin, "hooks"))
         self.write("## 固定題\n\n1. **一**：…\n2. **二**：…\n3. **三**：…\n", os.path.join(plugin, "shared", "failure-questions.md"))
         self.write("1. a\n2. b\n3. c\n")
         self.assertEqual(self.call(self.short, hook=hook), "")

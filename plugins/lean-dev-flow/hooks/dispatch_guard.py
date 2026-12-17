@@ -163,14 +163,5 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
-        import hook_log   # next to this file: counts what the hook did
-    except Exception:
-        hook_log = None
-    if hook_log:
-        hook_log.run("dispatch_guard", main)
-    try:
-        main()
-    except Exception:
-        pass
-    sys.exit(0)
+    import hook_log   # next to this file: runs main, counts what the hook did, exits 0
+    hook_log.run("dispatch_guard", main)

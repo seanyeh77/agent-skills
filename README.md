@@ -17,9 +17,14 @@ claude plugin marketplace add seanyeh77/agent-skills
 claude plugin install all@seanyeh77-skills   # 全部；或只裝一個，例如 lean-dev-flow@seanyeh77-skills
 ```
 
+接著**打開自動更新**，不然會一直停在現在這一版（別人的 marketplace 預設是關的）。兩種方法選一個：
+
+- 在 session 裡打 `/plugin`，到 Marketplaces 分頁選 `seanyeh77-skills`，打開自動更新。
+- 在 `~/.claude/settings.json` 的 `extraKnownMarketplaces.seanyeh77-skills` 加上 `"autoUpdate": true`。
+
 在 session 裡也可以用 `/plugin marketplace add` 和 `/plugin install`。`all` 本身沒有 skill，只把其他 plugin 列成依賴，所以以後新增的 plugin 也會跟著裝上。
 
-更新：在 `/plugin` 的 Marketplaces 分頁把 `seanyeh77-skills` 的自動更新打開（或在 `~/.claude/settings.json` 的 `extraKnownMarketplaces.seanyeh77-skills` 加 `"autoUpdate": true`）。之後每個 session 送出第一則訊息後的十分鐘內，Claude Code 會在背景更新，新開的 session 就是新版；已開著的 session 打 `/reload-plugins` 套用，或讓下面的 cck 自動換新。手動更新：
+更新：打開自動更新後，每個 session 送出第一則訊息後的十分鐘內，Claude Code 會在背景更新，新開的 session 就是新版；已開著的 session 打 `/reload-plugins` 套用，或讓下面的 cck 自動換新。手動更新：
 
 ```bash
 claude plugin marketplace update seanyeh77-skills
@@ -37,7 +42,7 @@ cck trigger install --plugins-from seanyeh77-skills   # 查看用 cck trigger st
 
 `lean-dev-flow` 另外裝了幾個 hook，都只讀寫本機的檔案，不對外傳送，需要 `python3`，沒有就不動作。每個都可以用環境變數設 `off` 關閉：
 
-- 開始或 `/clear` 時，載入的 skill 若比本機的另一份舊，印一行說明怎麼更新。在環境變數 `LEAN_DEV_FLOW_SOURCE` 填這個 repo 的 clone 路徑，也會和它的 `origin/main` 比；設 `off` 可關閉。本機還沒有任何一份新版時，它不會知道。
+- 開始或 `/clear` 時，載入的 skill 若比本機的另一份舊，印一行說明怎麼更新。在環境變數 `LEAN_DEV_FLOW_SOURCE` 填這個 repo 的 clone 路徑，也會和它的 `origin/main` 比；設 `off` 可關閉。本機還沒有任何一份新版時，它不會知道，所以沒設定過這個 marketplace 的自動更新時，也會提醒一次（每台機器一次，記在 `~/.claude/lean-dev-flow-auto-update-said`；自己關掉的不提醒）。
 - 擋下不會結束的等法（`LEAN_DEV_FLOW_WAIT`）。
 - 外掛的代理交回超過 1500 字、沒有報告檔、缺題或報告沒提到 lane 的決定檔時退回，最多兩次（`LEAN_DEV_FLOW_HANDBACK`；只在 auto 模式有作用）。
 - 派代理前檢查：額度九成以上或對話 30 萬 token 以上不派新的實作代理（`implementer`，或簡報有 lane 區塊的代理）、外掛代理的簡報要有 `lane.sh` 的區塊、載入的外掛比已安裝的舊時說一次（`LEAN_DEV_FLOW_DISPATCH`）。額度要靠 `templates/statusline.sh` 寫檔，設法見 `references/new-project.md`。

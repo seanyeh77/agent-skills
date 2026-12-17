@@ -42,7 +42,7 @@ class Stale(unittest.TestCase):
         t = time.time()
         r = subprocess.run([sys.executable, HOOK], input='{"source":"clear"}' if raw is None else raw, capture_output=True, text=True,
                            env={**os.environ, "CLAUDE_CONFIG_DIR": self.top, "CLAUDE_PLUGIN_ROOT": self.own,
-                                "CLAUDE_PID": str(os.getpid()), "LEAN_DEV_FLOW_SOURCE": source})
+                                "CLAUDE_PID": str(os.getpid()), "LEAN_DEV_FLOW_SOURCE": source, "DISABLE_AUTOUPDATER": ""})
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         self.assertLess(time.time() - t, 2)
         if not r.stdout:
@@ -113,6 +113,33 @@ class Stale(unittest.TestCase):
     def test_installed_from_a_marketplace(self):
         self.plugin("synced/b/flow", "flow", "1.1.0")
         self.assertRegex(self.call(), "flow 1.0.0.*1.1.0.*claude plugin update flow@shop.*打 /reload-plugins")
+
+    def shop(self, settings=None, **entry):
+        for name, d in (("plugins/known_marketplaces", {"shop": {"source": {"source": "github", "repo": "a/b"}, **entry}}),
+                        ("settings", {"extraKnownMarketplaces": {"shop": settings or {}}})):
+            with open("%s/%s.json" % (self.top, name), "w") as f:
+                json.dump(d, f)
+
+    def test_auto_update_not_turned_on_is_said_once(self):
+        self.shop()
+        self.assertEqual(self.call("off"), "")
+        self.assertRegex(self.call(), "shop 沒有打開自動更新.*/plugin.*autoUpdate")
+        self.assertEqual(self.call(), "")
+
+    def test_auto_update_on_or_refused_or_not_possible(self):
+        for settings, entry in ((None, {"autoUpdate": True}), (None, {"autoUpdate": False}), ({"autoUpdate": True}, {}),
+                                (None, {"source": {"source": "directory", "path": "/x"}})):
+            self.shop(settings, **entry)
+            self.assertEqual(self.call(), "", (settings, entry))
+        self.shop()
+        self.own = self.plugin("synced/b/flow", "flow", "1.0.0")       # claude.ai, not a marketplace of this machine
+        self.assertEqual(self.call(), "")
+
+    def test_auto_update_together_with_an_old_copy(self):
+        self.shop()
+        self.plugin("synced/b/flow", "flow", "1.1.0")
+        self.assertRegex(self.call(), "flow 1.0.0.*1.1.0.*shop 沒有打開自動更新")
+        self.assertNotIn("自動更新", self.call())
 
     def test_plugins_of_others(self):
         self.loaded(self.plugin("cache/shop/theirs/1.0.0", "theirs", "1.0.0", {"name": "other"}))
