@@ -313,6 +313,22 @@ class Browser(unittest.TestCase):
                         '<div style="position:absolute;inset:0 auto auto 0;width:300px;height:96px;border:5px solid #027874"></div></div>'])
         self.assertNotIn("overlap", cs.WARNINGS)
 
+    def test_code_line_past_its_box(self):
+        def code(text, css=""):
+            return f'<pre class="slidev-code" style="width:400px;overflow:auto;font:31px monospace;{css}"><code><span class="line">{text}</span></code></pre>'
+        self.each("clipped", bad=[code("x" * 40)], good=[code("x" * 10), code("x" * 10 + " " * 40), code("x" * 40, "visibility:hidden")])
+        self.assertNotIn("clipped", cs.WARNINGS)
+
+    def test_content_over_title_or_footer(self):
+        def slide(top, left, tag='p', css=""):
+            return ('<div class="slidev-layout"><h1 style="position:absolute;margin:0;left:80px;top:70px;width:1760px;font-size:54px">Title</h1>'
+                    f'<{tag} class="{"slidev-code" if tag == "pre" else ""}" style="position:absolute;margin:0;font-size:31px;left:{left}px;top:{top}px;{css}">text</{tag}></div>'
+                    '<div class="tb-foot" style="position:absolute;left:80px;right:80px;top:1010px;font-size:18px">Deck 1 / 2</div>')
+        self.each("covers", bad=[slide(90, 100), slide(100, 80, "pre"), slide(990, 100), slide(600, 80, "pre", "height:430px")],
+                  # beside a short title, below it, just above the footer, hidden
+                  good=[slide(90, 1500), slide(200, 80), slide(960, 80), slide(600, 80, "pre", "height:400px"), slide(90, 100, "p", "opacity:0")])
+        self.assertNotIn("covers", cs.WARNINGS)
+
     def test_terminal_sizes(self):
         def term(cls, px):
             return f'<div class="term{cls}"><pre class="term-body" style="font-size:{px}px">$ ls</pre></div>'

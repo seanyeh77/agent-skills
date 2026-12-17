@@ -148,6 +148,7 @@ def outline_md(title, name):
 使用方式：
 
 - 這份大綱先交使用者核准，核准後才開始做投影片。之後要增刪或調整順序，先改這份再改簡報。
+- 先填「主題與任務」，再分頁：每個主題寫聽眾看完能做到什麼，以及做這件事必須同時看到的內容。必須同時看到的放同一頁，同一件事的兩種表示（圖與對應的程式）也是。完成後由沒看過簡報的讀者只看截圖做這些任務（做法在 skill 的 `references/reading-test.md`）。
 - 一列是一張投影片。動畫欄寫 `animated` 或 `static: 理由`。每一頁先問「內容能不能一步一步拆開」。能，而且拆開更好懂，就標 animated 逐步出現：結論排在它依據的內容之後；標題和第一個部分（或外框）一開始就在畫面上。不能，或拆開沒有幫助，就標 static，整張連同結論一開始就完整；理由要依這一頁的內容寫（例如「例子只是三個產品名稱」），不能只寫版型。animated 的比例只供參考，沒有下限。這份表會交給 `check_slides.py --outline` 與建置出來的簡報逐張對照。
 - 「變化」寫按一下時畫面怎麼變，animated 的列必填，從六個詞選一個或幾個（用「、」分開）：出現、標示、移動、成長、數值、輸入。static 的列留空。
 - 最後三欄只給過程頁（版型是 figure，變化有移動、成長、數值或輸入，或標題寫流程、過程、步驟）：跟著哪一個真實的例子；資料來自哪一次執行（指令、日期、機器）；每一步什麼變成什麼，上一步的結果就是下一步的輸入。圖在講量測結果而不是過程時，第一欄寫「不是過程」，第二、三欄寫資料檔與每一步的數字。
@@ -158,6 +159,14 @@ def outline_md(title, name):
 - 「版型與元件」先寫版型（figure、textbook、compare、focus……），再寫沿用的元件名稱，或寫「新」。
 - 「資料來源」寫數字所在的檔案路徑，沒有實測數字的寫「示意」。
 - 檢查（`scripts/` 在 slidev-decks skill 的目錄裡）：`{check}`
+
+## 主題與任務
+
+| 主題 | 投影片 | 聽眾看完能做到什麼 | 必須同時看到什麼 |
+| --- | --- | --- | --- |
+|  |  |  |  |
+
+## 投影片
 
 | # | 標題 | 聽眾此時的問題 | 首次出現的名詞（全名） | 動畫（animated / static: 理由） | 變化（出現／標示／移動／成長／數值／輸入） | 步數（clicks） | 多步驟分析 | 版型與元件 | 資料來源 | 過程：跟著的例子 | 過程：資料來源（哪次執行） | 過程：每一步什麼變成什麼 |
 | --- | --- | --- | --- | --- | --- | ---: | --- | --- | --- | --- | --- | --- |
@@ -303,6 +312,21 @@ def ledger_problems(path: Path, need):
         for n, t in sorted(need.items()) if check_facts.norm(title.get(n, '')) != check_facts.norm(t) or n not in title]
 
 
+def task_problems(lines):
+    """Topics whose task or what must be seen together is not written. An older OUTLINE has no such table: nothing."""
+    out, cols = [], None
+    for i, line in enumerate(lines, 1):
+        cells = split_row(line) if line.lstrip().startswith('|') else None
+        if cells is None:
+            cols = None
+        elif cols is None:
+            cols = [j for j, c in enumerate(cells) if '能做到什麼' in c or '必須同時看到' in c]
+        elif cols and not (any(cells) and all(re.fullmatch(r':?-+:?', c) for c in cells if c)):
+            if any(j >= len(cells) or not cells[j] for j in cols):
+                out.append(f'第 {i} 行（主題 {cells[0] or "?"}）：沒有寫聽眾看完能做到什麼，或必須同時看到什麼')
+    return out
+
+
 def check_outline(path: Path):
     lines = path.read_text(encoding='utf-8').splitlines()
     header, col, rows = None, 0, []
@@ -330,7 +354,7 @@ def check_outline(path: Path):
     if header is None:
         print(f'{path}: 找不到含「{ANIM_HEADER}」的欄位。')
         return 1
-    problems, animated, static = [], 0, 0
+    problems, animated, static = task_problems(lines), 0, 0
     src = next((j for j, c in enumerate(header) if '資料來源' in c and PROCESS[1] not in c), None)
     measured = terminal = process = False
     for i, cells in rows:

@@ -11,6 +11,8 @@ For whoever edits the skills of this plugin (`slidev-decks`, `pptx-decks`, `moti
 
 ## Slidev decks
 
+- **Tasks before slides (1.26.0).** A precedence graph and its program stood on two neighbouring slides, and every check passed. The rules caused it: "one component per slide" and "never side by side" left no place for two views of one thing, so both got an exception. An automatic search for neighbouring titles that start alike was tried on one repo: 19 hits, 3 of them real, so it is no check. What found such slides was the reading test: two readers, 14 tasks, 11 done and 3 partly, and the gaps they named had passed every checker. `--check` can only see that a task is written, not that it is a good one.
+- **An algorithm before its code (1.26.0)** was asked for by the user after a chapter that showed the code of a condition variable's calls but no program that used them.
 - **Light backgrounds only.** Dark styles such as terminal or blueprint were tried and rejected.
 - **Palette.** The "teaching" preset is the hybrid option: neutrals and fonts come from the design system; the accent (teal by default), sharp corners and thin borders stay from the earlier slide style.
 - **Default accent #027874.** The earlier #0e827d reaches only about 3.9:1 on accent-soft (#e1efee); text needs 4.5:1.
@@ -44,6 +46,7 @@ For whoever edits the skills of this plugin (`slidev-decks`, `pptx-decks`, `moti
 - **`overlap`** needs a fill on both boxes: a frame without a fill is the usual marker around a cell.
 - **`dense`** counts the visible characters of a step-by-step figure. For the same content the user rejected a figure with up to 662 and picked one with at most 253; 450 lies between. Only two samples, so it warns.
 - **`data-busy`.** A component that plays in timed phases sets it on its root while it plays. Between two phases nothing runs and nothing changes for up to a second, so without it the checker looks in the middle of the playback.
+- **`covers` and code lines in `clipped` (1.26.0).** A code block two lines too long lay over the title and the footer rule, and the last `}` of a line was cut off, both unreported: `overlap` needs a fill on both boxes, and `clipped` left code out. Titles are measured by their words, because a small label on the right of a short title is intended. Tried on 14 published decks of one repo at every click: one report, a closing `}` cut off since the deck was made, and no false one; on an older build it also found the one that started this.
 - The count must stay the last line: the CI of existing decks reads it with `tail -1`.
 - `--expect` exists because screenshots from a stale build once showed text that had already been fixed.
 - Address of the checker for a machine without the skill: https://raw.githubusercontent.com/seanyeh77/agent-skills/main/plugins/teaching-materials-style/skills/slidev-decks/scripts/check_slides.py

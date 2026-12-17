@@ -4,7 +4,9 @@
 Walks every slide and every click step with the arrow key, waits until each step has played to its end (no running
 animation, no [data-busy], no change for 250 ms; at least --settle, at most 6 s longer) and reports:
   outside      element runs past the slide edge
-  clipped      content cut off inside a box with hidden overflow
+  clipped      content cut off inside a box with hidden overflow, or a code line past the edge of its box
+  covers       text, table, code or picture over the words of the title or the chapter label, or past the rule of
+               the footer. Not checked: inside an iframe, shapes inside an SVG (its text is)
   wrap         heading, quiz question, table header, row label (tables and rows layouts), focus item,
                tile label or short table cell (8 characters or fewer) on more than one line
   dim          visible text with opacity below 0.95
@@ -283,6 +285,38 @@ CHECK_JS = r"""
     if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
     const w = (Math.min(a.r, b.r) - Math.max(a.l, b.l)) / sc, h = (Math.min(a.b, b.b) - Math.max(a.t, b.t)) / sc;
     if (w > 2 && h > 2) out.push(['overlap', cls(b.el) + ' over ' + cls(a.el) + ', ' + Math.round(w) + ' x ' + Math.round(h) + ' px', short(b.el)]);
+  }
+  // a code block scrolls instead of growing, and nobody scrolls a slide: the end of a long line is simply missing
+  const glyphs = (el) => {
+    const rects = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), g = document.createRange();
+    while (w.nextNode()) {
+      const n = w.currentNode, end = n.data.trimEnd().length;
+      if (!end) continue;
+      g.setStart(n, n.data.length - n.data.trimStart().length); g.setEnd(n, end);
+      rects.push(...g.getClientRects());
+    }
+    return rects.filter(q => q.width > 1);
+  };
+  for (const line of page.querySelectorAll('.slidev-code .line')) {
+    if (!visible(line) || !line.textContent.trim()) continue;
+    const past = (Math.max(...glyphs(line).map(q => q.right)) - line.closest('.slidev-code').getBoundingClientRect().right) / sc;
+    if (past > 0) out.push(['clipped', 'code line ' + Math.ceil(past) + ' px past its box', short(line)]);
+  }
+  // the words of the title, not its block: a small label may stand on the right of a short title
+  const heads = [...page.querySelectorAll('.tb-chap, .tb-head > h1, .tb-title > h1, .slidev-layout > h1')].filter(visible);
+  const foot = [...document.querySelectorAll('.tb-foot')].find(visible);
+  const footTop = foot ? foot.getBoundingClientRect().top : Infinity;
+  for (const el of page.querySelectorAll('*')) {
+    const solid = el.matches('.slidev-code, .term, table, img, video');
+    if (!solid && (!ownTextOf(el) || el.closest('.slidev-code, .term, table'))) continue;
+    if (el.closest('.tb-foot, style, script') || heads.some(h => h.contains(el)) || !visible(el) || opacityOf(el) < 0.05) continue;
+    for (const q of solid ? [el.getBoundingClientRect()] : glyphs(el)) {
+      const h = heads.find(h => glyphs(h).some(t => Math.min(t.right, q.right) - Math.max(t.left, q.left) > 2 * sc && Math.min(t.bottom, q.bottom) - Math.max(t.top, q.top) > 2 * sc));
+      const low = (q.bottom - footTop) / sc;
+      if (!h && low <= 2) continue;
+      out.push(['covers', cls(el) + (h ? ' over ' + short(h) : ' ' + Math.round(low) + ' px past the footer rule'), short(el)]);
+      break;
+    }
   }
   if (page.querySelector('.qz-opt svg, .qz-check')) out.push(['quiz-icon', '', '']);
   const txt = page.innerText || '';
@@ -871,7 +905,7 @@ def next_steps(problems, warnings, theme, shots):
     if not theme:
         out.append('next: run again with --theme (accent picker and colors)')
     out.append('by hand: ' + (f'look at the screenshots in {shots}' if shots else 'run with --shots DIR and look at the screenshots')
-               + ': each slide alone must show the data, symbols and terms it needs')
+               + ': each slide alone must show the data, symbols and terms it needs; then the reading test (references/reading-test.md)')
     out.append('by hand: every SVG diagram at every click: lines through boxes, overlapping labels, text size and contrast')
     out.append('by hand: conclusions follow from what the slide shows, every number has a source, check_zh.py on the text')
     return out

@@ -55,7 +55,7 @@ class Scaffold(unittest.TestCase):
 
 
 class Change(unittest.TestCase):
-    HEAD = nd.outline_md("T", "t").split("| 2 |")[0]
+    HEAD = nd.outline_md("T", "t").split("| 2 |")[0].replace("|  |  |  |  |", "| A | 1 | do x | y |")
 
     def check(self, change, kind="figure", process=("ls", "2026-12-14", "name to inode"), anim="animated", steps=1, title="Flow", facts=True):
         row = f"| 2 | {title} |  |  | {anim} | {change} | {steps} |  | {kind} |  | " + " | ".join(process) + " |\n"
@@ -77,6 +77,18 @@ class Change(unittest.TestCase):
         self.assertIn("animated 沒有寫變化", self.check("")[1])
         self.assertIn("變化「飛入」不在六個詞之內", self.check("出現、飛入")[1])
         self.assertEqual(self.check("", anim="static: 一句話", steps=0, process=("", "", ""))[0], 0)
+
+    def test_tasks(self):
+        static = dict(anim="static: 一句話", steps=0, process=("", "", ""))
+        self.assertEqual(self.check("", **static)[0], 0)
+        row = "| 2 | Flow |  |  | static: 一句話 |  | 0 |  | table |  |  |  |  |\n"
+        for task in ("|  |  |  |  |", "| A | 1 |  | y |", "| A | 1 | do x |  |", "| A | 1 | do x |"):
+            code, out = self.run_check(self.HEAD.replace("| A | 1 | do x | y |", task) + row)
+            self.assertEqual(code, 1, task)
+            self.assertIn("沒有寫聽眾看完能做到什麼", out)
+        # an OUTLINE written before the table existed
+        before, after = self.HEAD.split("## 主題與任務")
+        self.assertEqual(self.run_check(before + after.split("## 投影片")[1] + row)[0], 0)
 
     def test_process_columns(self):
         for change in nd.MOVING:

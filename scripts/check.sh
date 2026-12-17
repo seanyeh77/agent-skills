@@ -40,7 +40,7 @@ print("about %d tokens" % tokens + ("; lost after compaction: " + " | ".join(los
 late(){
   case $1 in
     slidev-decks) printf '%s\n' 'Checks before publishing|Look shared by every deck|Diagrams (any tool)' \
-      'scripts/new_deck.py' 'scripts/check_slides.py' 'read this file again' '$clicks' 'fake bold' 'never skipped' 'stands on its own' 'evidence, meaning, conclusion' ;;
+      'scripts/new_deck.py' 'scripts/check_slides.py' 'read this file again' '$clicks' 'fake bold' 'never skipped' 'Cover test' 'Two views of one thing' 'stands on its own' 'evidence, meaning, conclusion' ;;
     pptx-decks) printf '%s\n' 'Look shared by every deck|Diagrams (any tool)' \
       'scripts/check_pptx.py' 'read this file again' 'After Previous' 'Entrance effects only' 'grpId="0"' 'p:rCtr' 'never Summary Zoom' '10 pt or more' ;;
   esac
