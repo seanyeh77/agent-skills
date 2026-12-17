@@ -117,4 +117,4 @@ if [ -n "$old" ]; then
   echo "update by hand: $manual" >&2
   exit 4
 fi
-echo "installed plugins match the repository; type /reload-plugins in each open session to load them (/clear does not; lean-dev-flow hooks need nothing, unless hooks.json gained an event: then restart)"
+echo "installed plugins match the repository; open sessions load them through the trigger of cck (README.md), else type /reload-plugins in each, or reopen it where Remote Control refuses that (/clear does not; lean-dev-flow hooks need nothing, unless hooks.json gained an event: then restart)"

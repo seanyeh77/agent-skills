@@ -19,14 +19,21 @@ claude plugin install all@seanyeh77-skills   # 全部；或只裝一個，例如
 
 在 session 裡也可以用 `/plugin marketplace add` 和 `/plugin install`。`all` 本身沒有 skill，只把其他 plugin 列成依賴，所以以後新增的 plugin 也會跟著裝上。
 
-更新：在 `/plugin` 的 Marketplaces 分頁把 `seanyeh77-skills` 的自動更新打開（或在 `~/.claude/settings.json` 的 `extraKnownMarketplaces.seanyeh77-skills` 加 `"autoUpdate": true`）。之後每個 session 送出第一則訊息後的十分鐘內，Claude Code 會在背景更新，新開的 session 就是新版；已開著的 session 打 `/reload-plugins` 套用。手動更新：
+更新：在 `/plugin` 的 Marketplaces 分頁把 `seanyeh77-skills` 的自動更新打開（或在 `~/.claude/settings.json` 的 `extraKnownMarketplaces.seanyeh77-skills` 加 `"autoUpdate": true`）。之後每個 session 送出第一則訊息後的十分鐘內，Claude Code 會在背景更新，新開的 session 就是新版；已開著的 session 打 `/reload-plugins` 套用，或讓下面的 cck 自動換新。手動更新：
 
 ```bash
 claude plugin marketplace update seanyeh77-skills
 claude plugin update all@seanyeh77-skills   # 也會裝上新加入的 plugin；其他已裝的 plugin 各跑一次
 ```
 
-`claude plugin list` 可以看目前裝的是哪一版。已經讀進對話的 skill 內容不會變，要打 `/reload-plugins`。lean-dev-flow 的 hook 不用：每次執行都找已安裝的最新版，只有新增一種事件時才要重開 Claude Code（從 1.20.0 起；從更舊的版本升上來要重開一次）。
+`claude plugin list` 可以看目前裝的是哪一版。已經讀進對話的 skill 內容不會變，要打 `/reload-plugins`，但遠端連線（Remote Control）不能用這個指令。lean-dev-flow 的 hook 不用：每次執行都找已安裝的最新版，只有新增一種事件時才要重開 Claude Code（從 1.20.0 起；從更舊的版本升上來要重開一次）。
+
+讓開著的 session 自動換新（Linux，需要 systemd）：用 [cck](https://github.com/xian208/cck) 裝一個觸發器，每台機器一次。Claude Code 裝好新版外掛後，它會重開還在用舊版的 session，對話會接上；忙碌、有草稿或閒置不到 10 分鐘的會等。遠端連線也適用。
+
+```bash
+uv tool install git+https://github.com/xian208/cck
+cck trigger install --plugins-from seanyeh77-skills   # 查看用 cck trigger status，移除用 cck trigger remove
+```
 
 `lean-dev-flow` 另外裝了幾個 hook，都只讀寫本機的檔案，不對外傳送，需要 `python3`，沒有就不動作。每個都可以用環境變數設 `off` 關閉：
 
