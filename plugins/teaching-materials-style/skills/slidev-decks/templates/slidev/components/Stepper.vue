@@ -41,7 +41,10 @@ watch(s, (now, old) => { if (now !== old + 1) jumps.value++ })
 </template>
 
 <style>
-.sd-caps { flex: 1; }
+.sd-caps { flex: 1; position: relative; }
 .sd-caps .sd-ghost { visibility: hidden; }
+/* The visible caption takes no part in the layout: while it types, a mix of two captions can run Latin letters
+   together into one word that wraps onto an extra line, which would push the whole figure up for a frame. */
+.sd-caps .sd-now { position: absolute; top: 0; left: 0; right: 0; }
 .sd-sample { color: var(--ink-muted); font-size: 24px; white-space: nowrap; }
 </style>

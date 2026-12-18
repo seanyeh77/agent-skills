@@ -28,8 +28,10 @@ animation, no [data-busy], no change for 250 ms; at least --settle, at most 6 s 
                is on while an ancestor hides it, and the two opacities cross
   blink        something on screen before and after a click, same words and place, drops below half opacity
   drift        something moves more than 40 px while it fades in or out: it flies to or from a wrong place
-  jump         something visible moves more than 40 px in one frame. Not checked for drift and jump: text whose
-               words change (typing moves its edge), endless animations
+  jump         something visible moves more than 40 px in one frame, or leaves its place by more than 8 px and is back
+               within 100 ms (the layout around it changed height for a moment, such as a caption that types onto
+               an extra line). Not checked for drift and jump: text whose words change (typing moves its edge),
+               endless animations
   dense        (warning) more than 450 characters visible at once in a step-by-step figure (.sd)
   statement    statement sentence wrapped in a card, shadow, box or colored bar
   quiz-icon    icon or check mark on a quiz option
@@ -755,11 +757,28 @@ PLAY_JS = r"""
           from = null;
         }
       }
+      // away from its place for a moment and back: the layout changed height for a few frames
+      let bounce = null;
+      for (let i = 1; i < s.length; i++) {
+        const a = s[i - 1], b = s[i], d = Math.hypot(b[2] - a[2], b[3] - a[3]);
+        if (d <= 8 || a[1] < 0.5 || b[1] < 0.5) continue;
+        for (let j = i + 1; j < s.length && s[j][0] - b[0] <= 100; j++) {
+          if (Math.hypot(s[j][2] - a[2], s[j][3] - a[3]) <= 2) { if (!bounce || d > bounce[0]) bounce = [d, a, b, s[j]]; break; }
+        }
+      }
+      if (bounce) add(el, 'jump', `${Math.round(bounce[0])} px away at ${Math.round(bounce[2][0])} ms and back at ${Math.round(bounce[3][0])} ms: ${bounce[1][2]},${bounce[1][3]} > ${bounce[2][2]},${bounce[2][3]}`);
       if (jump) add(el, 'jump', `${Math.round(jump[0])} px in one frame at ${Math.round(jump[2][0])} ms while visible (opacity ${jump[1][1].toFixed(2)}): ${jump[1][2]},${jump[1][3]} > ${jump[2][2]},${jump[2][3]}`);
       if (drift) add(el, 'drift', `moves ${Math.round(drift[0])} px while it fades: ${drift[1][2]},${drift[1][3]} (opacity ${drift[1][1].toFixed(2)}, ${Math.round(drift[1][0])} ms) > ${drift[2][2]},${drift[2][3]} (${drift[2][1].toFixed(2)}, ${Math.round(drift[2][0])} ms)`);
     }
-    // what moves or fades with a reported ancestor is the same finding
+    // what moves or fades with a reported ancestor is the same finding, and so is everything that leaves and comes back together
+    const together = new Map();
     return out.filter(r => { for (let e = r.el.parentElement; e; e = e.parentElement) if ((flagged.get(e) || '').includes(r.kind)) return false; return true; })
+      .filter(r => {
+        if (r.kind !== 'jump' || !/and back at/.test(r.detail)) return true;
+        const key = r.detail.match(/at \d+ ms and back at \d+ ms/)[0], first = together.get(key);
+        if (!first) { together.set(key, r); r.more = 0; return true; }
+        first.more++; first.detail = first.detail.replace(/ \(and \d+ more\)$/, '') + ` (and ${first.more} more)`; return false;
+      })
       .map(({ kind, name, text, detail }) => ({ kind, name, text, detail }));
   };
   const finish = async (settle) => {

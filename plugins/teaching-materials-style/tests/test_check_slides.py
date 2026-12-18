@@ -211,6 +211,18 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.played(self.MARK % "transition:opacity .3s", "$('#m').style.opacity = 0; $('#m').style.transform = 'translate(200px,100px)'"), ["jump"])
         self.assertEqual(self.played(self.MARK % "", "$('#m').style.transform = 'translate(200px,100px)'"), [])
 
+    # A figure centered with its caption: the caption gains a line for a moment (typing mixes two captions into
+    # one long word), so the figure goes up and comes back.
+    CENTER = ('<div style="height:1000px;display:flex;flex-direction:column;justify-content:center">'
+              '<div id="b" style="width:300px;height:100px;background:#adf0c7"></div><p id="c">one line</p></div>')
+
+    def test_bounce(self):
+        self.assertEqual(self.played(self.CENTER, "$('#c').innerHTML = 'one<br>two'; setTimeout(() => $('#c').innerHTML = 'one line', 50)"), ["jump"])
+        # a caption that stays longer moves the figure once, which is a layout change, not a jump
+        self.assertEqual(self.played(self.CENTER, "$('#c').innerHTML = 'one<br>two'"), [])
+        # a mark that goes and comes back over a transition is an animation
+        self.assertEqual(self.played(self.MARK % "", "$('#m').style.transform = 'translate(1200px,160px)'; setTimeout(() => $('#m').style.transform = 'translate(1200px,100px)', 400)"), [])
+
     COLOR = '<p id="a" style="color:#0000;%s">text</p>'
     SHOW = "$('#a').style.color = '#171512'"
 
