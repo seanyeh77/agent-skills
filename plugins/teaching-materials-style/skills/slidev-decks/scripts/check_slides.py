@@ -23,6 +23,13 @@ animation, no [data-busy], no change for 250 ms; at least --settle, at most 6 s 
   overlap      two filled boxes over each other by more than 2 px, neither inside the other in the page.
                Not checked: frames without a fill, inline labels, inside an SVG
   busy         [data-busy] is still set 6 s after the step began: a playback that never ends
+  ghost        while a click plays, something shows for a moment and goes again without ever being fully there
+               (opacity up by more than 0.1 to a peak below 0.9, then down): usually a part of another step that
+               is on while an ancestor hides it, and the two opacities cross
+  blink        something on screen before and after a click, same words and place, drops below half opacity
+  drift        something moves more than 40 px while it fades in or out: it flies to or from a wrong place
+  jump         something visible moves more than 40 px in one frame. Not checked for drift and jump: text whose
+               words change (typing moves its edge), endless animations
   dense        (warning) more than 450 characters visible at once in a step-by-step figure (.sd)
   statement    statement sentence wrapped in a card, shadow, box or colored bar
   quiz-icon    icon or check mark on a quiz option
@@ -627,6 +634,145 @@ MOTION_JS = r"""
 """
 
 
+# Frame by frame while a click plays: the motion check above compares the state before a click with the state after
+# it, so something that is wrong only in between (shows for a moment, flies to a corner and back) gets past it.
+PLAY_JS = r"""
+(() => {
+  const QUIET = 250, MAX = 7000;
+  const SKIP = /^(canvas|iframe|video|style|script|defs|marker|clippath|mask|title|desc)$/i;
+  const SHAPE = /^(rect|circle|ellipse|path|line|polyline|polygon|image|use)$/i;
+  const zw = (t) => String(t || '').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '');
+  const ownText = (el) => [...el.childNodes].filter(c => c.nodeType === 3).map(c => zw(c.textContent)).filter(t => t.trim()).join('|');
+  const alpha = (c) => { const m = /rgba?\(([^)]+)\)/.exec(c || ''); if (!m) return 0; const v = m[1].split(/[, /]+/); return v.length > 3 ? +v[3] : 1; };
+  const name = (el) => {
+    const c = String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || '').trim().split(/\s+/).filter(x => !/-off$|^off$/.test(x)).slice(0, 2).join('.');
+    return el.tagName.toLowerCase() + (c ? '.' + c : '');
+  };
+  const current = () => {
+    const m = location.hash.match(/^#\/(\d+)/);
+    if (m && document.querySelector('.slidev-page-' + m[1])) return document.querySelector('.slidev-page-' + m[1]);
+    return [...document.querySelectorAll('[class*="slidev-page-"]')].find(e => /slidev-page-\d/.test(e.className) && e.getBoundingClientRect().width) || null;
+  };
+  let run = null;
+  const sample = (t) => {
+    const page = run.page, S = page.getBoundingClientRect(), sc = S.width / 1920 || 1;
+    const walk = (el, above) => {
+      if (SKIP.test(el.tagName)) return;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none') return;
+      const op = above * +cs.opacity;
+      const text = ownText(el);
+      const svg = el instanceof SVGElement && el.tagName !== 'svg';
+      let box = false;
+      if (!text) {
+        if (svg) box = SHAPE.test(el.tagName) && (alpha(cs.stroke) > 0.05 || alpha(cs.fill) > 0.05);
+        else box = alpha(cs.backgroundColor) > 0.05 || ['Top', 'Right', 'Bottom', 'Left'].some(k => parseFloat(cs['border' + k + 'Width']) > 0 && alpha(cs['border' + k + 'Color']) > 0.05);
+      }
+      if (text || box) {
+        const q = el.getBoundingClientRect();
+        const v = [t, cs.visibility === 'visible' && (q.width || q.height) ? +op.toFixed(3) : 0, Math.round((q.left - S.left) / sc), Math.round((q.top - S.top) / sc), text];
+        let s = run.series.get(el);
+        if (!s) run.series.set(el, s = []);
+        const l = s[s.length - 1];
+        if (!l || l[1] !== v[1] || l[2] !== v[2] || l[3] !== v[3] || l[4] !== v[4]) { if (l && l[0] !== run.last) s.push([run.last, l[1], l[2], l[3], l[4]]); s.push(v); }
+      }
+      for (const c of el.children) walk(c, op);
+    };
+    walk(page, 1);
+    run.last = t;
+  };
+  const tick = () => {
+    const me = run;
+    if (!me || me.done) return;
+    const now = performance.now();
+    if (me.trace) sample(now - me.t0);
+    let busy = !!me.page.querySelector('[data-busy]:not([data-busy="false"])');
+    for (const a of document.getAnimations()) {
+      const el = a.effect && a.effect.target;
+      if (!el || !me.page.contains(el)) continue;
+      if (a.effect.getComputedTiming().iterations === Infinity) { if (!me.endless.has(el)) { me.endless.add(el); for (const c of el.querySelectorAll('*')) me.endless.add(c); } }
+      else if (a.playState === 'running' || a.pending) busy = true;
+    }
+    if (busy || me.dirty) { me.changed = now; me.dirty = false; }
+    if (me.until !== undefined && (now > me.until && now - me.changed > QUIET || now > me.until + MAX)) { me.done = true; me.end(); }
+    else requestAnimationFrame(tick);
+  };
+  const start = (trace) => {
+    const page = current(), now = performance.now();
+    run = { page, trace, series: new Map(), endless: new Set(), t0: now, last: 0, changed: now, dirty: false };
+    run.watch = new MutationObserver(() => { run.dirty = true; });
+    run.watch.observe(page, { subtree: true, childList: true, characterData: true, attributes: true });
+    if (trace) sample(0);
+    requestAnimationFrame(tick);
+  };
+  // zigzag of the opacity: turning points that differ by more than H from the one before
+  const turns = (s, H) => {
+    const out = [[s[0][0], s[0][1], 0]];
+    let dir = 0;
+    for (let i = 1; i < s.length; i++) {
+      const v = s[i][1], l = out[out.length - 1];
+      if (!dir) { if (Math.abs(v - l[1]) > H) { dir = v > l[1] ? 1 : -1; out.push([s[i][0], v, i]); } }
+      else if ((v - l[1]) * dir > 0) { l[0] = s[i][0]; l[1] = v; l[2] = i; }
+      else if ((l[1] - v) * dir > H) { dir = -dir; out.push([s[i][0], v, i]); }
+    }
+    return out;
+  };
+  const segDist = (p, a, b) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], n = dx * dx + dy * dy;
+    const u = n ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / n)) : 0;
+    return Math.hypot(p[0] - a[0] - u * dx, p[1] - a[1] - u * dy);
+  };
+  const analyse = () => {
+    const out = [], flagged = new Map();
+    const add = (el, kind, detail) => { flagged.set(el, (flagged.get(el) || '') + kind); out.push({ el, kind, name: name(el), text: zw(el.textContent).trim().replace(/\s+/g, ' ').slice(0, 30), detail }); };
+    const endless = run.endless;
+    for (const [el, s] of run.series) {
+      if (s.length < 3 || endless.has(el)) continue;
+      const z = turns(s, 0.1), first = s[0], last = s[s.length - 1];
+      for (let i = 1; i < z.length - 1; i++) {
+        const [t, v] = z[i];
+        if (v > z[i - 1][1] && v < 0.9) add(el, 'ghost', `opacity ${z[i - 1][1].toFixed(2)} > ${v.toFixed(2)} at ${Math.round(t)} ms > ${z[i + 1][1].toFixed(2)} at ${Math.round(z[i + 1][0])} ms`);
+        if (v < z[i - 1][1] && v < 0.5 && z[i - 1][1] >= 0.9 && z[i + 1][1] >= 0.9) {
+          const a = s[z[i - 1][2]], b = s[z[i + 1][2]];
+          const moved = Math.hypot(a[2] - b[2], a[3] - b[3]);
+          if (a[4] === b[4] && moved <= 2) add(el, 'blink', `opacity 1 > ${v.toFixed(2)} at ${Math.round(t)} ms > 1 at ${Math.round(z[i + 1][0])} ms, same words, same place`);
+          else if (moved > 2) add(el, 'hop', `hidden at ${Math.round(t)} ms and back ${Math.round(moved)} px away at ${Math.round(z[i + 1][0])} ms`);
+        }
+      }
+      // place: only for something that keeps its words (typed text moves its own edge)
+      if (s.some(p => p[4] !== first[4]) || endless.has(el)) continue;
+      let jump = null, drift = null, from = null;
+      for (let i = 1; i < s.length; i++) {
+        const a = s[i - 1], b = s[i], d = Math.hypot(b[2] - a[2], b[3] - a[3]), dt = Math.max(b[0] - a[0], 1);
+        if (d > 40 && d / dt > 15 && a[1] >= 0.5 && b[1] >= 0.15 && (!jump || d > jump[0])) jump = [d, a, b];
+      }
+      for (let i = 0; i <= s.length; i++) {
+        const fading = i < s.length && s[i][1] >= 0.15 && s[i][1] <= 0.85;
+        if (fading && !from) from = s[i];
+        if (!fading && from) {
+          const to = s[i - 1], d = Math.hypot(to[2] - from[2], to[3] - from[3]);
+          if (d > 40 && to[1] !== from[1] && (!drift || d > drift[0])) drift = [d, from, to];
+          from = null;
+        }
+      }
+      if (jump) add(el, 'jump', `${Math.round(jump[0])} px in one frame at ${Math.round(jump[2][0])} ms while visible (opacity ${jump[1][1].toFixed(2)}): ${jump[1][2]},${jump[1][3]} > ${jump[2][2]},${jump[2][3]}`);
+      if (drift) add(el, 'drift', `moves ${Math.round(drift[0])} px while it fades: ${drift[1][2]},${drift[1][3]} (opacity ${drift[1][1].toFixed(2)}, ${Math.round(drift[1][0])} ms) > ${drift[2][2]},${drift[2][3]} (${drift[2][1].toFixed(2)}, ${Math.round(drift[2][0])} ms)`);
+    }
+    // what moves or fades with a reported ancestor is the same finding
+    return out.filter(r => { for (let e = r.el.parentElement; e; e = e.parentElement) if ((flagged.get(e) || '').includes(r.kind)) return false; return true; })
+      .map(({ kind, name, text, detail }) => ({ kind, name, text, detail }));
+  };
+  const finish = async (settle) => {
+    const me = run;
+    await new Promise(ok => { me.end = ok; me.until = performance.now() + settle; });
+    me.watch.disconnect();
+    return me.trace ? { found: analyse(), frames: Math.round(me.last), els: me.series.size } : null;
+  };
+  window.__play = { start, finish };
+})()
+"""
+
+
 THEME_JS = r"""
 ([n, hues, th]) => {
 """ + COLOR_JS + r"""
@@ -768,6 +914,7 @@ async def run(base, shots, chrome, settle, expect=None, variant='teaching', ends
         await pg.evaluate("try { localStorage.setItem('deck-transition', 'none') } catch (e) {}")
         await pg.reload(wait_until='networkidle')
         await pg.evaluate(MOTION_JS)
+        await pg.evaluate(PLAY_JS)
         await pg.wait_for_timeout(settle)
         n, guard = 1, 0
         maxclick = {}
@@ -796,11 +943,17 @@ async def run(base, shots, chrome, settle, expect=None, variant='teaching', ends
             if ends is not None:
                 ends[(n, click)] = await pg.evaluate('__motion.state()')
             await pg.evaluate('__motion.start()')
+            await pg.evaluate('__play.start(true)')
             await pg.keyboard.press('ArrowRight')
             moved = await pg.evaluate('(ms) => __motion.finish(ms)', settle)
+            played = await pg.evaluate('(ms) => __play.finish(ms)', 0)
             if pg.url == url:
                 break
+            was = n
             n, click = slide_and_click(pg.url, n)
+            if n == was:  # a click inside the slide; a page change fades the whole slide
+                for r in (r for r in played['found'] if r['kind'] != 'hop'):
+                    moved.append([r['kind'], f"{r['name']}: {r['detail']}", r['text'], r['kind'] + ' ' + r['name'], 0])
             for kind, detail, text, what, size in moved:
                 m = motion.setdefault((n, kind, what), [text, size, detail, []])
                 m[3].append(click)
@@ -810,7 +963,7 @@ async def run(base, shots, chrome, settle, expect=None, variant='teaching', ends
     for n, (_, click, detail) in dense.items():
         problems[(n, 'dense', detail, '')] = click
     for (n, kind, _), (text, _, detail, clicks) in motion.items():
-        problems[(n, kind, detail, text)] = ','.join(clicks)
+        problems[(n, kind, detail, text)] = ','.join(dict.fromkeys(clicks))
     if not found:
         print(f'--expect: {expect!r} is on no slide: the server may be serving a stale build', file=sys.stderr)
         return None

@@ -9,6 +9,12 @@ import { onSlideLeave } from '@slidev/client'
 //   phase  0 when the step starts, then 1, 2, ...; times(step).length is the end state
 //   busy   true while phases are still to come; bind it to data-busy on the root of the component
 //   quick  true when the current state was jumped to: leave out scanning and movement
+//   at     at(k, n): is this step k, from phase n on? For the parts of step k.
+//   since  since(k, n): at(k, n), or any later step. For parts that stay once shown.
+//
+// Ask with at or since, not with phase alone: phase answers for the current step only. A part of another
+// step that tests `phase < n` stays on while an ancestor hides it, and at the next click the two opacities
+// cross: the part shows for a moment as the ancestor fades in. A part hidden by an ancestor is itself off.
 //
 // Only one step forward plays. Going back, loading a step directly and prefers-reduced-motion show
 // the end state at once. The next click during play drops the rest and plays the next step. Leaving
@@ -53,5 +59,7 @@ export function usePhases(step, times) {
   })
   onSlideLeave(settle)
   onBeforeUnmount(settle)
-  return { phase, busy, quick }
+  const at = (k, n = 0) => step.value === k && phase.value >= n
+  const since = (k, n = 0) => step.value > k || at(k, n)
+  return { phase, busy, quick, at, since }
 }

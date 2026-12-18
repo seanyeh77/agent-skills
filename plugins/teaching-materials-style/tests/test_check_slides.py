@@ -185,6 +185,32 @@ class Browser(unittest.TestCase):
     def clicks(self, body, action):
         return sorted({r[0] for r in self.click(body, action)})
 
+    def played(self, body, action):
+        """Kinds the frame-by-frame check finds in one click."""
+        self.page.set_content('<body style="margin:0;font-size:40px">' + SLIDE % body)
+        self.page.evaluate(cs.PLAY_JS)
+        self.page.evaluate("__play.start(true)")
+        self.page.evaluate("() => { const $ = (s) => document.querySelector(s); " + action + " }")
+        return sorted({r["kind"] for r in self.page.evaluate("(ms) => __play.finish(ms)", 600)["found"]})
+
+    # A step's part that is on (child 1) under its hidden group (0): at the click the group fades in while the part
+    # fades out, so the part shows for a moment. The fix keeps the part off until its own step.
+    GROUP = '<div id="g" style="opacity:0;transition:opacity .3s"><p id="a" style="transition:opacity .3s">result</p></div>'
+
+    def test_ghost(self):
+        self.assertEqual(self.played(self.GROUP, "$('#g').style.opacity = 1; $('#a').style.opacity = 0"), ["ghost"])
+        self.assertEqual(self.played(self.GROUP, "$('#a').style.opacity = 0"), [])
+
+    MARK = '<div id="m" style="position:absolute;width:200px;height:80px;border:5px solid #027874;transform:translate(1200px,100px);transition:opacity .3s,transform .35s;%s"></div>'
+
+    def test_drift_and_jump(self):
+        # the mark loses its place while it fades out, so it flies to the corner of the slide
+        self.assertEqual(self.played(self.MARK % "", "$('#m').style.opacity = 0; $('#m').style.transform = 'none'"), ["drift"])
+        self.assertEqual(self.played(self.MARK % "", "$('#m').style.opacity = 0"), [])
+        # moved with no transition while still visible, then faded (ProcessStage's result on its way out)
+        self.assertEqual(self.played(self.MARK % "transition:opacity .3s", "$('#m').style.opacity = 0; $('#m').style.transform = 'translate(200px,100px)'"), ["jump"])
+        self.assertEqual(self.played(self.MARK % "", "$('#m').style.transform = 'translate(200px,100px)'"), [])
+
     COLOR = '<p id="a" style="color:#0000;%s">text</p>'
     SHOW = "$('#a').style.color = '#171512'"
 

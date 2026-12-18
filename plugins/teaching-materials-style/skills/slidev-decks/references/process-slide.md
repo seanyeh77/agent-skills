@@ -29,18 +29,18 @@ With `calls` the terminal comes back after every call. Each item is `{ name, lay
 
 `captions` then has one entry per step: prompt, command typed, and for every call its layers and one terminal step. `clicks` is the number of layers + the number of calls + 1. A failing call fits in the last `out`, next to the one that worked. Nine lines fit in the terminal only with a smaller line height, set by the slide under its own class.
 
-The default slot gets `{ layer, phase }`: `layer` is 0 outside the layers. It is drawn on a stage of 1280 x 620 px; keep the drawing between y = 100 and y = 440, because the input and the result use the rest. Without `calls`, set `clicks` in the frontmatter to the number of layers + 2.
+The default slot gets `{ layer, phase, at, phaseOf }`: `layer` is 0 outside the layers. A part asks `at(l, n)` (layer l, from phase n on), never `phase < n` alone: a part of another layer would stay on under its hidden `ps-work` and flash when that layer comes back. A part placed by phase uses `phaseOf(l)`, which holds a layer's last phase once the slide is past it, so the part does not slide back while its layer fades out. `check_slides.py` reports both (`ghost`, `drift`). It is drawn on a stage of 1280 x 620 px; keep the drawing between y = 100 and y = 440, because the input and the result use the rest. Without `calls`, set `clicks` in the frontmatter to the number of layers + 2.
 
 Parts for the slot, all placed by the slide with `left`, `top`, `width`: `ps-work` (all parts of one layer), `ps-cell` (`ps-found` for the one that was found), `ps-mark` (frame around a cell; move it with `transform: translate()`), `ps-arrow` with `ps-right` or `ps-down`, `ps-note` (`ps-ink` for dark text). Add `ps-off` to hide a part; never use `v-if` for this, it cannot fade.
 
 One layer of three phases, the mark going from the first cell to the second, then the arrow and the result:
 
 ```vue
-<ProcessStage v-slot="{ layer, phase }" :captions="captions" :cmd="CMD" :output="OUTPUT" :names="NAMES" :values="VALUES" :phases="[3]">
+<ProcessStage v-slot="{ layer, at, phaseOf }" :captions="captions" :cmd="CMD" :output="OUTPUT" :names="NAMES" :values="VALUES" :phases="[3]">
   <div class="ps-work" :class="{ 'ps-off': layer !== 1 }">
     <div v-for="(f, n) in FILES" :key="f" class="ps-cell" :style="{ left: 0, top: 100 + n * 96 + 'px', width: '400px' }">{{ f }}</div>
-    <div class="ps-mark" :class="{ 'ps-off': phase < 1 }" :style="{ width: '400px', transform: `translate(0, ${phase < 2 ? 100 : 196}px)` }" />
-    <div class="ps-arrow ps-right" :class="{ 'ps-off': phase < 3 }" style="left: 412px; top: 243px; width: 148px" />
+    <div class="ps-mark" :class="{ 'ps-off': !at(1, 1) }" :style="{ width: '400px', transform: `translate(0, ${phaseOf(1) < 2 ? 100 : 196}px)` }" />
+    <div class="ps-arrow ps-right" :class="{ 'ps-off': !at(1, 3) }" style="left: 412px; top: 243px; width: 148px" />
   </div>
 </ProcessStage>
 ```

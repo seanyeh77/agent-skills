@@ -59,6 +59,14 @@ const { phase, busy, quick } = usePhases(step, (s) => {
   if (printed.includes(s)) return calls[printed.indexOf(s)].out.slice(1).map(() => LINE)
   return layerOf(s) ? Array.from({ length: props.phases[layerOf(s) - 1] }, (_, n) => (n ? NEXT : FIRST)) : []
 })
+// at(l, n): is this layer l, from phase n on? The slot asks with it, not with phase alone: a part of
+// another layer that tests `phase < n` stays on under its hidden .ps-work and shows for a moment when
+// the layer comes back (the .6 s delay of .ps-work hides that going forward, not going back).
+const at = (l, n = 0) => layer.value === l && phase.value >= n
+// phaseOf(l): the phase layer l shows, held at its end once the slide has gone past it. A part placed by
+// phase alone moves back to its phase 0 place while its layer fades out on the next click.
+const done = computed(() => Math.max(...layerAt.slice(0, step.value + 1)))
+const phaseOf = (l) => (layer.value === l ? phase.value : done.value >= l ? props.phases[l - 1] : 0)
 // Steps reached other than by one click forward (going back, loading a step): their count, passed to
 // the slot as `jump`. A <StageText :jump="jump"> in a shown group shows its text at once after such a step.
 const jump = ref(0)
@@ -72,6 +80,9 @@ const ended = computed(() => step.value === end && phase.value === calls.at(-1).
 function place(v) {
   const k = layer.value
   const done = Math.max(...layerAt.slice(0, step.value + 1))
+  // Back in the terminal: the last result fades where it is. Moved up, it would jump there while still visible.
+  const before = layerAt[step.value - 1]
+  if (!k && before && v.call === callAt[step.value - 1] && v.from === before) return 'ps-off'
   if (k && v.call === callAt[step.value]) {
     if (v.to === k) return 'ps-in'
     if (v.from === k) return phase.value === props.phases[k - 1] ? '' : 'ps-off'
@@ -92,7 +103,7 @@ function place(v) {
         <div class="ps-index" :class="{ 'ps-calls': props.calls }"><div v-for="(n, k) in index" :key="k" :class="{ 'ps-cur': n.k === layer, 'ps-head': n.k < 0 }">{{ n.text }}</div></div>
         <div class="ps-stage">
           <div v-for="(v, n) in items" :key="n" class="ps-value" :class="place(v)">{{ v.text }}</div>
-          <slot :layer="layer" :phase="phase" :jump="jump" />
+          <slot :layer="layer" :phase="phase" :at="at" :phase-of="phaseOf" :jump="jump" />
         </div>
       </div>
     </div>
