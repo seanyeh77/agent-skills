@@ -17,7 +17,9 @@ const props = defineProps({
   names: { type: Array, required: true }, // index on the left; names[0] is where the command runs
   values: { type: Array, required: true }, // values[0] goes into layer 1, values[k] is the result of layer k
   calls: { type: Array, default: null }, // [{ name, layers, input, out: [line, ...] }]
-  phases: { type: Array, required: true }, // number of phases of layer 1, 2, ...; the result appears in the last one
+  // number of phases of layer 1, 2, ...; the result appears in the last one. An array instead of a number
+  // gives a layer one click per entry, each with that many phases; the result appears in the last click.
+  phases: { type: Array, required: true },
 })
 // Waits in ms: per typed character; before the first phase, while the value moves up and the layer
 // fades in; before every later phase.
@@ -28,21 +30,25 @@ const LINE = 900 // before every later line that a call prints
 
 // Without calls everything is one call that starts with values[0] and prints the output.
 const calls = props.calls ?? [{ layers: props.phases.length, input: props.values[0], out: [props.output] }]
+const per = props.phases.map((p) => (Array.isArray(p) ? p : [p])) // layer -> phases of each of its clicks
+const last = (l) => per[l - 1].at(-1) // phases of the click that shows the result
 // Step: 0 prompt, 1 command typed, then per call one for every layer and one for the terminal.
 const layerAt = [0, 0] // step -> layer, 0 in the terminal
+const subAt = [0, 0] // step -> click within its layer
 const callAt = [-1, -1] // step -> call whose layer it is, -1 in the terminal
 const printed = [] // call -> step that prints its lines
 const items = [] // every value: { text, call, from: layer it is the result of, to: layer that receives it }
-let last = 0
+let n0 = 0
 for (const [call, c] of calls.entries()) {
-  items.push({ text: c.input, call, from: last, to: last + 1 })
+  items.push({ text: c.input, call, from: n0, to: n0 + 1 })
   for (let n = 0; n < c.layers; n++) {
-    layerAt.push(++last)
-    callAt.push(call)
-    items.push({ text: props.values[last], call, from: last, to: last + 1 })
+    ++n0
+    per[n0 - 1].forEach((_, k) => { layerAt.push(n0); subAt.push(k); callAt.push(call) })
+    items.push({ text: props.values[n0], call, from: n0, to: n0 + 1 })
   }
   printed.push(layerAt.length)
   layerAt.push(0)
+  subAt.push(0)
   callAt.push(-1)
 }
 const end = layerAt.length - 1
@@ -54,10 +60,12 @@ const index = props.calls
 const clk = useClicks('ps:' + props.captions.join('|'))
 const step = computed(() => Math.min(clk.value, end))
 const layer = computed(() => layerOf(step.value))
+const sub = computed(() => subAt[step.value])
+const lastSub = (l) => sub.value === per[l - 1].length - 1
 const { phase, busy, quick } = usePhases(step, (s) => {
   if (s === 1) return Array(props.cmd.length).fill(TYPE)
   if (printed.includes(s)) return calls[printed.indexOf(s)].out.slice(1).map(() => LINE)
-  return layerOf(s) ? Array.from({ length: props.phases[layerOf(s) - 1] }, (_, n) => (n ? NEXT : FIRST)) : []
+  return layerOf(s) ? Array.from({ length: per[layerOf(s) - 1][subAt[s]] }, (_, n) => (n || subAt[s] ? NEXT : FIRST)) : []
 })
 // at(l, n): is this layer l, from phase n on? The slot asks with it, not with phase alone: a part of
 // another layer that tests `phase < n` stays on under its hidden .ps-work and shows for a moment when
@@ -66,7 +74,7 @@ const at = (l, n = 0) => layer.value === l && phase.value >= n
 // phaseOf(l): the phase layer l shows, held at its end once the slide has gone past it. A part placed by
 // phase alone moves back to its phase 0 place while its layer fades out on the next click.
 const done = computed(() => Math.max(...layerAt.slice(0, step.value + 1)))
-const phaseOf = (l) => (layer.value === l ? phase.value : done.value >= l ? props.phases[l - 1] : 0)
+const phaseOf = (l) => (layer.value === l ? phase.value : done.value >= l ? last(l) : 0)
 // Steps reached other than by one click forward (going back, loading a step): their count, passed to
 // the slot as `jump`. A <StageText :jump="jump"> in a shown group shows its text at once after such a step.
 const jump = ref(0)
@@ -85,7 +93,7 @@ function place(v) {
   if (!k && before && v.call === callAt[step.value - 1] && v.from === before) return 'ps-off'
   if (k && v.call === callAt[step.value]) {
     if (v.to === k) return 'ps-in'
-    if (v.from === k) return phase.value === props.phases[k - 1] ? '' : 'ps-off'
+    if (v.from === k) return lastSub(k) && phase.value === last(k) ? '' : 'ps-off'
   }
   return v.to <= (k || done + 1) ? 'ps-in ps-off' : 'ps-off'
 }
@@ -103,7 +111,7 @@ function place(v) {
         <div class="ps-index" :class="{ 'ps-calls': props.calls }"><div v-for="(n, k) in index" :key="k" :class="{ 'ps-cur': n.k === layer, 'ps-head': n.k < 0 }">{{ n.text }}</div></div>
         <div class="ps-stage">
           <div v-for="(v, n) in items" :key="n" class="ps-value" :class="place(v)">{{ v.text }}</div>
-          <slot :layer="layer" :phase="phase" :at="at" :phase-of="phaseOf" :jump="jump" />
+          <slot :layer="layer" :phase="phase" :at="at" :phase-of="phaseOf" :jump="jump" :sub="sub" />
         </div>
       </div>
     </div>
