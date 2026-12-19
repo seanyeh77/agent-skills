@@ -69,11 +69,11 @@ Throughout, "audience" means whoever reads or watches: students, reviewers, team
 Design the argument before the look.
 - Before any layout, write down the question the audience has when the slide appears and the one or two things they must leave with. The rest is supporting detail: setup conditions in one small muted line at the bottom or in the script, secondary evidence in the script under 被問到時.
 - Pair each piece of evidence with the conclusion it supports, in the order evidence, meaning, conclusion; never all evidence first and all conclusions after. The meaning is the step usually missing before 「所以」: one short sentence on what the number means. Test: cover the conclusion; a reader should be able to guess it from the lines above.
-- Show the items, not only a range: 「快 3.4–60.0 %」 hides which programs gained. When per-item values exist, draw one row per item on a shared baseline.
+- Show the items, not only a range: 「快 3.4–60.0 %」 hides which programs gained. With per-item values, draw one row per item on a shared baseline.
 - Two parts of one slide (two findings, a claim and its evidence) are stacked top to bottom in one column, never left and right halves or side-by-side cards. Several cards, pain points or steps never sit in a horizontal row: use the `focus` layout, index on the left, the current item large on the right. Two views of one thing (a graph and its program) do stand side by side on one slide, and each click marks the same part in both.
 - No tinted or highlighted blocks for emphasis (a colored strip, a soft-fill box, a marker-pen highlight). Use order, size and weight; separate groups with whitespace or a 1.5 px rule.
-- Describe a tool from its source at the release tag the results came from, not from memory or an earlier draft, and name the tag on the slide or in the script. For each input of a rule, say who supplies it (measured by the tool, given by the user, a fixed constant).
-- Explain a formula with one worked example before the general form: inputs marked 示意 on the slide, every intermediate value shown and computed by a script.
+- Describe a tool from its source at the release tag the results came from, and name the tag on the slide or in the script. For each input of a rule, say who supplies it (measured by the tool, given by the user, a fixed constant).
+- Every computed number shows its formula on the figure, in the step it first appears (not only in a caption or script). A formula gets one worked example before its general form, invented inputs marked 示意, every value from a script.
 - When the user calls a slide bad, show two to four versions that differ in structure or reasoning, not decoration, as stills on one page, and push nothing until the user picks.
 
 ## Slides
@@ -84,7 +84,7 @@ Design the argument before the look.
 - Turn a rule that would be a paragraph into something visible, in this order: a step-by-step diagram; a real example or output first, the rule as its takeaway; short sentences one per click (focus layout); a condition-and-result table; before/after diff; a quiz whose explanation is the rule. Only when none fits, a statement: the conclusion as a one-line heading, at most one short muted sentence below it, left-aligned and vertically centered.
 - Headings and labels never wrap: shorten them or widen the column. "Not yet" and "not chosen" use the muted ink color, never opacity.
 - Compare tables: name the first column (項目, 情況); two equal cells become one cell across both columns.
-- Text that is bold uses a family that has the weight (Noto Sans TC 400 to 700); a one-weight face such as 芫荽 Iansui gets a smeared fake bold. Colors, radii and fonts come from the design-system tokens, never hard-coded.
+- Bold text needs a family that has the weight (Noto Sans TC 400 to 700); a one-weight face such as 芫荽 Iansui gets a fake bold. Colors, radii and fonts come from the design-system tokens, never hard-coded.
 - Formulas use KaTeX, also the ones the checker only warns about (plain prose excepted) (`$…$`; in an SVG, a `foreignObject` with `tex('…$x$…')` from `utils/tex.js`), at the body size and in the ink and accent tokens. Name quantities with short words, `\text{waiting} = \text{cycles} - \text{busy}`, unless the field always uses the letter (n, p) and the slide says what it is.
 
 ## Animation
@@ -107,14 +107,14 @@ Design the argument before the look.
 - Quiz (A/B/C/D, show of hands, no Slido; its data in a small table between question and options): asked only after every concept, rule and term it depends on has been shown, options included (add a definition slide right before it when needed), and setting up content that comes later, never a joke. The question fits on one line (down to 46 px). The next click marks the correct option in the accent, mutes the others and fades in a short explanation.
 
 ## Flow
-- When code or text does not fit, trim or shorten it first; shrink the font only as a fallback.
+- Code or text that does not fit is shortened first; a smaller font is the last resort.
 - Decks are reusable: no wording tied to one event or class (本課程, 學員, TA, 休息 10 分鐘, 今天 3 小時) on slides or in the script; use 接下來, 重點整理, 專案. Describe the audience's environment neutrally (「提供的 Linux 主機」), without the infrastructure behind it (virtualization platform, internal tools, hosts). Environment-specific steps and presenter-only details go in the script file, with the alternative.
 - No abrupt jumps: add or reorder a bridging slide. Recap slides add something, such as a map of what was covered.
 - Ask the user before restructuring a section.
 
 ## Checks before publishing
 - Run the checker once more with `--theme`, then switch two swatches by hand and look at the diagrams.
-- After every rebuild, restart the preview server and pass `--expect '<text you just changed>'`: a stale build then fails.
+- After every rebuild, restart the preview server and pass `--expect '<changed text>'`: a stale build then fails.
 - Look at the screenshots (`--shots`) of changed slides at every click, then give them to a reader who has not seen the deck (`reading-test.md`).
 - Check every SVG diagram at every click with a geometry script (reference: scripts/check-diagrams.py in seanyeh77/cluster-slurm-slides): a line running inside a box or across a label, overlapping labels, a label sticking out of its box, anything outside the viewBox. Then look at a full-resolution screenshot of the diagram alone.
 - `check_zh.py` gives two false alarms on a Slidev file: the half-width colon in `::note::`, and missing spaces inside a later slide's frontmatter. Every other report counts.
