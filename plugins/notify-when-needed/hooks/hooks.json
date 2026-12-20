@@ -1,0 +1,17 @@
+{
+  "description": "At the start of a session, after /clear and after compaction, tells Claude when to notify the user (the PushNotification tool: a desktop notification, and a phone push while Remote Control is on): only when the work is really done or it needs the user to answer; not while subagents or background work it waits on are still running. Off: NOTIFY_WHEN_NEEDED=off",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/rule.py\" 2>/dev/null || exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

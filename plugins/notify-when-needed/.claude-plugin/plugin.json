@@ -1,0 +1,9 @@
+{
+  "name": "notify-when-needed",
+  "description": "通知（桌面與手機）只在需要使用者時發：真的做完、或要他回答才能繼續；還在等子代理或背景工作時不發",
+  "version": "1.0.0",
+  "author": {
+    "name": "Hsiu-An Yeh",
+    "url": "https://github.com/seanyeh77"
+  }
+}
