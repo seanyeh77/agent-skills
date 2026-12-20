@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // Accent picker at the right end of the Slidev nav bar (slidev-decks, references/wiring.md).
 // Copy to the deck root as custom-nav-controls.vue (Slidev renders it in the nav bar) with
-// utils/accent.ts next to it.
+// utils/accent.ts next to it. The magnifier before the dot opens the search (components/SlideSearch.vue).
 // The dot is a focusable div, not a <button>: Slidev turns its arrow-key shortcuts off while
 // a button has focus, and Esc returns focus to the dot.
 // Square swatches, no shadow, 1.5 px borders: the teaching preset has radius 0 and no shadows.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { DEFAULT_ACCENT, PRESETS, applyAccent, normalize, storedAccent } from './utils/accent'
+import SlideSearch from './components/SlideSearch.vue'
 
 const open = ref(false)
 const current = ref(DEFAULT_ACCENT)
@@ -111,6 +112,7 @@ onBeforeUnmount(() => close(false))
 </script>
 
 <template>
+  <SlideSearch />
   <div class="acp-wrap">
     <div
       ref="dot"

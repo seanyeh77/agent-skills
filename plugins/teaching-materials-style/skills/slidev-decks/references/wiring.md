@@ -1,4 +1,4 @@
-# Page transitions, accent picker and design tokens
+# Page transitions, accent picker, search and design tokens
 
 ## Headmatter
 - Slidev, custom "Textbook" theme, light backgrounds only, canvas 1920 x 1080; keep the headmatter `scripts/new_deck.py` writes, and give an older deck the same (hash router, `transition: view-transition`, drawings off).
@@ -17,6 +17,14 @@
 ## Accent picker
 - Viewers choose the accent color in every deck, with the color dot at the right end of the Slidev nav bar. The default is 青 #027874 for the teaching theme and 藍 #2457d6 for the UI variant (`DEFAULT_ACCENT` in `accent.ts`, always one of its 8 swatches). When the deck has transitions, the popover also offers the page-transition choice, which the template does not have yet.
 - Build the picker from `templates/slidev/`: `custom-nav-controls.vue` goes in the deck root, `accent.ts` in `utils/`, and `setup/main.ts` calls `applyAccent(storedAccent(), true)` once. `new_deck.py` does this only when the deck has no `setup/main.*`; otherwise add the three by hand. The popover is styled for the teaching theme; restyle it when the deck uses the UI variant.
+
+## Search over every deck
+- `/` (or the magnifier left of the color dot) opens a search over the titles, chapters and text of every slide of every deck in the folder; a result in this deck changes the slide, a result in another deck opens `../<deck>/#/<page>`. It exists because a concept was hard to find in some 600 slides, and going back to the landing page each time was too slow.
+- Files, all from `templates/slidev/`, which `new_deck.py` copies when missing: `components/SlideSearch.vue` (the dialog), `utils/search.js` (matching and ranking: every word must match; title above chapter above text), `scripts/slide-index.mjs` (the index), `vite.config.ts` (serves it as the module `virtual:slide-index`, rebuilt in `slidev` dev mode when a slide changes, a lazy chunk of about 300 KB for 600 slides), `setup/shortcuts.ts` (the `/` key), `setup/preparser.ts`, `scripts/search.test.mjs` (`node --test scripts/search.test.mjs`), and `<SlideSearch />` in `custom-nav-controls.vue`.
+- Decks indexed: those of `site/slides.json` when it exists (the landing-page list of a repo of several decks, `publish.md`), else every top-level `<deck>.md` with headmatter except the BRIEF, OUTLINE, NOTES and FACTS files. Each deck is built into a folder of its name beside the others. In dev mode only one deck is served: set `VITE_SLIDES_SITE` to the published site to open other decks there.
+- `setup/preparser.ts` gives a definition or quiz slide its term or question as title. Without it they have no title, and Slidev's own `g` (go to slide) and overview cannot find them; the index falls back to the same fields.
+- Keep three things when changing the dialog: the magnifier is a focusable `div`, not a `<button>` (a focused button turns Slidev's shortcuts off); the dialog opens one task after the `/` keydown, or the `/` is typed into the field; the dialog closes itself on Esc and stops every keydown, because Slidev cancels the Esc keydown, which stops the dialog's own close request.
+- Older deck: copy the files above. `new_deck.py` names an existing `vite.config.*`, `setup/shortcuts.*`, `setup/preparser.*` or `custom-nav-controls.vue` that lacks the search, and leaves it unchanged; merge by hand.
 
 ## Tokens and fonts
 - Decks use the "teaching" preset of seanyeh77/ui-design-system. Deck CSS reads the design-system token names (--bg, --surface, --surface-sub, --ink, --ink-muted, --line, --line-strong, --accent, --accent-soft, --radius-sm, --radius-md, --font-sans, --font-mono) and never hard-codes these values; the preset supplies them.

@@ -54,6 +54,20 @@ class Scaffold(unittest.TestCase):
         self.assertIn("utils/hl.js", self.files())
 
 
+    def test_search_wiring_is_named_not_overwritten(self):
+        self.root.mkdir(parents=True)
+        (self.root / "vite.config.ts").write_text("export default {}")
+        (self.root / "setup").mkdir()
+        (self.root / "setup" / "shortcuts.ts").write_text("mine")
+        got, out = self.run_it("demo")
+        self.assertEqual(got, 0)
+        self.assertEqual((self.root / "vite.config.ts").read_text(), "export default {}")
+        self.assertEqual((self.root / "setup" / "shortcuts.ts").read_text(), "mine")
+        self.assertIn("vite.config.ts 已存在，沒有修改。跨簡報搜尋需要", out)
+        self.assertIn("setup/shortcuts.ts 已存在，沒有修改。跨簡報搜尋需要", out)
+        for f in ("setup/preparser.ts", "scripts/slide-index.mjs", "components/SlideSearch.vue", "utils/search.js"):
+            self.assertTrue((self.root / f).is_file(), f)
+
 class Change(unittest.TestCase):
     HEAD = nd.outline_md("T", "t").split("| 2 |")[0].replace("|  |  |  |  |", "| A | 1 | do x | y |")
 

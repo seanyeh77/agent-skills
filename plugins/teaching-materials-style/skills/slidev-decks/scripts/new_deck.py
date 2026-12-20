@@ -11,7 +11,9 @@ Creates in <slides_dir>:
   OUTLINE-<name>.md  one row per slide, approved by the user before building
   NOTES-<name>.md    notes file skeleton, one section per slide
 and, only where the directory lacks them, the files of templates/slidev/: the view-transition and
-accent-picker wiring, and the components, layouts, utils and styles/motion.css that animate a click.
+accent-picker wiring, the search over every deck (/ key; vite.config.ts, setup/shortcuts.ts,
+setup/preparser.ts, scripts/slide-index.mjs), and the components, layouts, utils and styles/motion.css
+that animate a click.
 Never overwrites a file: one that is there already and differs from the template is named.
 
 --check validates an OUTLINE file: every row says animated or static, every static has a reason,
@@ -282,6 +284,22 @@ def wiring(root: Path):
         create[root / 'setup' / 'katex.ts'] = TEMPLATES / 'katex.ts'
     if not list((root / 'utils').glob('tex.*')):
         create[root / 'utils' / 'tex.js'] = TEMPLATES / 'tex.js'
+    # search over every deck: / opens it, vite.config.ts serves the index (references/wiring.md, Search)
+    for name in ('slide-index.mjs', 'search.test.mjs'):
+        create[root / 'scripts' / name] = TEMPLATES / name
+    for pattern, target, sign, what in (
+            ('vite.config.*', 'vite.config.ts', 'slide-index', '加上 vite.config.ts 的 slideIndex() plugin（提供 virtual:slide-index）'),
+            ('setup/shortcuts.*', 'setup/shortcuts.ts', 'searchOpen', "在 defineShortcutsSetup 回傳的清單加上 { name: 'search', key: '/', fn: () => { searchOpen.value = true } }"),
+            ('setup/preparser.*', 'setup/preparser.ts', 'term', '在 transformSlide 裡讓沒有標題的定義頁與小測驗以 term 或 question 為 title')):
+        have = sorted(root.glob(pattern))
+        if not have:
+            create[root / target] = TEMPLATES / Path(target).name
+        elif sign not in read_all(have):
+            notices.append(f'{have[0].relative_to(root)} 已存在，沒有修改。跨簡報搜尋需要：{what}；範本在 {TEMPLATES / Path(target).name}。')
+    nav = root / 'custom-nav-controls.vue'
+    if nav.exists() and 'SlideSearch' not in nav.read_text(errors='replace'):
+        notices.append('custom-nav-controls.vue 已存在，沒有修改。請 import SlideSearch from \'./components/SlideSearch.vue\'，'
+                       '並在 <template> 第一行放 <SlideSearch />（導覽列的放大鏡）。')
     # never overwrite: drop anything that already exists
     create = {p: c for p, c in create.items() if not p.exists()}
     for layout in ('cover', 'textbook'):
