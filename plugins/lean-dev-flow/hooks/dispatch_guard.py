@@ -44,9 +44,10 @@ def size_now(path):
 
 def usage():
     """Highest percentage used of the 5-hour and the weekly (all models) window, or None. The text is not a stable format."""
-    try:   # in the temp folder: no project settings or hooks of the folder Claude runs in; this hook stays off in it
-        r = subprocess.run(["claude", "-p", "/usage"], capture_output=True, text=True, timeout=7, stdin=subprocess.DEVNULL,
-                           cwd=tempfile.gettempdir(), env={**os.environ, "LEAN_DEV_FLOW_DISPATCH": "off"})
+    try:   # in a private empty folder with user settings only: nobody else's settings, hooks or MCP servers; this hook stays off in it
+        with tempfile.TemporaryDirectory() as here:
+            r = subprocess.run(["claude", "-p", "/usage", "--setting-sources", "user", "--strict-mcp-config"], capture_output=True,
+                               text=True, timeout=7, stdin=subprocess.DEVNULL, cwd=here, env={**os.environ, "LEAN_DEV_FLOW_DISPATCH": "off"})
     except (OSError, subprocess.SubprocessError):
         return None
     found = re.findall(r"(?m)^\s*Current (?:session|week \(all models\)):\s*(\d+)% used", r.stdout)

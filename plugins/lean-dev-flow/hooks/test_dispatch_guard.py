@@ -26,7 +26,8 @@ class Dispatch(unittest.TestCase):
         self.size(20_000)
         os.makedirs(os.path.join(self.dir, "bin"))
         with open(os.path.join(self.dir, "bin", "claude"), "w") as f:     # prints what `claude -p /usage` prints
-            f.write('#!/bin/sh\n[ "$*" = "-p /usage" ] || exit 9\n[ "$LEAN_DEV_FLOW_DISPATCH" = off ] || exit 8\n'
+            f.write('#!/bin/sh\n[ "$*" = "-p /usage --setting-sources user --strict-mcp-config" ] || exit 9\n'
+                    '[ "$(ls -ld . | cut -c1-10)" = drwx------ ] && [ -z "$(ls -A)" ] || exit 7\n[ "$LEAN_DEV_FLOW_DISPATCH" = off ] || exit 8\n'
                     'cat "$FAKE_USAGE" 2>/dev/null || exit 1\n[ -z "$FAKE_SLEEP" ] || sleep "$FAKE_SLEEP"\n')
         os.chmod(os.path.join(self.dir, "bin", "claude"), 0o755)
         self.usage(10)
