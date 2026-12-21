@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """PreToolUse hook on SubagentHandback: an agent of this plugin hands back at most 1500 characters and names a report file
-that exists and is not in a temp folder. The report of an implementer, reviewer or fixer answers every fixed question on a
+that exists and is not in a temp folder. The report of an implementer or reviewer answers every fixed question on a
 line of its own (as many as shared/failure-questions.md has). When the report's folder (the lane) holds a file named
 decisions (lane.sh new writes it: one decision file per line), the report names every one of those files (its file name).
 A reviewer's report (<lane>/review-<12 characters of the commit>.md) starts with three lines in this order:
@@ -16,7 +16,7 @@ SubagentHandback only exists in auto mode; in other modes agents answer in text 
 import json, os, re, subprocess, sys, tempfile
 
 CHARS, TRIES = 1500, 2
-ASKED = ("implementer", "reviewer", "fixer")   # the agents that carry the fixed questions
+ASKED = ("implementer", "reviewer")   # the agents that carry the fixed questions
 PATH = re.compile(r"(~?/[^\s`'\"，。；）)]+\.md)")
 ANSWER = re.compile(r"^\s*(?:[-*>#]+\s*)?(?:\*\*)?(?:第\s*)?(\d+)\s*(?:\*\*)?\s*[.、．:：)）題]")
 FIRST = [re.compile(r"^%s\s*[:：]?\s*\d+\s*$" % k) for k in ("擋合併", "應修", "小問題")]   # lane.sh merge reads them

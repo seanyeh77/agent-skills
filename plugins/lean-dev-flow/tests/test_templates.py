@@ -366,7 +366,7 @@ class DevJson(unittest.TestCase):
     def test_template_shows_every_key_lane_sh_reads(self):
         with open(os.path.join(TEMPLATES, "dev.json")) as f:
             c = json.load(f)
-        for key in ("lane_setup", "lane_probe", "check", "decisions"):
+        for key in ("lane_setup", "lane_probe", "check"):
             self.assertIsInstance(c.get(key), str, key)
             self.assertTrue(c[key].strip(), key)
 

@@ -111,7 +111,7 @@ class Handback(unittest.TestCase):
     def test_other_agents_of_the_plugin_need_no_fixed_questions(self):
         self.write("# 報告\n沒有固定題。\n")
         self.assertEqual(self.call(self.short, kind="lean-dev-flow:other", agent="k0"), "")
-        self.assertIn("固定題", self.call(self.short, kind="lean-dev-flow:fixer", agent="k3"))
+        self.assertIn("固定題", self.call(self.short, kind="lean-dev-flow:implementer", agent="k3"))
 
     def test_no_report_file(self):
         self.assertIn("報告檔", self.call("完成，沒有報告"))
@@ -178,12 +178,12 @@ class Handback(unittest.TestCase):
         self.assertIn("上限", self.call("x" * 5000, kind="lean-dev-flow:reviewer"))
         self.assertEqual(self.call("x" * 5000, kind=""), "")
         self.assertEqual(self.call("x", stdin=json.dumps({"tool_name": "SubagentHandback", "tool_input": {"message": "x"}})), "")
-        self.assertEqual(self.call("x", stdin=json.dumps({"tool_name": "Bash", "agent_type": "lean-dev-flow:fixer",
+        self.assertEqual(self.call("x", stdin=json.dumps({"tool_name": "Bash", "agent_type": "lean-dev-flow:implementer",
                                                           "agent_id": "a", "tool_input": {"command": "ls"}})), "")
 
     def test_setting_and_anything_unexpected(self):
         self.assertEqual(self.call("完成", env={"LEAN_DEV_FLOW_HANDBACK": "off"}), "")
-        for stdin in ("", "{", "[]", "{}", '{"tool_name":"SubagentHandback","agent_type":"lean-dev-flow:fixer","tool_input":null}',
+        for stdin in ("", "{", "[]", "{}", '{"tool_name":"SubagentHandback","agent_type":"lean-dev-flow:implementer","tool_input":null}',
                       '{"tool_name":"SubagentHandback","agent_type":7}'):
             self.call(stdin=stdin)                                       # exit 0, nothing on stderr
 

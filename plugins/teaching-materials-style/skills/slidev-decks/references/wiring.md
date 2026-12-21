@@ -13,6 +13,7 @@
 - `styles/motion.css` holds the transitions and the rule that hides every stacked text but the current one. `styles/index.css` imports it on its first line; its selectors start with `.slidev-layout`, so it still wins over the theme below it.
 - The theme is `slides/styles/index.css` of seanyeh77/os-slides. The components need its rules for `.sd`, `.term`, `.cmp`, `.fc` and `.rt`. It is a built file: the readable source of most of it is `slides/styles/` (`tokens.css`, `textbook.css`, `index.css`) of seanyeh77/cluster-slurm-slides, which has no `.sd svg` and no `.rt` rules. Older decks (docker-workshop) lack more of them.
 - An older component that reads `useSlideContext().$clicks` jumps on the first click after a page change: replace it with `useClicks(key)`, the key unique to what the component shows.
+- A step that highlights every line of a code block, such as the `all` of `{all|2-3}`, gets no band: the code stays on its plain background in its syntax colors. The theme rule `.slidev-code:not(:has(.dishonored))` does this; keep it when you change the highlight styles.
 
 ## Accent picker
 - Viewers choose the accent color in every deck, with the color dot at the right end of the Slidev nav bar. The default is 青 #027874 for the teaching theme and 藍 #2457d6 for the UI variant (`DEFAULT_ACCENT` in `accent.ts`, always one of its 8 swatches). When the deck has transitions, the popover also offers the page-transition choice, which the template does not have yet.

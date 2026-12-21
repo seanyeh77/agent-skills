@@ -69,13 +69,22 @@ class Mutate(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("not committed", r.stdout)
 
-    def test_existing_copy(self):
-        copy = self.top + "/copy"
-        self.sh("git worktree add -q --detach " + copy)
-        for d, want in ((copy, 1), (self.app, 2)):
-            r = subprocess.run([*self.items(("a > 10", "a >= 10")), "--dir", d], cwd=self.app, env=ENV, capture_output=True, text=True)
+    def test_at_a_commit_while_the_checkout_changes(self):
+        reviewed = self.sh("git rev-parse HEAD").strip()
+        self.write("m.py", "committed = 1\n")
+        self.sh("git commit -qam later")
+        self.write("m.py", "half = 1\n")              # the author is in the middle of the next change
+        def go(*args, want):
+            r = subprocess.run([*self.items(("a + b", "a - b")), *args], cwd=self.app, env={**ENV, "TMPDIR": self.tmp}, capture_output=True, text=True)
             self.assertEqual(r.returncode, want, r.stdout + r.stderr)
-        self.assertEqual(subprocess.run(["git", "status", "--porcelain"], cwd=copy, capture_output=True, text=True).stdout, "")
+            return r.stdout + r.stderr
+        self.assertIn("1 of 1 caught", go("--at", reviewed, want=0))
+        self.assertIn("not committed", go(want=2))
+        self.assertIn("no such commit", go("--at", "nothing", want=2))
+        with open(os.path.join(self.app, "m.py")) as f:
+            self.assertEqual(f.read(), "half = 1\n")
+        self.sh("git checkout -q m.py")
+        self.clean()
 
     def test_interrupted(self):
         for sig in (signal.SIGTERM, signal.SIGINT):

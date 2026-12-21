@@ -2,6 +2,7 @@
 """Where the time of a Claude Code session went, for the row in dev-flow-log.md after a delivery (SKILL.md section 10).
 
     session_stats.py [TRANSCRIPT.jsonl] [--since 2026-01-31T14:00] [--until ...] [--tests REGEX] [--git BASE] [--tasks N]
+    session_stats.py --lanes [FOLDER] [--since ...] [--until ...]
 
 The first line names the version of the plugin that holds this script. Without a path: the newest transcript of the current directory's project. Times are local. Read-only, stays on this
 machine. The transcript is an internal format that may change: figures that look wrong should be checked by hand.
@@ -15,16 +16,19 @@ Every second between the first and the last event belongs to exactly one group:
 --git BASE, run inside the repository: files that three or more commits since BASE changed; agents that started after the
 last commit (a review of the work, not a part of it) are left out.
 The last line sums it up for the dev-flow log; --tasks N, the number of tasks of the plan, adds the cache read per task.
+--lanes, run inside the repository, reads no transcript: per lane made in the time range, how long each step took, from
+what lane.sh leaves in its folder (FOLDER, else the one this repository's lanes are in; removed lanes are in archive/):
+  write    from when the lane was made (the time of its file base) to the first commit that was reviewed
+  review   from each commit reviewed to its review file
+  fix      from each review file to the next commit reviewed, or to the commit merged when nobody reviewed it again
+  wait     from the last of these to the start of the merge that took the lane (failed merges are in here, and named)
+  merge    that run of lane.sh merge, as merges.log says: the set-up, the check, every lane merged with it
 """
 import argparse, collections, datetime as D, glob, json, os, re, subprocess, sys
 
-# A command that ends in `| tail` succeeds whatever happened before it, so its output is searched as well.
-TROUBLE = re.compile(r"(?m)^(.*(Traceback \(most recent|command not found|No such file or directory|Permission denied)"
-                     r"|\s*(FAIL|FAILED|fatal:|error:)\b.*|.*\brc=[1-9]).*$")
 ASKED = re.compile(r"[?？][\s*_）)」]*$")
 BIG = 150_000          # tokens; the first size at which the plugin's hook speaks
 AUTO = re.compile(r"<task-notification>|\[SYSTEM NOTIFICATION|Another Claude session sent|<agent-message")
-FROM = re.compile(r'<agent-message from="(\w+)"|<task-id>(\w+)</task-id>')
 KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 
 
@@ -48,16 +52,6 @@ def union(spans):
     for a, b in sorted(spans):
         total += max(0.0, b - max(a, end))
         end = max(end, b)
-    return total
-
-
-def alone(spans):
-    """Seconds in which exactly one of the spans is open."""
-    total, open_, before = 0.0, 0, None
-    for t, step in sorted([(x, 1) for x, _ in spans] + [(y, -1) for _, y in spans]):
-        if open_ == 1:
-            total += t - before
-        open_, before = open_ + step, t
     return total
 
 
@@ -116,6 +110,45 @@ def agent(path, since, until, tests):
                 written=sum(written.values()), cached=sum(cached.values()), again=again, again_tokens=again_tokens, tests=ran)
 
 
+def lanes(root, since, until):
+    def made(sha):   # when the commit was made, or None: a lane that was never merged is gone with its commits
+        r = subprocess.run(["git", "show", "-s", "--format=%ct", sha + "^{commit}"], capture_output=True, text=True)
+        return int(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
+    log = os.path.join(root, "merges.log")
+    log = [x for x in map(str.split, open(log, encoding="utf-8") if os.path.isfile(log) else []) if len(x) >= 4]
+    took = lambda x: int(x[:-1]) if re.fullmatch(r"\d+s", x) else 0      # a line of an older lane.sh has no seconds
+    sums, failed = collections.Counter(), {(x[0], x[2]) for x in log if x[1] == "failed" and since <= when(x[0]) <= until}
+    print("lanes in %s (min:s; a merge of several lanes counts for each)\n  %-16s %7s %7s %7s %7s %7s" % (root, "lane", "write", "review", "fix", "wait", "merge"))
+    for base in sorted(glob.glob(root + "/*/base") + glob.glob(root + "/archive/*/base"), key=os.path.getmtime):
+        d, start = os.path.dirname(base), os.path.getmtime(base)
+        name = os.path.basename(d) if os.path.dirname(d) == root else re.sub(r"-\d{8}-\d{6}(-\d+)?$", "", os.path.basename(d))
+        if not since <= start <= until:
+            continue
+        reviews = sorted((os.path.getmtime(p), made(os.path.basename(p)[7:-3]), os.path.basename(p)[7:-3]) for p in glob.glob(d + "/review-*.md"))
+        merge = next((x for x in log if x[1] != "failed" and x[2] == name and when(x[0]) >= start), None)
+        steps = [(code, at) for at, code, _ in reviews if code]         # each commit reviewed, and when its review was written
+        if merge and made(merge[3]) and merge[3] not in [r[2] for r in reviews[-1:]]:
+            steps.append((made(merge[3]), made(merge[3])))               # merged with commits after the last review, or with none
+        row, ready = collections.Counter(), start
+        for i, (code, at) in enumerate(steps):
+            row["fix" if i else "write"] += max(0, code - ready)
+            row["review"] += at - code
+            ready = at
+        if merge and steps:
+            row["merge"] = took(merge[-1])
+            row["wait"] = max(0, when(merge[0]) - row["merge"] - ready)
+        lost = [took(x[2]) for x in log if x[1] == "failed" and name in x[3:] and start <= when(x[0]) <= (when(merge[0]) if merge else until)]
+        sums.update(row)
+        print("  %-16s %7s %7s %7s %7s %7s  %d review(s)%s%s" % (name, *(mins(row[k]) for k in ("write", "review", "fix", "wait", "merge")), len(reviews),
+              "" if merge else ", not merged", ", %d failed merge(s) %s" % (len(lost), mins(sum(lost))) if lost else ""))
+    print("  %-16s %7s %7s %7s %7s %7s" % ("sum", *(mins(sums[k]) for k in ("write", "review", "fix", "wait", "merge"))))
+    print("merges that left lanes out: %d, %s" % (len(failed), mins(sum(took(x) for _, x in failed))))
+    old = [d for d in glob.glob(root + "/archive/*/") if not os.path.isfile(d + "base")]
+    if old:
+        print("not listed: %d removed lane(s) of an older lane.sh, which kept no time of when they were made" % len(old))
+    print("These are the times of files: a review file changed later moves its lane's figures; a step that comes out below zero counts as 0:00.")
+
+
 def version():
     """The version of the plugin this script belongs to: an old copy explains rules that the review finds missing."""
     try:
@@ -135,8 +168,18 @@ def main():
                                     r"|(^|[;&|'\"]\s*|python3?\s+|bash\s+)(\S*/)?(check|smoke|run_tests)\.(py|sh)\b")
     ap.add_argument("--git", metavar="BASE")
     ap.add_argument("--tasks", type=int, metavar="N")
+    ap.add_argument("--lanes", nargs="?", const="", metavar="FOLDER")
     a = ap.parse_args()
     print("lean-dev-flow %s (%s)" % (version(), os.path.abspath(__file__)))
+    if a.lanes is not None:
+        if not a.lanes:   # lane.sh new wrote where the lanes of this repository are
+            git = subprocess.run(["git", "rev-parse", "--git-common-dir"], capture_output=True, text=True).stdout.strip()
+            try:
+                with open(os.path.join(git or ".", "lean-dev-flow-lanes")) as f:
+                    a.lanes = f.read().strip()
+            except OSError:
+                sys.exit("--lanes: no lanes of this repository found; give the folder")
+        return lanes(os.path.abspath(a.lanes), a.since, a.until)
     if not a.path:
         # Claude Code names the project folder after the path, every other character replaced by a dash.
         here = os.path.expanduser("~/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", os.getcwd()))
@@ -145,11 +188,11 @@ def main():
             sys.exit("no transcripts in %s; give the path" % here)
         a.path = max(found, key=os.path.getmtime)
 
-    calls, tools, errors, trouble, tests = {}, [], [], [], []
-    out_tokens, sizes, cached, compactions, reviews = {}, {}, {}, 0, collections.Counter()
+    calls, tools, errors, tests = {}, [], [], []
+    out_tokens, sizes, cached, compactions = {}, {}, {}, 0
     wait = collections.Counter()
     first = last = None
-    said, big_at, outputs, waits = "", None, [], []
+    said, big_at = "", None
     side = os.sep + "subagents" + os.sep in os.path.abspath(a.path)     # a subagent's own transcript: every row is a sidechain
     for t, d in load(a.path):
         if (d.get("isSidechain") and not side) or not a.since <= t <= a.until:
@@ -165,17 +208,11 @@ def main():
         results = [b for b in blocks if b.get("type") == "tool_result"]
         text = " ".join(b.get("text", "") for b in blocks if b.get("type") == "text")
         head = text[:300]
-        if d["type"] == "user" and "Commit security review" in text:     # a plugin that reads every commit
-            files = re.search(r"(?m)^Affected files: (.+)$", text)
-            reviews.update(x.strip() for x in files[1].split(",")) if files else None
         auto = AUTO.search(head)
         if d.get("isMeta") and not auto and not results:  # the text of a skill, a note before a local command: ends no wait
             continue
         if d["type"] == "user" and not results and last is not None:
             wait["background" if auto else "question" if ASKED.search(said) else "report"] += max(0.0, t - last)
-            if auto:
-                who = FROM.search(head)
-                waits.append((t - last, (who[1] or who[2]) if who else ""))
         first, last = t if first is None else first, t if last is None else max(last, t)
         for b in blocks:
             if d["type"] == "assistant" and b.get("type") == "text":
@@ -196,10 +233,6 @@ def main():
             tools.append((t0, t, name, label))
             c = b.get("content")
             c = c if isinstance(c, str) else " ".join(x.get("text", "") for x in c or [] if isinstance(x, dict))
-            outputs.append((len(c), label or name))
-            hit = TROUBLE.search(c) if name == "Bash" and not b.get("is_error") else None
-            if hit:
-                trouble.append((label, hit[0].strip()))
             if b.get("is_error"):
                 errors.append((label or name, next((x for x in c.splitlines() if x.strip()), "")))
         u = msg.get("usage") or {}
@@ -237,18 +270,13 @@ def main():
     if agents:
         spans = [x for g in agents for x in g["spans"]]
         spent, wall = sum(y - x for x, y in spans), union(spans)
-        print("agents: %d, %s of work in %s of time (%.1f at once; alone for %s)"
-              % (len(agents), mins(spent), mins(wall), spent / wall if wall else 1, mins(alone(spans))))
+        print("agents: %d, %s of work in %s of time (%.1f at once)" % (len(agents), mins(spent), mins(wall), spent / wall if wall else 1))
         print("  worked  context      written  paid again        tests")
         for g in sorted(agents, key=lambda g: g["spans"][0][0]):
             print("  %6s  %3dk to %3dk  %6d  %d x = %7d  %5d  %s" % (
                 mins(sum(y - x for x, y in g["spans"])), g["sizes"][0] // 1000, max(g["sizes"]) // 1000, g["written"],
                 g["again"], g["again_tokens"], g["tests"], g["name"][:50])
                 + ("  <- ended last" if g["spans"][-1][1] == max(y for _, y in spans) else ""))
-        names = {g["id"]: g["name"] for g in agents}
-        print("longest waits for something in the background:")
-        for n, who in sorted(waits, reverse=True)[:3]:
-            print("  %6s  until %s" % (mins(n), (names.get(who) or who or "a notification")[:60]))
     ordered = sorted(sizes.values()) or [0]
     print("tokens: %d written, context median %d, largest %d, %d compactions"
           % (sum(out_tokens.values()), ordered[len(ordered) // 2], ordered[-1], compactions))
@@ -256,14 +284,11 @@ def main():
     if sizes:
         print("  context at the first answer: %d (settings: plugins, connectors, skills); %d of %d answers above %dk"
               % (next(iter(sizes.values())), sum(n >= BIG for n in sizes.values()), len(sizes), BIG // 1000))
-    for title, counts, least in (("automated security reviews of the same file", reviews, 2), ("files changed by 3 or more commits", history and history[1], 3)):
-        often = [x for x in (counts or collections.Counter()).most_common(5) if x[1] >= least]
-        if often:
-            print("%s: %s" % (title, ", ".join("%s %dx" % x for x in often)))
+    often = [x for x in (history[1] if history else collections.Counter()).most_common(5) if x[1] >= 3]
+    if often:
+        print("files changed by 3 or more commits: " + ", ".join("%s %dx" % x for x in often))
     if big_at is not None:
-        print("context passed %dk after %s; largest outputs read (characters):" % (BIG // 1000, mins(big_at - first)))
-        for n, label in sorted(outputs, reverse=True)[:4]:
-            print("  %7d  %s" % (n, label[:80]))
+        print("context passed %dk after %s" % (BIG // 1000, mins(big_at - first)))
     print("test commands: %d" % len(tests))
     for label, n in collections.Counter(tests).most_common(5):
         if n > 1:
@@ -271,16 +296,13 @@ def main():
     print("failed calls: %d" % len(errors))
     for label, line in errors:
         print("  %s: %s" % (label[:60], line[:110]))
-    print("calls that succeeded but print something like a failure: %d (some are harmless)" % len(trouble))
-    for label, line in trouble:
-        print("  %s: %s" % (label[:60], line[:110]))
     print("slowest calls:")
     for x, y, name, label in sorted(tools, key=lambda r: r[0] - r[1])[:6]:
         print("  %6s  %s %s" % (mins(y - x), name, label[:80]))
     read = sum(cached.values()) + sum(g["cached"] for g in agents)
-    print("dev-flow-log: wall %s = model %s + tools %s + background %s + user %s; agents %d; cache read %.2fM; "
+    print("dev-flow-log: wall %s = model %s + tools %s + background %s + user %s; agents %d, paid again %.2fM; cache read %.2fM; "
           "coordinator context median %d%s" % (*map(mins, (total, model, in_tools, wait["background"], wait["question"] + wait["report"])),
-                                               len(agents), read / 1e6, ordered[len(ordered) // 2],
+                                               len(agents), sum(g["again_tokens"] for g in agents) / 1e6, read / 1e6, ordered[len(ordered) // 2],
                                                "; per task %.2fM cache read" % (read / a.tasks / 1e6) if a.tasks else ""))
 
 

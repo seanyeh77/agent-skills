@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Plants one mistake at a time and shows which ones the tests miss.
 
-    scripts/mutate.py LIST.json [--setup CMD] [--dir COPY] [--timeout 120]
+    scripts/mutate.py LIST.json [--setup CMD] [--at COMMIT] [--timeout 120]
 
 LIST.json: [{"file": "src/money.ts", "old": "a < b", "new": "a <= b", "test": "npm test -- money"}, ...]
 "old" must occur exactly once in the file. "test" runs in a shell at the top of the copy; run only the tests that matter.
 Works in a temporary git worktree of HEAD (commit first), never in your checkout. --setup installs dependencies there.
---dir uses an existing copy (another worktree) instead; it must have no uncommitted changes.
+--at COMMIT plants them in a copy of that commit instead of HEAD: for a reviewer, while the author goes on in this checkout.
 Exit code: 0 all caught, 1 some missed, 2 the list or the unchanged tests are wrong, so the result says nothing.
 
     scripts/mutate.py --propose FILE... [--base REF] [--max-per-file 8] > LIST.json
@@ -394,7 +394,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("list")
     ap.add_argument("--setup")
-    ap.add_argument("--dir")
+    ap.add_argument("--at", metavar="COMMIT")
     ap.add_argument("--timeout", type=float, default=120)
     a = ap.parse_args()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))   # so that finally runs
@@ -407,20 +407,16 @@ def main():
     if not ok or any(not i["old"] or not i["test"].strip() for i in items):
         return broken('%s: a list of entries with "file", "old", "new" and "test" (not empty) is needed' % a.list)
     here = git(".", "rev-parse", "--show-toplevel")
-    if a.dir:
-        top = git(a.dir, "rev-parse", "--show-toplevel")
-        if os.path.realpath(top) == os.path.realpath(here):
-            return broken("--dir is this checkout: give a copy of it")
-        if git(top, "status", "--porcelain"):
-            return broken("--dir has uncommitted changes")
-        return check(items, top, a.timeout)
-    for file in dict.fromkeys(i["file"] for i in items):
+    if a.at and subprocess.run(["git", "-C", here, "rev-parse", "--verify", "--quiet", a.at + "^{commit}"],
+                               capture_output=True).returncode:
+        return broken("--at %s: no such commit here" % a.at)
+    for file in () if a.at else dict.fromkeys(i["file"] for i in items):
         if git(here, "status", "--porcelain", "--", file):
             return broken("%s has changes that are not committed: the copy would not have them" % file)
     tmp = tempfile.mkdtemp(prefix="mutate-")
     top = os.path.join(tmp, "tree")
     try:
-        git(here, "worktree", "add", "-q", "--detach", top, "HEAD")
+        git(here, "worktree", "add", "-q", "--detach", top, a.at or "HEAD")
         if a.setup:
             code, output = run(a.setup, top, 900)
             if code != 0:

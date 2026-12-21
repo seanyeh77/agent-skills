@@ -37,6 +37,22 @@ class Bg(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertIn("killed", out)
 
+    def test_a_wait_ends_before_the_cache_of_an_agent_does(self):
+        with open(BG) as f:
+            text = f.read()
+        self.assertTrue("110" in text and "240" in text)           # run below with 2 and 4 seconds for them
+        short = self.dir.name + "/bg.sh"
+        with open(short, "w") as f:
+            f.write(text.replace("240", "4").replace("110", "2"))
+        self.sh("run", "c", "sleep", "20")
+        for args, least, most in (((), 0.9, 3.5), (("900",), 2.9, 6)):
+            t = time.monotonic()
+            r = subprocess.run(["bash", short, "wait", "c", *args], env={**os.environ, "BG_DIR": self.dir.name}, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 75, r.stdout)
+            self.assertTrue(least <= time.monotonic() - t <= most, args)
+        with open(self.dir.name + "/c.pid") as f:
+            subprocess.run(["pkill", "-P", f.read().strip()])
+
     def test_wrong_input(self):
         for args in ((), ("wait", "nosuch"), ("run", "../x", "true"), ("run", "a")):
             self.assertEqual(self.sh(*args)[0], 2, args)

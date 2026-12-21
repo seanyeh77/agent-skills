@@ -14,7 +14,7 @@ limit(){
     slidev-decks) echo 24590 ;;
     pptx-decks) echo 23350 ;;
     motion-canvas) echo 9400 ;;
-    lean-dev-flow) echo 5470 ;;
+    lean-dev-flow) echo 5459 ;;
     teaching-materials-style) echo 6600 ;;
     ui-design-system) echo 12200 ;;
     bash-terminal-progress-ui) echo 10200 ;;
@@ -90,10 +90,10 @@ at_most(){ # COUNT LIMIT WHAT
   if [ "$1" -lt 1 ]; then fail "$ldf: could not count its $3 (0 found): fix the count in check.sh"
   elif [ "$1" -gt "$2" ]; then fail "$ldf has $1 $3, the limit is $2: remove before adding"; fi
 }
-at_most "$code" 2657 "lines of code"
+at_most "$code" 2645 "lines of code"
 at_most "$hooks" 5 hooks
-at_most "$subs" 7 "lane.sh subcommands"
-sizes+="  lean-dev-flow code: $code of 2657 lines, $hooks of 5 hooks, $subs of 7 lane.sh subcommands"$'\n'
+at_most "$subs" 5 "lane.sh subcommands"
+sizes+="  lean-dev-flow code: $code of 2645 lines, $hooks of 5 hooks, $subs of 5 lane.sh subcommands"$'\n'
 for p in plugins/*/; do
   grep -qF "\"./${p%/}\"" .claude-plugin/marketplace.json || fail "$p is not in marketplace.json"
 done
@@ -133,10 +133,10 @@ done
 git grep --untracked -nE '/(home|srv|Users)/[a-z]' -- plugins scripts CLAUDE.md ':!scripts/check.sh' && fail "a local path (see above)"
 [ -z "$(git ls-files '*.pyc')" ] || fail "compiled Python files are tracked"
 
-for t in plugins/*/hooks/test_*.py plugins/*/tests/test_*.py scripts/test_*.py; do
-  [ -e "$t" ] || continue
-  python3 "$t" >/dev/null 2>&1 || fail "$t (run it to see why)"
-done
+# Every test file uses a temporary folder of its own, so they run at the same time, at most 4 at once.
+failed=$(for t in plugins/*/hooks/test_*.py plugins/*/tests/test_*.py scripts/test_*.py; do [ ! -e "$t" ] || printf '%s\0' "$t"; done \
+  | xargs -0 -n 1 -P 4 sh -c 'python3 "$0" >/dev/null 2>&1 || echo "$0"') || fail "the tests could not be run"
+for t in $failed; do fail "$t (run it to see why)"; done
 
 # An installed plugin only updates when its version changes.
 if git rev-parse -q --verify origin/main >/dev/null; then

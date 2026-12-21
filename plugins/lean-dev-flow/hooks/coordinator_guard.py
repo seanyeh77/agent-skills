@@ -53,7 +53,7 @@ def refuse(tool, args, cwd):
     top, trees = found
     if not any(under(path, folder) for folder in [top] + trees):
         return None
-    return "還有 lane 在進行時，協調者不改程式檔：派修正代理（一兩行也一樣），它會跑型別檢查與測試，改動也會被審。文件（.md）可以直接改。"
+    return "還有 lane 在進行時，協調者不改程式檔：用 SendMessage 交回寫這一段的代理（一兩行也一樣），它會跑型別檢查與測試。文件（.md）可以直接改。"
 
 
 def main():

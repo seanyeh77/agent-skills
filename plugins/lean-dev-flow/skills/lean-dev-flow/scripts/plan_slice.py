@@ -1,23 +1,32 @@
 #!/usr/bin/env python3
-"""Cuts a plan into waves of tasks for agents by the files its tasks change, not by feel.
+"""Cuts plans into waves of tasks for agents by what each task needs and the files it changes, not by feel.
 
-    plan_slice.py PLAN.md [--max 3] [--out DIR]
+    plan_slice.py PLAN.md... [--max 3] [--out DIR]
 
-Reads every "### Task N" section and the backticked paths on its Create:, Modify: and Test: lines (under **Files:**).
-Notes in brackets are dropped first; only what looks like a path counts (a / or an extension, no space, no =).
-A short path after a full one on the same task (`src/x.ts` after `packages/a/package.json`) is taken as inside the
-same package; `{a,b}` is expanded.
-Prints the files that two or more tasks change (create or modify), the tasks with no Files lines, then waves: a task
-goes in a later wave than every earlier task it shares a file with (so a change waits for the task that creates the
-file; a folder counts as every file in it), and a task with no Files waits for all before it and holds up all after it. Only the tasks of one wave can be
-done at the same time. Each wave is cut into groups of at most --max tasks, one per agent.
---out DIR writes one file per group (wave-1-group-1.md, ...): the plan up to its first task, then the group's tasks.
-Exit code 1 when the plan has no tasks.
+Reads every "### Task N" section, the backticked paths on its Create:, Modify: and Test: lines (under **Files:**), and its
+line "- Needs: Task 3, api#18" (or 需要：): the tasks whose result it cannot do without, api#18 being Task 18 of the one
+given plan with "api" in its file name; "none" or 無 when there is none. Give all plans of the project at once.
+It also reads the tasks named on the line "- Consumes:" (Task 3, Task 3、4, Task 3–5, api#18), so that a need written there
+is not forgotten on the Needs line: a task with no Needs line waits for them; a task with one must wait for each (itself
+or through others) or name it in a note there, as in "- Needs: Task 1 (Task 6: a stand-in will do)", else nothing is cut.
+The other way round is only printed: a need in the same plan that the Consumes line does not name and that shares no file.
+Notes in brackets are dropped; a short path after a full one (`src/x.ts` after `packages/a/package.json`) is taken as inside
+the same package; `{a,b}` is expanded.
+Prints the files that two or more tasks change (create or modify), the tasks with no Files or no Needs line, the longest
+chain (the tasks that can only be done one after another), then waves: a task goes in a later wave than the tasks it
+needs and than every earlier task it shares a file with (a folder counts as every file in it); a task with no Files waits
+for all before it in its plan and holds up all after it. Only the tasks of one wave can be done at the same time. Each
+wave is cut into groups of at most --max tasks of one plan, one per agent, with the tasks each group waits for.
+--out DIR writes one file per group (wave-1-group-1.md, ...): its plan up to the first task, then the group's tasks.
+Exit code 1 when a plan has no tasks, a Needs line cannot be read, names no task or goes round in a circle, or a task
+uses a task it does not wait for.
 """
 import argparse, os, re, sys
 
-TASK = re.compile(r"(?m)^###\s+Task\s+(\d+)\b.*$")
+TASK = re.compile(r"(?m)^###\s+Task\s+([0-9A-Za-z_]+(?:\.\d+)*|\S).*$")   # 11a or "one" is read too: tasks() stops at it
 FILES = re.compile(r"(?m)^\s*[-*]\s*(Create|Modify|Test)\s*:(.*)$")
+LINE = re.compile(r"(?m)^([ \t]*)[-*]\s*\**(Needs|需要|Consumes)\**\s*[:：](.*(?:\n(?!\1[-*]\s|#|\*\*|\s*$).*)*)")   # up to the next item, heading or empty line
+REF = re.compile(r"Task\s*(\d+(?:\s*[、,，]\s*[1-9]\d*(?![\d.#]))*)(?:\s*[–—-]\s*(\d+))?|([\w.-]+)#(\d+)")   # not the 05 of "Task 3、05 的 x"
 NOTE = re.compile(r"[（(][^（）()]*[）)]")
 
 
@@ -51,13 +60,17 @@ def resolve(p, full):
     return p
 
 
+def bare(line):
+    while NOTE.search(line):
+        line = NOTE.sub("", line)
+    return line
+
+
 def files_of(body):
     """{path: "create" or "modify"}; a file both created and changed in one task counts as created."""
     found, full = {}, None
     for kind, line in FILES.findall(body):
-        while NOTE.search(line):
-            line = NOTE.sub("", line)
-        for raw in re.findall(r"`([^`]+)`", line):
+        for raw in re.findall(r"`([^`]+)`", bare(line)):
             raw = re.sub(r":[\d,-]+$", "", raw.strip())
             raw = raw[2:] if raw.startswith("./") else raw
             if not pathlike(raw):
@@ -77,6 +90,9 @@ def tasks(text):
     if not found:
         return text, []
     out = []
+    names = [m[1] for m in found]
+    if len(set(names)) < len(names) or not all(n.isdigit() for n in names):
+        sys.exit("### Task headings need a number each, used once: " + ", ".join(sorted(n for n in names if names.count(n) > 1 or not n.isdigit())))
     for i, m in enumerate(found):
         end = found[i + 1].start() if i + 1 < len(found) else len(text)
         after = re.compile(r"(?m)^#{1,3}\s").search(text, m.end(), end)   # a heading that is not part of the task
@@ -93,24 +109,98 @@ def overlap(xs, ys):
     return any(under(x, y) or under(y, x) for x in xs for y in ys)
 
 
+def plans_of(word, label, labels):
+    """The plan a task is in: this one without a word, else the plans called WORD or, with none, having it in the name."""
+    return [label] if not word else [l for l in labels if l == word + "#"] or [l for l in labels if word in l]
+
+
+def named(text, label, labels):
+    """Every task a text names, anywhere in it: Task 3, Task 3、4, Task 3–5, api#18. A plan that was not given names none."""
+    found = set()
+    for own, to, plan, n in REF.findall(text):
+        nums = [int(x) for x in re.findall(r"\d+", own or n)]
+        plans = plans_of(plan, label, labels)
+        found |= {plans[0] + str(x) for x in nums + list(range(nums[-1], int(to or 0) + 1)) if len(plans) == 1}
+    return found
+
+
+def needs_of(body, label, labels):
+    """The names of the tasks on the Needs lines, or None without such a line."""
+    lines = [bare(l).replace("`", "") for _, k, l in LINE.findall(body) if k != "Consumes"]
+    found = set()
+    for word in (w.strip(" \t.。-*") for l in lines for w in re.split(r"[,，、;；\n]", l)):
+        m = re.fullmatch(r"(?:Task\s*|([\w.-]+)#)(\d+)", word)
+        plans = plans_of(m and m[1], label, labels)
+        if m and len(plans) == 1:
+            found.add(plans[0] + m[2])
+        elif word not in ("", "none", "無") or any(l.strip()[-1:] in ("", *",，、;；") for l in lines):
+            sys.exit("Needs: cannot read \"%s\" (write Task 3, or api#18 for Task 18 of the one plan with api in its name, or none)" % word)
+    return found if lines else None
+
+
+def way(waits, a, b):
+    """[a, ..., b], each waiting for the next, or None when a does not wait for b, directly or through others."""
+    paths, seen = [[a]], set()
+    while paths:
+        path = paths.pop()
+        for n in sorted(waits.get(path[-1], ())):
+            if n == b:
+                return path + [n]
+            if n not in seen:
+                seen.add(n)
+                paths.append(path + [n])
+
+
+def order(items, needs):
+    """{task: the tasks it waits for}: what it needs, and the earlier tasks it shares files with unless they wait for it."""
+    waits = {t["name"]: set(needs[t["name"]]) for t in items}
+    for name in waits:
+        for n in waits[name] - set(waits):
+            sys.exit("%s needs %s (Needs, or Consumes without a Needs line), which is in none of these plans" % (name, n))
+    circles = {frozenset(w): " > ".join(reversed(w)) for w in (way(waits, n, n) for n in reversed(list(waits))) if w}   # named from its first task
+    if circles:
+        sys.exit("tasks that wait for themselves: %s\n  from Consumes: give one task of each circle a Needs line that says which it really waits for"
+                 % "; ".join(sorted(circles.values())))
+    for i, t in enumerate(items):
+        for e in items[:i]:
+            blind = t["plan"] == e["plan"] and not (t["files"] and e["files"])
+            if (blind or overlap(e["files"], t["files"])) and not way(waits, e["name"], t["name"]):
+                waits[t["name"]].add(e["name"])
+    return waits
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("plan")
-    ap.add_argument("--max", type=int, default=3)
+    ap.add_argument("plans", nargs="+", metavar="PLAN")
+    ap.add_argument("--max", type=int, default=3, choices=range(1, 100), metavar="N")
     ap.add_argument("--out")
     a = ap.parse_args()
-    if a.max < 1:
-        ap.error("--max must be 1 or more")
-    with open(a.plan, encoding="utf-8") as f:
-        head, items = tasks(f.read())
-    if not items:
-        print("%s: no \"### Task N\" sections" % a.plan)
-        return 1
+    stems = [os.path.splitext(os.path.basename(p))[0] for p in a.plans]
+    same = next((i for i, c in enumerate(zip(*stems)) if len(set(c)) > 1), 0)   # 2026-01-01-app-06-api, ...-07-web: 06-api, 07-web
+    cut = len(re.sub(r"[^-_.]*$", "", stems[0][:same]))
+    labels = ["Task "] if len(stems) == 1 else [s[cut:] + "#" for s in stems]
+    if len(set(labels)) < len(labels):
+        ap.error("two plans with the same file name")
+    heads, items, needs, uses, said = {}, [], {}, {}, {}
+    for path, label in zip(a.plans, labels):
+        with open(path, encoding="utf-8") as f:
+            heads[label], found = tasks(f.read())
+        if not found:
+            print("%s: no \"### Task N\" sections" % path)
+            return 1
+        for name, body, files, has in found:
+            name = label + name.split()[1]
+            items.append({"name": name, "plan": label, "body": body, "files": files if has else {}})
+            needs[name] = needs_of(body, label, labels)
+            lines = LINE.findall(body)
+            uses[name] = named(" ".join(l for _, k, l in lines if k == "Consumes"), label, labels) - {name}
+            said[name] = named(" ".join(l for _, k, l in lines if k != "Consumes"), label, labels)
+            items[-1]["listed"] = any(k == "Consumes" for _, k, _ in lines)
 
     users = {}
-    for name, _, files, _ in items:
-        for p, kind in files.items():
-            users.setdefault(p, []).append((name, kind))
+    for t in items:
+        for p, kind in t["files"].items():
+            users.setdefault(p, []).append((t["name"], kind))
     shared = {p: u for p, u in users.items() if len(u) > 1}
     print("files changed by two or more tasks:" + ("" if shared else " none"))
     for p in sorted(shared):
@@ -118,31 +208,50 @@ def main():
         late = [n for n, k in shared[p][1:] if k == "create"]
         if late:
             print("    created again by %s, after an earlier task changes it: check the plan" % ", ".join(late))
-    blind = [name for name, _, files, has in items if not has or not files]
-    print("tasks without Files: " + (", ".join(blind) if blind else "none"))
-    if blind:
-        print("  they could change anything: each gets a wave of its own")
+    for line, names, why in (("Files", [t["name"] for t in items if not t["files"]], "they could change anything: each gets a wave of its own in its plan, not against the other plans: give it Files first"),
+                             ("Needs", [n for n in needs if needs[n] is None], "they wait for the tasks their Consumes line names and for shared files: any other result they use is not seen")):
+        print("tasks without %s: %s" % (line, ", ".join(names) + "\n  " + why if names else "none"))
 
-    wave = {}
-    for i, (name, _, files, _) in enumerate(items):
-        before = items[:i]
-        waits = [n for n, _, fs, _ in before if name in blind or n in blind or overlap(fs, files)]
-        wave[name] = 1 + max((wave[n] for n in waits), default=0)
-    waves = [[name for name, _, _, _ in items if wave[name] == w] for w in range(1, max(wave.values()) + 1)]
+    waits, wave, last = order(items, {n: uses[n] if needs[n] is None else needs[n] for n in needs}), {}, {}
+    missing = ["%s uses %s" % (n, u) for n in needs for u in sorted(uses[n] - said[n]) if not way(waits, n, u)]
+    if missing:
+        print("used (Consumes) but not waited for: %s\n  two agents would do them at the same time. Add it to Needs, or name it in a note on the Needs line when a\n"
+              "  stand-in will do: - Needs: Task 1 (Task 6: stand-in). Nothing is cut until then." % "; ".join(missing))
+        return 1
+    by = {t["name"]: t for t in items}
+    wide = ["%s > %s" % (n, m) for n in needs if by[n]["listed"] for m in sorted(needs[n] or ()) if by[m]["plan"] == by[n]["plan"]
+            and m not in uses[n] and not overlap(by[m]["files"], by[n]["files"])]
+    print("needs that the Consumes line does not name (is each real? a need that is not makes the chain longer): " + (", ".join(wide) or "none"))
+    while len(wave) < len(items):
+        for t in waits:
+            if t not in wave and all(n in wave for n in waits[t]):
+                last[t] = max(sorted(waits[t]), key=wave.get, default=None)
+                wave[t] = 1 + wave.get(last[t], 0)
+    chain = [max(wave, key=wave.get)]
+    while last[chain[0]]:
+        chain.insert(0, last[chain[0]])
+    print("longest chain: %d of %d tasks: %s" % (len(chain), len(items), " > ".join(chain)))
+    print("  however many agents, it takes the time of these one after another: ask of each > whether it is real")
     out = []
-    for w, names in enumerate(waves, 1):
-        print("wave %d: %s" % (w, ", ".join(names)))
-        for g in range(0, len(names), a.max):
-            out.append((w, g // a.max + 1, names[g:g + a.max]))
-            print("  group %d: %s" % (g // a.max + 1, ", ".join(names[g:g + a.max])))
+    for w in range(1, max(wave.values()) + 1):
+        print("wave %d: %s" % (w, ", ".join(t["name"] for t in items if wave[t["name"]] == w)))
+        g = 0
+        for label in labels:
+            part = [t for t in items if wave[t["name"]] == w and t["plan"] == label]
+            for k in range(0, len(part), a.max):
+                g, group = g + 1, part[k:k + a.max]
+                out.append((w, g, label, group))
+                print("  group %d: %s" % (g, ", ".join(t["name"] for t in group)))
+                after = set().union(*(waits[t["name"]] for t in group))
+                if after:
+                    print("    after: " + ", ".join(t["name"] for t in items if t["name"] in after))
 
     if a.out:
         os.makedirs(a.out, exist_ok=True)
-        text = {name: body for name, body, _, _ in items}
-        for w, g, names in out:
+        for w, g, label, group in out:
             with open(os.path.join(a.out, "wave-%d-group-%d.md" % (w, g)), "w", encoding="utf-8") as f:
-                f.write(head.rstrip() + "\n\n" + "\n".join(text[t] for t in names))
-        print("written to %s: start a wave only when the one before it is merged" % a.out)
+                f.write(heads[label].rstrip() + "\n\n" + "\n".join(t["body"] for t in group))
+        print("written to %s: start a group as soon as the tasks after its \"after:\" are merged, not when the whole wave is" % a.out)
     return 0
 
 

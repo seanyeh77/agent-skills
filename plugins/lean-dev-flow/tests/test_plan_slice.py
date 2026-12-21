@@ -236,6 +236,105 @@ class Slice(unittest.TestCase):
         self.assertEqual(waves[[i for i, w in enumerate(waves) if "Task 3" in w][0]], ["Task 3"])
         self.assertEqual(waves[-1], ["Task 4"])
 
+    def task(self, n, needs=None, path=None):
+        return "### Task %d: t\n\n**Files:**\n- Create: `%s`\n%s\n" % (n, path or "src/f%d.ts" % n, "" if needs is None else "- Needs: %s\n" % needs)
+
+    def test_needs_order_the_tasks_and_name_the_longest_chain(self):
+        plan = "# Plan\n\n" + self.task(1, "none") + self.task(2, "Task 4（its keys）") + self.task(3, "Task 1") + self.task(4, "Task 1、Task 3") + self.task(5)
+        out, _ = self.run_(plan, "--max", "1")
+        self.assertEqual(self.waves(out), [["Task 1", "Task 5"], ["Task 3"], ["Task 4"], ["Task 2"]])   # 2 needs a later one
+        self.assertIn("longest chain: 4 of 5 tasks: Task 1 > Task 3 > Task 4 > Task 2", out)
+        self.assertIn("tasks without Needs: Task 5", out)
+        self.assertIn("  group 1: Task 4\n    after: Task 1, Task 3\n", out)
+
+    def test_a_shared_file_does_not_turn_a_need_around(self):
+        out, _ = self.run_("# Plan\n\n" + self.task(1, "Task 2", "a.ts") + self.task(2, "none", "a.ts"))
+        self.assertEqual(self.waves(out), [["Task 2"], ["Task 1"]])
+
+    def test_needs_that_make_no_sense_stop(self):
+        for needs in ("Task 9", "Task 1", "the api", "", "web#1", "none,"):
+            self.run_("# Plan\n\n" + self.task(1, needs), want=1)
+        self.run_("# Plan\n\n" + self.task(1, "Task 2") + self.task(2, "Task 1"), want=1)
+
+    def test_needs_go_on_in_the_next_lines(self):
+        for more in ("Task 1,\n  Task 2", "Task 1\n    Task 2（its keys）"):
+            out, _ = self.run_("# Plan\n\n" + self.task(1, "none") + self.task(2, "none") + self.task(3, more))
+            self.assertIn("    after: Task 1, Task 2\n", out)
+        for more in ("Task 1,\nTask 2", "Task 1\n  - Task 2", "\n  - Task 1\n  - Task 2（its keys）", "Task 1\nTask 2"):
+            out, _ = self.run_("# Plan\n\n" + self.task(1, "none") + self.task(2, "none") + self.task(3, more))
+            self.assertIn("    after: Task 1, Task 2\n", out, more)
+        out, _ = self.run_("# Plan\n\n" + self.task(1, "none") + self.task(2, "Task 1\n- Note: not a need\n**Steps**"))
+        self.assertIn("    after: Task 1\n", out)
+        self.run_("# Plan\n\n" + self.task(1, "none") + self.task(2, "Task 1\nand the rest"), want=1)
+
+    def uses(self, n, consumes, needs=None):
+        return self.task(n, needs) + "**Interfaces:**\n- Consumes: %s\n- Produces: `x%d()`\n\n" % (consumes, n)
+
+    def test_a_task_without_needs_waits_for_what_its_consumes_line_names(self):
+        plan = "# Plan\n\n" + self.task(1) + self.task(2) + self.task(3) + self.uses(4, "§3 `Money`；Task 1、3、05 的 `adapt`") \
+            + self.uses(5, "Task 2–3 `x`, Task 5 itself") + self.uses(6, "nothing of a task")
+        out, _ = self.run_(plan, "--max", "1")
+        self.assertEqual(self.waves(out), [["Task 1", "Task 2", "Task 3", "Task 6"], ["Task 4", "Task 5"]])   # 05 is a plan, not Task 5
+        self.assertIn("  group 1: Task 4\n    after: Task 1, Task 3\n  group 2: Task 5\n    after: Task 2, Task 3\n", out)
+        self.run_("# Plan\n\n" + self.uses(1, "Task 2 `NotifyDeps`") + self.uses(2, "Task 1"), want=1)   # a circle: a person decides
+        out, _ = self.run_("# Plan\n\n" + self.uses(1, "Task 2 `NotifyDeps`", "none (Task 2: stand-in)") + self.uses(2, "Task 1"))
+        self.assertEqual(self.waves(out), [["Task 1"], ["Task 2"]])
+        self.run_("# Plan\n\n" + self.uses(1, "Task 7"), want=1)                       # no such task
+
+    def test_every_circle_is_printed_whole(self):
+        plan = "# Plan\n\n" + self.uses(1, "Task 3") + self.uses(2, "Task 1") + self.uses(3, "Task 2") + self.uses(4, "Task 5") + self.uses(5, "Task 4") + self.task(6)
+        with tempfile.TemporaryDirectory() as d:
+            with open(d + "/plan.md", "w") as f:
+                f.write(plan)
+            r = subprocess.run([sys.executable, SCRIPT, d + "/plan.md"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("tasks that wait for themselves: Task 1 > Task 2 > Task 3 > Task 1; Task 4 > Task 5 > Task 4\n", r.stderr)
+
+    def test_a_need_left_out_of_the_needs_line_stops(self):
+        head = "# Plan\n\n" + self.task(1, "none") + self.task(2, "Task 1") + self.task(3, "none")
+        out, _ = self.run_(head + self.uses(4, "Task 2 `a`；Task 3 `b`", "Task 2"), want=1)
+        self.assertIn("used (Consumes) but not waited for: Task 4 uses Task 3\n", out)
+        self.assertNotIn("wave 1", out)                                                    # nothing is cut
+        for needs in ("Task 2, Task 3", "Task 2（Task 3：型別寫在計畫裡，用替身）", "Task 2 (Task 3: stand-in)"):
+            out, _ = self.run_(head + self.uses(4, "Task 1；Task 2 `a`；Task 3 `b`", needs))   # Task 1 through Task 2
+            self.assertEqual(self.waves(out)[-1], ["Task 4"], needs)
+        self.assertEqual(self.waves(out), [["Task 1", "Task 3"], ["Task 2"], ["Task 4"]])     # a stand-in: no wait for Task 3...
+        out, _ = self.run_(head + self.uses(4, "Task 3 `b`", "none (Task 3: stand-in)"))
+        self.assertIn("Task 4", self.waves(out)[0])                                         # ...so it starts at once
+
+    def test_a_need_that_consumes_does_not_name_is_printed(self):
+        head = "# Plan\n\n" + self.task(1, "none") + self.task(2, "none", "src/f1.ts") + self.task(3, "none")
+        out, _ = self.run_(head + self.uses(4, "Task 3 `b`", "Task 1, Task 2, Task 3") + self.task(5, "Task 1"))
+        self.assertIn("needs that the Consumes line does not name (is each real? a need that is not makes the chain longer): Task 4 > Task 1, Task 4 > Task 2\n", out)
+        out, _ = self.run_(head + self.uses(4, "Task 3 `b`", "Task 3") + self.task(5, "Task 1"))   # 5 has no Consumes line: not said
+        self.assertIn("does not name (is each real? a need that is not makes the chain longer): none\n", out)
+
+    def test_a_number_may_stand_right_before_the_title(self):
+        for mark in ("：標題", "（標題）", ":title", ": title", ""):
+            out, _ = self.run_("# Plan\n\n### Task 1%s\n- Create: `a.ts`\n\n### Task 2%s\n- Create: `b.ts`\n" % (mark, mark))
+            self.assertEqual(self.waves(out), [["Task 1", "Task 2"]], mark)
+
+    def test_a_number_used_twice_stops(self):
+        for a, b in (("1", "1"), ("3.1", "3.2"), ("1", "4a"), ("1", "甲")):
+            self.run_("# Plan\n\n### Task %s: x\n- Create: `a.ts`\n\n### Task %s: y\n- Create: `b.ts`\n" % (a, b), want=1)
+
+    def test_several_plans_wait_for_tasks_not_for_whole_plans(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name, text in (("x-06-api", self.task(1, "none", "api/a.ts") + self.task(2, "Task 1", "api/b.ts")),
+                               ("x-07-web", self.task(1, "none", "web/a.ts") + self.task(2, "Task 1, api#2", "web/b.ts"))):
+                with open("%s/%s.md" % (d, name), "w") as f:
+                    f.write("# %s\n\n%s" % (name, text))
+            args = [sys.executable, SCRIPT, d + "/x-06-api.md", d + "/x-07-web.md"]
+            r = subprocess.run([*args, "--out", d + "/out"], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(self.waves(r.stdout), [["06-api#1", "07-web#1"], ["06-api#2"], ["07-web#2"]])
+            self.assertEqual(self.groups(r.stdout)[:2], ["06-api#1", "07-web#1"])       # one agent, one plan
+            with open(d + "/out/wave-1-group-2.md") as f:
+                self.assertTrue(f.read().startswith("# x-07-web"))
+            with open(d + "/x-07-web.md", "a") as f:
+                f.write(self.task(3, "x#1", "web/c.ts"))                                 # x is in both names
+            self.assertEqual(subprocess.run(args, capture_output=True).returncode, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

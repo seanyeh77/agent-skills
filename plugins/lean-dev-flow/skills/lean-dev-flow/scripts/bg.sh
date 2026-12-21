@@ -2,9 +2,10 @@
 # A long command for an agent that has nothing else to do until it ends: start it, then wait for the
 # end itself instead of guessing a time or watching a log for a word.
 #   bg.sh run NAME COMMAND...   starts COMMAND detached, output in the folder below as NAME.log; prints that path
-#   bg.sh wait NAME [SECONDS]   returns as soon as it has ended, or after SECONDS (default 540: a foreground call may take
-#                               600). Prints the last lines, the lines that look like failures, and "ended rc=N" or
-#                               "still running". Exit status: the command's; 75 while it still runs
+#   bg.sh wait NAME [SECONDS]   returns as soon as it has ended, or after SECONDS (default 110: a foreground call ends at
+#                               120; at most 240: after 5 minutes without a call an agent pays for its whole context again).
+#                               Prints the last lines, the lines that look like failures, and "ended rc=N" or "still
+#                               running". Exit status: the command's; 75 while it still runs
 # Files are in ${BG_DIR:-${TMPDIR:-/tmp}/bg}.
 set -uo pipefail
 die(){ echo "bg.sh: $*" >&2; exit 2; }
@@ -23,7 +24,7 @@ run)
   echo "$f.log" ;;
 wait)
   [ -e "$f.pid" ] || die "no $name: bg.sh run $name COMMAND..."
-  end=$((SECONDS + ${3:-540}))
+  s=${3:-110}; end=$((SECONDS + (s > 240 ? 240 : s)))
   while [ ! -e "$f.rc" ] && kill -0 "$(cat "$f.pid")" 2>/dev/null && [ "$SECONDS" -lt "$end" ]; do sleep 1; done
   [ -e "$f.rc" ] || kill -0 "$(cat "$f.pid")" 2>/dev/null || sleep 1     # ended this second: the status file follows
   tail -n 12 "$f.log" | cut -c1-300

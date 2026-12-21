@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """push.sh in a small repository: nothing is published that was not in the list shown before."""
-import json, os, re, shutil, subprocess, sys, tempfile, unittest
+import json, os, re, shlex, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
@@ -139,7 +139,7 @@ class Push(unittest.TestCase):
         self.sh("touch extra")
         self.assertIn("uncommitted", self.sh("scripts/push.sh", 1))
 
-    # a new minor version of lean-dev-flow needs 3 product deliveries on the one before it
+    # a new minor version of lean-dev-flow needs a piece of product work done with it, or a reason
 
     def ldf(self, version, push=False):
         os.makedirs(self.top + "/r/plugins/lean-dev-flow/.claude-plugin", exist_ok=True)
@@ -170,29 +170,25 @@ class Push(unittest.TestCase):
         self.gate()
         out = self.sh("scripts/push.sh", 1)
         self.assertIn("cannot be read", out)
-        self.assertIn("mkdir -p %s/conf && echo" % self.top, out)
-        self.assertIn("--first-baseline", out)
         self.assertEqual(self.published()[0], "lean-dev-flow 1.22.0")
 
-    def test_minor_version_counts_product_rows_since_the_last_minor(self):
+    def test_minor_version_needs_a_product_row_of_its_own_version(self):
         self.gate()
-        self.delivery_logs([("產品", "1.22.0"), ("外掛修正", "1.22.1"), ("產品", "1.21.3"), ("試用", "1.22.0")], [("產品", "1.22.1")])
-        self.assertIn("2 product deliveries on 1.22 or later", self.sh("scripts/push.sh", 1))
-        self.assertIn("2 product deliveries", self.sh("scripts/push.sh 00000000", 1))        # the push step too
-        self.delivery_logs([("產品", "1.22.0"), ("外掛修正", "1.22.1"), ("產品", "1.21.3")], [("產品", "1.22.1"), ("產品", "1.22.1")])
+        self.delivery_logs([("產品", "1.22.0")] * 5 + [("外掛修正", "1.23.0"), ("產品", "1.23.1")], [("產品", "11.23.0")])
+        self.assertIn("no 產品 row of its own version", self.sh("scripts/push.sh", 1))
+        self.assertIn("--because", self.sh("scripts/push.sh 00000000", 1))                   # the push step too
+        self.delivery_logs([("產品", "1.22.0")], [("產品", "1.23.0")])
+        self.assertIn("2027-01-01 | 產品 | 1.23.0 | 40", self.sh("scripts/push.sh", 3))         # shown with the list
         self.sh("scripts/push.sh " + self.code())
         self.assertEqual(self.published()[0], "lean-dev-flow 1.23.0")
 
     def test_unreadable_or_odd_logs_stop(self):
         self.gate()
-        self.delivery_logs([("產品", "1.22.0")] * 3)
+        self.delivery_logs([("產品", "1.23.0")])
         os.remove(self.top + "/log0.md")
-        self.assertIn("log0.md (listed in", self.sh("scripts/push.sh", 1))
-        self.delivery_logs("| 日期 | 版本 |\n|---|---|\n| 1 | 產品 |\n")
-        self.assertIn("no table with the columns 類型 and 外掛版本", self.sh("scripts/push.sh", 1))
-        with open(self.top + "/conf/delivery-logs", "w") as f:
-            f.write("\n")
-        self.assertIn("lists no delivery log", self.sh("scripts/push.sh", 1))
+        self.assertIn("log0.md", self.sh("scripts/push.sh", 1))
+        self.delivery_logs("| 日期 | 版本 |\n|---|---|\n| 產品 | 1.23.0 |\n")
+        self.assertIn("no 產品 row", self.sh("scripts/push.sh", 1))
         self.assertEqual(self.published()[0], "lean-dev-flow 1.22.0")
 
     def test_a_fix_is_not_counted(self):
@@ -209,30 +205,39 @@ class Push(unittest.TestCase):
         self.sh("scripts/push.sh " + self.code())
         self.assertEqual(self.published()[0], "lean-dev-flow 1.23.0")
 
-    def test_first_baseline_lets_one_release_through_and_keeps_why(self):
+    def test_a_reason_releases_is_shown_and_is_kept(self):
         self.gate()
-        self.assertIn("needs a reason", self.sh("scripts/push.sh --first-baseline ''", 1))
-        out = self.sh("scripts/push.sh --first-baseline 'the first release after the reset'", 3)
-        code = re.search(r"scripts/push\.sh ([0-9a-f]{8})$", out, re.M)[1]
-        self.assertFalse(os.path.exists(self.top + "/conf/release-gate.log"))                # kept when it pushes
-        self.sh("scripts/push.sh --first-baseline 'the first release after the reset' " + code)
-        self.assertEqual(self.published()[0], "lean-dev-flow 1.23.0")
+        self.assertIn("needs a reason", self.sh("scripts/push.sh --because ' '", 1))
+        for version, why in (("1.23.0", "two reviews; it's needed now"), ("1.24.0", "again")):      # as often as needed
+            if version != "1.23.0":
+                self.ldf(version)
+            quoted = shlex.quote(why)
+            out = self.sh("scripts/push.sh --because " + quoted, 3)
+            self.assertIn("because: " + why, out)
+            step = re.search(r"After a yes: (.*)$", out, re.M)[1]
+            code = step.split()[-1]
+            self.sh("scripts/push.sh " + code, 1)                                              # the reason is part of the yes
+            self.sh("scripts/push.sh --because 'something else' " + code, 1)
+            self.sh(step)                                                                      # as printed
+            self.assertEqual(self.published()[0], "lean-dev-flow " + version)
         with open(self.top + "/conf/release-gate.log") as f:
-            self.assertRegex(f.read(), r"^\S+Z [0-9a-f]{12} the first release after the reset\n$")
-        self.ldf("1.24.0")                                                                     # the second time: refused
-        for args in ("", " 00000000"):
-            self.assertIn("used once already", self.sh("scripts/push.sh --first-baseline again" + args, 1))
-        self.assertEqual(self.published()[0], "lean-dev-flow 1.23.0")
+            self.assertRegex(f.read(), r"^\S+Z [0-9a-f]{12} two reviews; it's needed now\n\S+Z [0-9a-f]{12} again\n$")
 
-    def test_first_baseline_is_refused_when_the_gate_log_has_a_line(self):
+    def test_a_failed_push_keeps_no_reason(self):
         self.gate()
-        with open(self.top + "/conf/release-gate.log", "w") as f:
-            f.write("\n")                                                                      # blank: not a use yet
-        self.sh("scripts/push.sh --first-baseline first", 3)
-        with open(self.top + "/conf/release-gate.log", "a") as f:
-            f.write("2026-12-16T00:00:00Z 0123456789ab by hand\n")
-        self.assertIn("used once already", self.sh("scripts/push.sh --first-baseline first", 1))
-        self.assertEqual(self.published()[0], "lean-dev-flow 1.22.0")
+        self.checks("exit 1")
+        self.sh("git commit -qam broken")
+        code = re.search(r"([0-9a-f]{8})$", self.sh("scripts/push.sh --because why", 3), re.M)[1]
+        self.sh("scripts/push.sh --because why " + code, 1)
+        self.assertFalse(os.path.exists(self.top + "/conf/release-gate.log"))
+
+    def test_only_push_sh_pushes_to_main(self):
+        shutil.copy(HERE + "/../.githooks/pre-push", self.top + "/r/.git/hooks/pre-push")
+        self.assertIn("scripts/push.sh", self.sh("git push -q origin main", 1))
+        self.sh("git push -q origin main:side")                                                # other branches: free
+        self.assertEqual(self.published(), ["base"])
+        self.sh("scripts/push.sh " + self.code())
+        self.assertEqual(self.published()[0], "the release")
 
 
 if __name__ == "__main__":

@@ -46,12 +46,12 @@ cck trigger install --plugins-from seanyeh77-skills   # 查看用 cck trigger st
 - 開始或 `/clear` 時，載入的 skill 若比本機的另一份舊，印一行說明怎麼更新。在環境變數 `LEAN_DEV_FLOW_SOURCE` 填這個 repo 的 clone 路徑，也會和它的 `origin/main` 比；設 `off` 可關閉。本機還沒有任何一份新版時，它不會知道，所以沒設定過這個 marketplace 的自動更新時，也會提醒一次（每台機器一次，記在 `~/.claude/lean-dev-flow-auto-update-said`；自己關掉的不提醒）。
 - 擋下不會結束的等法（`LEAN_DEV_FLOW_WAIT`）。
 - 外掛的代理交回超過 1500 字、沒有報告檔、缺題或報告沒提到 lane 的決定檔時退回，最多兩次（`LEAN_DEV_FLOW_HANDBACK`；只在 auto 模式有作用）。
-- 派代理前檢查：額度九成以上或對話 30 萬 token 以上不派新的實作代理（`implementer`，或簡報有 lane 區塊的代理）、外掛代理的簡報要有 `lane.sh` 的區塊、載入的外掛比已安裝的舊時說一次（`LEAN_DEV_FLOW_DISPATCH`）。額度要靠 `templates/statusline.sh` 寫檔，設法見 `references/new-project.md`。
-- 有 lane 進行中時，主對話不能用編輯工具改程式檔，派修正代理改（`LEAN_DEV_FLOW_COORDINATOR`）。合併用 `lane.sh merge`：它先跑專案 `dev.json` 的 `check`，`lane.sh status` 會標出不經它的合併。
+- 派代理前檢查：額度九成以上或對話 30 萬 token 以上不派新的實作代理（`implementer`，或簡報有 lane 區塊的代理）、外掛代理的簡報要有 `lane.sh` 的區塊（`LEAN_DEV_FLOW_DISPATCH`）。額度要靠 `templates/statusline.sh` 寫檔，設法見 `references/new-project.md`。
+- 有 lane 進行中時，主對話不能用編輯工具改程式檔，交回寫它的代理改（`LEAN_DEV_FLOW_COORDINATOR`）。合併用 `lane.sh merge`：它把幾段合在一起跑一次專案 `dev.json` 的 `check`，過了主幹才動，沒過就找出是哪一段、只合它前面通過的；高風險的段（`lane.sh review --high`）要審查者自己放的錯（至少 3 個）全被測試抓到才合；`lane.sh status` 會標出不經它的合併。
 
 上面的 hook 每次擋下或提醒時，在 `~/.claude/lean-dev-flow-hooks.log` 記一行：時間、哪個 hook、擋下或提醒、session id，不記內容。`scripts/skill_usage.py` 會統計次數。設 `LEAN_DEV_FLOW_LOG=off` 不記。
 
-它也帶三個代理定義：`implementer`、`reviewer`、`fixer` 共用同一份「怎麼壞」固定題和回報規則（交回約 8 行、1500 字內），`reviewer` 用 Sonnet，唯讀但可以跑測試。
+它也帶兩個代理定義：`implementer`（從寫到修完）、`reviewer`（獨立審查）共用同一份「怎麼壞」固定題和回報規則（交回約 8 行、1500 字內），`reviewer` 用 Sonnet，唯讀但可以跑測試。
 
 它也附新專案的範本（`skills/lean-dev-flow/templates/`）：`CLAUDE.md`、同時跑測試並檢查時間和項數的腳本、推送前查密鑰、失敗會自動退回的部署骨架。在 Linux 上測過，還沒在 macOS 試過。
 

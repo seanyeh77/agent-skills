@@ -1,0 +1,7 @@
+#!/bin/sh
+# Refuses a push to main that scripts/push.sh did not start: it would skip scripts/check.sh and the list shown to the user.
+# Once per clone: ln -s ../../.githooks/pre-push .git/hooks/pre-push
+[ -z "${AGENT_SKILLS_PUSH:-}" ] || exit 0
+while read -r _ _ ref _; do
+  [ "$ref" != refs/heads/main ] || { echo "push to main with scripts/push.sh: it runs the checks and lists what goes out" >&2; exit 1; }
+done

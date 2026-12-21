@@ -1,38 +1,31 @@
 #!/usr/bin/env bash
 # One private lane per agent: worktree, branch, temp folder, port. Run it inside the git repository.
-#   lane.sh new --plan FILE|--no-plan WHY [--copy PATH]... [--shared-ok WHY] BASE NAME...   prints one block per agent to paste into its brief
+#   lane.sh new --plan FILE|--no-plan WHY BASE NAME...   prints one block per agent to paste into its brief
 #   lane.sh rm NAME...                          removes lanes whose work is committed and merged (their reports to archive/), refuses the others
-#   lane.sh overlap                             files that two or more lanes change (exit 1), committed or not; silent if none
-#   lane.sh review NAME...                      prints the block for a reviewer's brief: the diff since the last review, the review file
+#   lane.sh review [--high] NAME...             prints the block for a reviewer's brief: the diff since the last review, the review file
 #   lane.sh review --plan FILE NAME             prints the block for a review of a plan before any lane (read only), its report file
-#   lane.sh merge [--no-review WHY] [--no-check WHY] NAME...   merges here: a head whose review says 擋合併 0 and whose check passes; undoes a conflict
-#   lane.sh status                              one line per lane with the next command, overlaps, merges without review or by hand; saved as status.md
-#   lane.sh decide TITLE [--affects PATH...] | --print FILE...   makes the decision file <decisions>/<slug>.md (待決定), prints its path, commits nothing | prints the 決定單 of the files, or exits 1 naming the empty fields
-# --copy takes an ignored file or folder of this checkout along, such as node_modules. A real copy: a link is not matched
-# by the pattern "node_modules/". Do not copy a Python venv, it contains its own path.
-# Each block names a report file in the lane folder: the agent writes its hand-back there too, so it survives a stalled session.
+#   lane.sh merge [--no-review WHY] [--no-check WHY] NAME...   merges them here together, after one check of the merged result: heads whose review says 擋合併 0; a conflict merges nothing, a failed check only the lanes before the one it fails with
+#   lane.sh status                              one line per lane with the next command, files that two or more lanes change, merges without review or by hand; saved as status.md
 # --plan names the plan. It must have a section 驗收題目 or Review Focus (the questions the review will ask, written before the work) with
 # at least one item: every block then tells its agent to answer them, so the implementer and the reviewer get the same.
-# Without a plan, new needs --no-plan WHY (kept in unreviewed.log).
 # A review file is review-<first 12 characters of the commit reviewed>.md in the lane folder, and its first three lines are
 # 擋合併 N / 應修 N / 小問題 N, one per line in this order. A new commit in the lane needs a new review, so a fix is reviewed again.
-# dev.json at the top of this checkout (every key may be left out): "check" is run by merge in the lane's worktree before
-# anything is merged, and a pass is kept as check-<head>.ok, so the same head is not checked twice; "lane_setup" is run by
-# new in every new worktree at once, then "lane_probe" once in the first (are the tools there?): if one fails, new removes
-# every lane it made and prints no block; "decisions" is the
-# folder of decision files (docs/decisions). A decision file: line 1 待決定, 已決定：<the choice> or 已實作 <commit>; line 2
-# affects: ...; then the situation, the options, why. "new" lists the 已決定 ones in each block and in <lane>/decisions.
-# The same file in a merge conflict twice writes conflict-stop: "new" refuses until --shared-ok WHY (kept in unreviewed.log).
-# Merges by lane.sh are kept in merges.log; status names the merges of a lane branch made since then without it.
+# review --high marks the lanes as high risk (permissions, money, keys, loss of data): the reviewer plants mistakes of its own,
+# and merge wants line 4 of the review to be 放錯 K/N: N mistakes of its own planted, 3 or more, and K = N of them caught by the
+# tests. --no-review then only passes a commit that comes after one with such a review (a comment changed since).
+# dev.json at the top of this checkout (every key may be left out): "check" is run by merge once on all its lanes merged
+# together, in a new worktree (after "lane_setup"), before this branch moves. When it fails with two or more lanes, merge looks
+# for the first lane it fails with (half of them at a time, each in a new worktree again), merges the lanes before that one,
+# which passed, and names that one; when that is the last one, all are checked once more, and a pass is merged and said (flaky). "lane_setup" is run by new in every new worktree at once (LANE_MAIN is this checkout, for a
+# file git ignores that it must copy), then "lane_probe" once in the first (are the tools there?): if one fails, new removes
+# every lane it made and prints no block. A decision file is in docs/decisions: line 1 待決定, 已決定：<the choice> or 已實作 <commit>;
+# line 2 affects: ...; then the situation, the options, why. "new" lists the 已決定 ones in each block and in <lane>/decisions.
+# merges.log: a line per lane merged (time, commit made, lane, head, seconds the merge took), a line "failed" per merge that left
+# lanes out, a line "flaky" per check that failed and then passed. The output of a failed check stays in the lanes folder (check-*.log).
 # "new" names the lanes folder in the repository's git folder (lean-dev-flow-lanes): the plugin's hook finds the lanes there.
 # Lanes are in ${LANE_ROOT:-~/.cache/lanes}, outside the session's shared temp folder. Ports start at ${LANE_PORT:-4300}.
-# rm keeps report.md, handback.md, review-*.md and check-*.ok of a lane it removes in archive/<name>-<YYYYmmdd-HHMMSS>/
-# (times kept), so they can still be read after the lane is gone.
-# No lane is named like what lane.sh keeps in the lanes folder (archive, since, ...: the list is in bad_name; retro is
-# the folder older versions wrote);
-# new, rm and every command that takes a lane name refuse them.
-# Trust: an agent can write in its lane folder, so it could write a review file or a check-<head>.ok itself. lane.sh trusts
-# them: the agents are helpers that make mistakes, not adversaries; these files catch mistakes, they do not stop an attack.
+# rm keeps the reports and reviews of a lane it removes, and when it was made, in archive/<name>-<YYYYmmdd-HHMMSS>/ (times kept).
+# Trust: an agent could write a review file itself: these files catch mistakes, they do not stop an attack.
 set -euo pipefail
 die(){ echo "lane.sh: $*" >&2; exit 1; }
 usage(){ sed -n -e '2s/^# *//p' -e '3,40{/^#   lane\.sh /s/^# *//p;}' "$0" >&2; exit 1; }
@@ -73,16 +66,6 @@ except UnicodeError as e:
 print(v)' "$repo/dev.json" "$1" || return $(( $? == 10 ? 1 : 2 ))
 }
 
-decisions_dir(){ # the decisions folder, relative to the top of the checkout
-  local d st=0
-  d=$(devjson decisions) || st=$?
-  [ "$st" -le 1 ] || exit 1
-  [ "$st" = 0 ] || d=docs/decisions
-  d=${d%/}
-  case /$d/ in //*|*/../*|*/./*) die "dev.json: \"decisions\" $d: a folder inside the repository" ;; esac
-  echo "$d"
-}
-
 decided(){ # the decision files in commit $1 whose first line is 已決定 (decided, not yet done), one path per line
   local d=$1 dir=$2 p first
   # -z: a name that is not ASCII comes as it is, not quoted ("\344..."), so git cat-file finds it
@@ -92,105 +75,6 @@ decided(){ # the decision files in commit $1 whose first line is 已決定 (deci
     case $first in 已決定：*|已決定:*) echo "$p" ;; esac
   done
 }
-
-decide(){
-  local title= affects=() dir
-  if [ "${1:-}" = --print ]; then # 從決定檔印出決定單；任何一檔缺欄位或欄位是空的就什麼都不印、exit 1
-    shift; [ $# -gt 0 ] || usage
-    python3 -I -c '
-import re, sys
-FIELDS = ("情況", "選項", "建議", "不決定的話", "同意後我會做到")
-HEAD = re.compile(r"^(#{1,6})\s+(.*?)\s*[：:]?\s*$")
-bad, items = [], []
-for path in sys.argv[1:]:
-    try:
-        with open(path, encoding="utf-8") as f:
-            lines = re.sub(r"(?s)<!--.*?-->", "", f.read()).splitlines()
-    except (OSError, UnicodeError) as e:
-        bad.append("%s: cannot read (%s)" % (path, e))
-        continue
-    title, parts, cur, why = None, {}, None, []
-    for line in lines[2:]:                       # 第 1、2 行是狀態與 affects
-        h = HEAD.match(line)
-        if h and len(h[1]) == 1 and title is None and cur is None:
-            title = h[2]
-        elif h and len(h[1]) == 2:
-            cur = h[2]
-            if cur in parts:
-                why.append("「%s」出現兩次" % cur)
-            parts[cur] = []
-        elif cur is not None:
-            parts[cur].append(line.rstrip())
-    text = {k: "\n".join(v).strip("\n") for k, v in parts.items()}
-    if not title:
-        why.append("沒有標題（第 3 行 # 標題）")
-    empty = [k for k in FIELDS if not text.get(k, "").strip()]
-    if empty:
-        why.append("缺少或空白的段落：" + "、".join(empty))
-    if why:
-        bad.append("%s: %s" % (path, "；".join(why)))
-    else:
-        items.append((title, text))
-if bad:
-    sys.exit("lane.sh decide --print: 不印半張決定單。\n" + "\n".join("  " + b for b in bad))
-
-def field(label, text):                          # 一段多行：第一行接在標籤後，其他行縮排兩格
-    first, *rest = [l for l in text.splitlines() if l.strip()]
-    return ["- %s：%s" % (label, first.strip())] + ["  " + l.strip() for l in rest]
-
-def options(text):                               # 一行一個選項；已經是清單的照原樣
-    out = []
-    for l in text.splitlines():
-        if not l.strip():
-            continue
-        out.append(l.rstrip() if re.match(r"\s*[-*+]\s", l) or l.startswith((" ", "\t")) else "- " + l.strip())
-    return out
-
-out = ["## 需要你決定：%d 件" % len(items)]
-for i, (title, t) in enumerate(items, 1):
-    out += ["**%d. %s**" % (i, title)] + field("你會遇到的情況", t["情況"]) + options(t["選項"]) \
-        + field("我的建議", t["建議"]) + field("不決定的話", t["不決定的話"]) + [""]
-scopes = [" ".join(l.strip() for l in t["同意後我會做到"].splitlines() if l.strip()) for _, t in items]
-if len(set(scopes)) == 1:
-    out.append("同意後我會做到：" + scopes[0])
-else:
-    out += ["同意第 %d 件後我會做到：%s" % (i, s) for i, s in enumerate(scopes, 1)]
-out.append("全部照建議就回「照建議」。")
-print("\n".join(out))' "$@"
-    return
-  fi
-  while [ $# -gt 0 ]; do
-    case $1 in
-      --affects) shift; [ $# -gt 0 ] || usage; while [ $# -gt 0 ] && [ "$1" != --affects ]; do affects+=("$1"); shift; done ;;
-      *) [ -z "$title" ] || usage; title=$1; shift ;;
-    esac
-  done
-  [ -n "${title// }" ] || usage
-  dir=$(decisions_dir)
-  # 新檔帶齊決定單的段落（references/acceptance.md「決定檔」）；<!-- --> 是填寫提示，--print 不算內容
-  python3 -I -c '
-import os, re, sys
-top, folder, title, *affects = sys.argv[1:]
-slug = re.sub(r"-+", "-", "".join(c if c.isalnum() else "-" for c in title)).strip("-")[:60].strip("-")
-if not slug:
-    sys.exit("lane.sh: the title %r has no letter, digit or CJK character to name the file" % title)
-os.makedirs(os.path.join(top, folder), exist_ok=True)
-path = os.path.join(top, folder, slug + ".md")
-body = ("待決定\naffects: %s\n# %s\n\n"
-        "## 情況\n<!-- 使用者會遇到的事，具體例子與數字；不寫程式、檔案、欄位的名稱 -->\n\n"
-        "## 選項\n<!-- 一行一個：- 選項 A：<做法> → 你會看到 <結果> -->\n\n"
-        "## 建議\n<!-- A，因為 <一句>。之後要改：<容易／要重算／不能> -->\n\n"
-        "## 不決定的話\n<!-- 先照哪個做，哪裡會標示 -->\n\n"
-        "## 同意後我會做到\n<!-- 實作、合併到本機主幹、推送、部署各做不做 -->\n\n"
-        "## 決定理由\n<!-- 使用者選了之後寫；--print 不印 -->\n") % (" ".join(affects), title)
-try:
-    with open(path, "x", encoding="utf-8") as f:   # x: fails when it exists, also when two run at once
-        f.write(body)
-except FileExistsError:
-    sys.exit("lane.sh: %s exists already: open it, or another title (no number is added)" % path)
-print(path)' "$repo" "$dir" "$title" ${affects[@]+"${affects[@]}"}
-}
-
 
 made_trees=() made_dirs=()
 drop(){ # what this "new" made, when it cannot finish: a folder, and for made_trees the worktree and branch too
@@ -203,7 +87,7 @@ drop(){ # what this "new" made, when it cannot finish: a folder, and for made_tr
 }
 
 run_in(){ # runs the dev.json command $2 in lane $1's worktree, all of its output in $3
-  (cd "$root/$1/tree" && TMPDIR=$root/$1/tmp exec bash -c "$2") < /dev/null > "$3" 2>&1
+  (cd "$root/$1/tree" && TMPDIR=$root/$1/tmp LANE_MAIN=$repo exec bash -c "$2") < /dev/null > "$3" 2>&1
 }
 
 failed(){ # $1 failed: its command $2, the end of the output $3
@@ -213,18 +97,16 @@ failed(){ # $1 failed: its command $2, the end of the output $3
 bad_name(){ # why $1 cannot name a lane (prints it, exit 0), else exit 1. The one list of what lane.sh keeps in $root
   # without a dot: a lane of that name would share its folder (rm archive would delete the archive of every lane).
   [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || { echo "name $1: letters, digits, - and _ only"; return 0; }
-  case $1 in archive|retro|since|conflict-stop|plan-review-*) echo "name $1: lane.sh uses it in the lanes folder"; return 0 ;; esac
+  case $1 in archive|retro|since|plan-review-*) echo "name $1: lane.sh uses it in the lanes folder"; return 0 ;; esac
   return 1
 }
 
 new(){
-  local copies=() base n p port others plan= noplan= shared= dir list paths setup= probe= st pids=() bad= i why
+  local base n p port others plan= noplan= dir list paths setup= probe= st pids=() bad= i why
   while :; do
     case ${1:-} in
-      --copy) [ $# -gt 1 ] || usage; copies+=("${2%/}"); shift 2 ;;
       --plan) [ $# -gt 1 ] || usage; plan=$2; shift 2 ;;
       --no-plan) [ $# -gt 1 ] && [ -n "${2// }" ] || die "--no-plan needs a reason: lane.sh new --no-plan WHY BASE NAME..."; noplan=$2; shift 2 ;;
-      --shared-ok) [ $# -gt 1 ] && [ -n "${2// }" ] || die "--shared-ok needs a reason: lane.sh new --shared-ok WHY BASE NAME..."; shared=$2; shift 2 ;;
       *) break ;;
     esac
   done
@@ -239,11 +121,11 @@ new(){
       || die "--plan $plan: no section 驗收題目 (or Review Focus) with at least one item (write the questions the review will ask first, as $guide says)"
     plan=$(cd "$(dirname "$plan")" && pwd -P)/$(basename "$plan")
   fi
-  [ ! -e "$root/conflict-stop" ] || [ -n "$shared" ] || die "$(cat "$root/conflict-stop")
-同一檔第二次衝突：先把它拆成一項一檔（lane.sh decide 或每項一檔），再開新 lane. To start lanes anyway: lane.sh new --shared-ok WHY ..."
   base=$(git rev-parse -q --verify "$1^{commit}") || die "no commit $1"
   shift
-  dir=$(decisions_dir)
+  dir=docs/decisions
+  st=0; p=$(devjson decisions) || st=$?; [ "$st" != 2 ] || exit 1
+  [ "$st" = 1 ] || [ "${p%/}" = "$dir" ] || die "dev.json: \"decisions\" is not read any more, decision files are in $dir: move them there and take the key out"
   st=0; setup=$(devjson lane_setup) || st=$?; [ "$st" -le 1 ] || exit 1
   st=0; probe=$(devjson lane_probe) || st=$?; [ "$st" -le 1 ] || exit 1
   list=$(decided "$base" "$dir")
@@ -257,10 +139,6 @@ new(){
     ! why=$(bad_name "$n") || die "$why"
     ! git show-ref -q --verify "refs/heads/lane-$n" && [ ! -e "$root/$n" ] || die "lane $n exists already: lane.sh rm $n, or another name"
   done
-  for p in ${copies[@]+"${copies[@]}"}; do
-    case /$p/ in //*|*/../*) die "--copy $p: a path inside the repository" ;; esac
-    [ -e "$repo/$p" ] || die "--copy $p: not in $repo"
-  done
   port=${LANE_PORT:-4300}
   mkdir -p "$root" && echo "$root" > "$common/lean-dev-flow-lanes"
   [ -s "$root/since" ] || date +%s > "$root/since"
@@ -271,12 +149,6 @@ new(){
     mkdir "$root/$n/tmp"
     made_trees+=("$n")   # before: a failed add can leave the branch (lane-$n did not exist, and the folder is this run's)
     git worktree add -q -b "lane-$n" "$root/$n/tree" "$base" >&2 || die "lane $n: git worktree add failed"
-    for p in ${copies[@]+"${copies[@]}"}; do
-      [ ! -e "$root/$n/tree/$p" ] || die "--copy $p: already in the branch"
-      mkdir -p "$(dirname "$root/$n/tree/$p")"
-      if [ -d "$repo/$p" ]; then mkdir "$root/$n/tree/$p"; cp -a "$repo/$p/." "$root/$n/tree/$p/"; else cp -L "$repo/$p" "$root/$n/tree/$p"; fi
-    done
-    [ -z "$(git -C "$root/$n/tree" status --porcelain --untracked-files=normal)" ] || die "git does not ignore what --copy brings: add it to .gitignore first"
     others=" $({ cat "$all"/*/*/port 2>/dev/null || true; } | tr '\n' ' ') "
     while [[ $others == *" $port "* ]] || (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; do port=$((port+1)); done
     echo "$port" > "$root/$n/port"
@@ -304,7 +176,7 @@ lane $n (work only here)
   port:     $(cat "$root/$n/port")
   report:   $root/$n/report.md (write the hand-back here as well)
 EOF
-    echo "  waiting:  $here/bg.sh run NAME COMMAND..., then $here/bg.sh wait NAME (returns when it ends); hand back before a command of over 5 minutes"
+    echo "  waiting:  $here/bg.sh run NAME COMMAND..., then $here/bg.sh wait NAME (returns when it ends, or after 110 s: wait again); hand back before a command of over 5 minutes"
     echo "  mutate:   python3 $(cd "$here/../templates/scripts" && pwd -P)/mutate.py --propose FILE... --base ${base:0:12} (it runs on its own copy; do not break the tree by hand: a stale .pyc or build can hide the break)"
     [ -z "$plan" ] || echo "  done:     every item under 驗收題目 or Review Focus in $plan answered with a command and its result"
     if [ -n "$setup" ]; then echo "  setup:   ran in this worktree: $setup"; else echo "  setup:   none (no lane_setup in dev.json)"; fi
@@ -314,10 +186,6 @@ EOF
   done
   made_trees=() made_dirs=(); trap - EXIT
   [ -z "$noplan" ] || echo "$(date -u +%FT%TZ) new $* without a plan: $noplan" >> "$root/unreviewed.log"
-  if [ -e "$root/conflict-stop" ]; then
-    echo "$(date -u +%FT%TZ) new $* despite conflict-stop ($(tr '\n' ' ' < "$root/conflict-stop")): $shared" >> "$root/unreviewed.log"
-    rm -f "$root/conflict-stop"
-  fi
   echo "after merging: lane.sh rm $*"
 }
 
@@ -330,7 +198,7 @@ archive(){ # copies the reports of lane $1 to a new archive/<name>-<time>/ (time
   to=$root/archive/$n-$(date +%Y%m%d-%H%M%S)
   mkdir -p "$root/archive" || return 1
   mkdir "$to" 2>/dev/null || { to=$to-$$; mkdir "$to"; } || return 1   # the same lane removed twice in one second
-  for f in "$root/$n"/report.md "$root/$n"/handback.md "$root/$n"/review-*.md "$root/$n"/check-*.ok; do
+  for f in "$root/$n"/base "$root/$n"/report.md "$root/$n"/handback.md "$root/$n"/review-*.md; do
     [ -f "$f" ] || continue
     cp -p "$f" "$to/" || { rm -rf "$to"; return 1; }
   done
@@ -356,9 +224,8 @@ remove(){
   return $bad
 }
 
-overlap(){ # every file changed since the lane's base, committed or not, and the lanes that change it
+overlap(){ # every file changed since the lane's base, committed or not, and the lanes that change it (exit 1 if there is one)
   local tree n base shared
-  [ $# = 0 ] || usage
   shared=$(for tree in "$root"/*/tree; do
     [ -d "$tree" ] || continue
     n=$(basename "$(dirname "$tree")")
@@ -389,10 +256,15 @@ counts(){ # prints "BLOCK SHOULD MINOR" when the first three lines of review fil
        NR == 3 { exit } END { if (a == "" || b == "" || c == "") exit 1; print a + 0, b + 0, c + 0 }' "$1"
 }
 
+planted(){ # is line 4 of review file $1 放錯 K/N, with N of 3 or more and K = N?
+  [[ $(sed -n 4p "$1") =~ ^放錯(:|：)?\ *([0-9]+)/([0-9]+)\ *$ ]] || return 1
+  [ $((10#${BASH_REMATCH[3]})) -ge 3 ] && [ $((10#${BASH_REMATCH[2]})) -eq $((10#${BASH_REMATCH[3]})) ]
+}
+
 lane_dir(){ local why; ! why=$(bad_name "$1") || die "no lane $1: $why"; [ -d "$root/$1/tree" ] || die "no lane $1"; }
 
 review(){
-  local n base last head plan
+  local n base last head plan high= setup= st=0
   if [ "${1:-}" = --plan ]; then # a plan before any lane: nothing to diff, a report folder of its own
     [ $# = 3 ] || usage
     plan=$2 n=$3
@@ -407,9 +279,12 @@ review plan $n (read only: change nothing)
 EOF
     return 0
   fi
+  [ "${1:-}" != --high ] || { high=1; shift; }
   [ $# -gt 0 ] || usage
   for n in "$@"; do lane_dir "$n"; done
+  setup=$(devjson lane_setup) || st=$?; [ "$st" -le 1 ] || exit 1
   for n in "$@"; do
+    [ -z "$high" ] || : > "$root/$n/high"
     base=$(cat "$root/$n/base"); last=$(last_reviewed "$n"); head=$(git rev-parse "lane-$n")
     [ "$last" != "$head" ] || { echo "lane $n: nothing new since the review of ${head:0:12}"; continue; }
     cat <<EOF
@@ -419,52 +294,49 @@ review lane $n (read only: change nothing in it)
   report:   $root/$n/review-${head:0:12}.md (first three lines, one per line: 擋合併 N, 應修 N, 小問題 N; lane.sh merge reads them)
 EOF
     [ ! -s "$root/$n/plan" ] || echo "  done:     every item under 驗收題目 or Review Focus in $(cat "$root/$n/plan") checked again"
+    [ ! -e "$root/$n/high" ] || echo "  verify:   high risk: plant 3 or more mistakes of your own in this diff, without reading the implementer's list (python3 $(cd "$here/../templates/scripts" && pwd -P)/mutate.py LIST.json --at ${head:0:12}${setup:+ --setup $(printf %q "$setup")}, run in the worktree, the list in $root/$n/tmp: it runs on its own copy of that commit, also while the implementer goes on in the worktree); line 4 of the report: 放錯 K/N (N planted, K caught); one that is not caught is a 擋合併, and K must be N before the merge"
   done
 }
 
-same_tree(){ # the lane's worktree is on branch lane-$1 at commit $2, so the check runs the code that is merged
-  local n=$1 head=$2 when=$3 at on
-  at=$(git -C "$root/$n/tree" rev-parse -q --verify HEAD) || at=
-  on=$(git -C "$root/$n/tree" symbolic-ref -q HEAD) || on="no branch"
-  [ "$at" = "$head" ] && [ "$on" = "refs/heads/lane-$n" ] \
-    || die "lane $n: $root/$n/tree is at ${at:0:12} on $on $when the check, not at ${head:0:12} on lane-$n, nothing merged: git -C $root/$n/tree switch lane-$n, then merge again"
+work= job= left= # the worktree merge() makes for itself, the command that runs in it (a process group of its own), the lanes it has not merged
+wipe(){ # removes folder $1 with all in it. Folders only are made writable: a file here can be a hard link to the store of a package manager
+  find "$1" -type d ! -perm -700 -exec chmod u+rwx {} \; 2>/dev/null || true
+  rm -rf "$1" 2>/dev/null
+}
+unlock(){ # ends that command, then removes the worktree (nobody works there: all in it is in a branch already) and the lock
+  local sig=TERM i
+  [ -z "$job" ] || for i in {1..100}; do kill -$sig -- "-$job" 2>/dev/null || break; sig=0; sleep 0.1; done   # ten seconds to end by itself
+  [ -z "$job" ] || { kill -KILL -- "-$job" 2>/dev/null || true; wait "$job" 2>/dev/null || true; }
+  [ -z "$left" ] || echo "$(date -u +%FT%TZ) failed ${SECONDS}s $left" >> "$root/merges.log"
+  wipe "$root/merge.lock" || { mv "$root/merge.lock" "$root/left-$$" && echo "could not remove all of $root/left-$$: look at it and remove it by hand" >&2; } || true
+  git worktree prune || true
 }
 
-run_check(){ # runs dev.json's check $2 in lane $1's worktree for commit $3, unless a pass of the same command for it is kept
-  local n=$1 cmd=$2 head=$3 ok log
-  ok=$root/$n/check-${head:0:12}.ok; log=$root/$n/check-${head:0:12}.log
-  if [ -s "$ok" ] && [ "$(head -n 1 "$ok")" = "$cmd" ]; then echo "check $n ${head:0:12}: passed before ($ok)"; return 0; fi
-  same_tree "$n" "$head" before
-  echo "check $n ${head:0:12}: $cmd"
-  if ! (cd "$root/$n/tree" && TMPDIR=$root/$n/tmp bash -c "$cmd") > "$log" 2>&1; then
-    tail -n 20 "$log" | sed 's/^/  /' >&2
-    die "lane $n: the check failed on ${head:0:12} (all of it: $log), nothing merged. Send a fixer into $root/$n/tree. Not code: lane.sh merge --no-check WHY $n"
-  fi
-  [ "$(git rev-parse "lane-$n")" = "$head" ] || die "lane $n: a commit came in while the check ran, nothing merged: lane.sh review $n, then merge again"
-  same_tree "$n" "$head" after
-  printf '%s\n%s\n' "$cmd" "$(date -u +%FT%TZ)" > "$ok"
+in_work(){ # runs the dev.json command $1 in $work, all of its output in $2; stops with merge()
+  set -m
+  (cd "$work" && TMPDIR=$root/merge.lock/tmp LANE_MAIN=$repo exec bash -c "$1") < /dev/null > "$2" 2>&1 & job=$!
+  set +m
+  local rc=0; wait "$job" || rc=$?
+  job=; return $rc
 }
 
-conflicted(){ # keeps the conflicting files $3... of lane $1 at commit $2 in conflicts.log; a file that conflicted before, for
-  # another lane or another commit, is printed and writes conflict-stop
-  local n=$1 head=$2 p again=; shift 2
-  for p in "$@"; do
-    if [ -f "$root/conflicts.log" ]; then
-      awk -F '\t' -v n="$n" -v h="${head:0:12}" -v p="$p" '$4 == p && !($2 == n && $3 == h) { found = 1 } END { exit !found }' "$root/conflicts.log" \
-        && again+="$p"$'\n'
-      awk -F '\t' -v n="$n" -v h="${head:0:12}" -v p="$p" '$4 == p && $2 == n && $3 == h { found = 1 } END { exit !found }' "$root/conflicts.log" \
-        && continue
-    fi
-    printf '%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$n" "${head:0:12}" "$p" >> "$root/conflicts.log"
-  done
-  [ -n "$again" ] || return 0
-  { echo "$(date -u +%FT%TZ) lane $n: the same file in a merge conflict a second time:"; printf '%s' "$again" | sed 's/^/  /'; } > "$root/conflict-stop"
-  echo "同一檔第二次衝突：先把它拆成一項一檔（lane.sh decide 或每項一檔），再開新 lane:"; printf '%s' "$again" | sed 's/^/  /'
-  echo "lane.sh new refuses until then (lane.sh new --shared-ok WHY to start anyway)."
+passes(){ # does dev.json's check pass on the first $1 of the lanes merged? Its output is in $log, removed after a pass.
+  # After the first time: in a new worktree, set up again, so that nothing an earlier check or a later lane installed is there
+  local k=$1 at setup st=0
+  at=${commits[$((k-1))]%% *}; log=$root/check-${at:0:12}.log
+  setup=$(devjson lane_setup) || st=$?; [ "$st" -le 1 ] || exit 1
+  [ -z "$used" ] || { wipe "$work" && git worktree prune && git worktree add -q --detach "$work" "$at" >&2; } || die "git worktree add failed, nothing merged"
+  used=1
+  [ -z "$setup" ] || in_work "$setup" "$log" || { failed "lane_setup on the merged result" "$setup" "$log"; die "nothing merged"; }
+  echo "check on the merged result (${merged[*]:0:$k}): $check"
+  in_work "$check" "$log" || return 1
+  [ "$(git -C "$work" rev-parse HEAD)" = "$at" ] && [ -z "$(git -C "$work" status --porcelain --untracked-files=no)" ] \
+    || die "lane_setup or the check changed the files or the commit it checked, so it did not pass for what would be merged; nothing merged: $(git -C "$work" status --porcelain --untracked-files=no | head -5)"
+  rm -f "$log"
 }
 
 merge(){
-  local why= nocheck= n head f into c files msg check= st=0 i merged=() heads=() list=()
+  local why= nocheck= n head f into c msg check= st=0 i merged=() heads=() commits=() start bare= log lo hi used=
   while :; do
     case ${1:-} in
       --no-review) [ $# -gt 2 ] && [ -n "${2// }" ] || die "--no-review needs a reason and a lane: lane.sh merge --no-review WHY NAME..."; why=$2; shift 2 ;;
@@ -473,12 +345,13 @@ merge(){
     esac
   done
   [ $# -gt 0 ] || usage
+  [ -z "$(printf '%s\n' "$@" | sort | uniq -d)" ] || die "the same name twice"
   into=$(git symbolic-ref -q --short HEAD) || die "not on a branch"
   [ -z "$(git status --porcelain --untracked-files=no)" ] || die "uncommitted changes in this checkout: commit or stash them first"
   mkdir -p "$root"
   [ -s "$root/since" ] || date +%s > "$root/since"
-  mkdir "$root/merge.lock" 2>/dev/null || die "another lane.sh merge runs now (if none does: rmdir $root/merge.lock)"
-  trap 'rmdir "$root/merge.lock" 2>/dev/null' EXIT
+  mkdir "$root/merge.lock" 2>/dev/null || die "another lane.sh merge runs now (if none does: rm -r $root/merge.lock)"
+  trap unlock EXIT; trap 'exit 130' INT; trap 'exit 143' TERM HUP
   if [ -z "$nocheck" ]; then
     check=$(devjson check) || st=$?
     [ "$st" -le 1 ] || exit 1
@@ -488,37 +361,76 @@ merge(){
     lane_dir "$n"
     [ -z "$(git -C "$root/$n/tree" status --porcelain --untracked-files=normal)" ] || die "lane $n has uncommitted work in $root/$n/tree"
     head=$(git rev-parse "lane-$n"); heads+=("$head")
-    [ -z "$why" ] || continue
     f=$root/$n/review-${head:0:12}.md
-    [ -s "$f" ] || die "lane $n: ${head:0:12} has no review. lane.sh review $n prints the reviewer's brief. Text only: lane.sh merge --no-review WHY $n"
+    if [ ! -s "$f" ]; then
+      [ -n "$why" ] || die "lane $n: ${head:0:12} has no review. lane.sh review $n prints the reviewer's brief. Text only, or a fix you read yourself: lane.sh merge --no-review WHY $n"
+      f=$root/$n/review-$(last_reviewed "$n" | cut -c1-12).md   # of the newest commit before this one that was reviewed
+      [ ! -e "$root/$n/high" ] || { [ -s "$f" ] && c=$(counts "$f") && [ "${c%% *}" = 0 ] && planted "$f"; } \
+        || die "lane $n is high risk: --no-review only lets a commit through that comes after a reviewed one (擋合併 0, 放錯 N/N), as when a comment changed since. This one does not: lane.sh review $n"
+      echo "lane $n: not reviewed ($why)"; bare+=" $n "; continue
+    fi
     c=$(counts "$f") || die "lane $n: the first three lines of $f are not 擋合併 N, 應修 N, 小問題 N (one per line)"
-    [ "${c%% *}" = 0 ] || die "lane $n: $f has 擋合併 ${c%% *}. Send a fixer into $root/$n/tree, then lane.sh review $n again"
+    [ "${c%% *}" = 0 ] || die "lane $n: $f has 擋合併 ${c%% *}. Back to the agent that wrote it, then lane.sh review $n again"
+    [ ! -e "$root/$n/high" ] || planted "$f" \
+      || die "lane $n is high risk (lane.sh review --high): line 4 of $f must be 放錯 K/N: N, the mistakes the reviewer planted itself, 3 or more; K, those the tests caught, equal to N. For one that is not caught: a test first, then lane.sh review $n again"
   done
-  if [ -n "$check" ]; then
-    i=0; for n in "$@"; do run_check "$n" "$check" "${heads[$i]}"; i=$((i+1)); done
-  fi
-  i=0
+  # All lanes are put together in a new worktree, checked there once, and only then does this branch move: what is checked is
+  # what is merged, a failure merges nothing that did not pass, and no lane is touched.
+  start=$(git rev-parse HEAD) i=0 work=$root/merge.lock/work left=$*
+  mkdir "$root/merge.lock/tmp"
+  git worktree prune && git worktree add -q --detach "$work" "$start" >&2 || die "git worktree add failed, nothing merged"
   for n in "$@"; do
-    head=${heads[$i]}; i=$((i+1))   # the commit reviewed and checked, even if the branch moved since
-    if ! msg=$(git merge --no-ff --no-edit -m "Merge lane-$n" "$head" 2>&1); then
-      files=$(git diff --name-only --diff-filter=U)
-      git merge --abort 2>/dev/null || git reset -q --merge
-      [ -n "$files" ] || die "lane $n: git merge failed without a conflict, nothing merged: $(printf %s "$msg" | tail -3)"
-      echo "lane $n conflicts with $into, so it is not merged:"; printf '%s\n' "$files" | sed 's/^/  /'
-      echo "Do not resolve it here. Send an agent into $root/$n/tree: git merge $into, resolve, run the checks, commit. Then lane.sh review $n and merge again."
-      [ ${#merged[@]} = 0 ] || echo "merged before it: ${merged[*]}; next: lane.sh rm ${merged[*]}"
-      list=(); while IFS= read -r f; do list+=("$f"); done <<< "$files"
-      conflicted "$n" "$head" "${list[@]}"
+    head=${heads[$i]}; i=$((i+1))   # the commit reviewed, even if the branch moved since
+    if git merge-base --is-ancestor "$head" "$start"; then echo "lane $n: already in $into, nothing to merge"; continue; fi
+    if ! msg=$(git -C "$work" merge --no-ff --no-edit -m "Merge lane-$n" "$head" 2>&1); then
+      f=$(git -C "$work" diff --name-only --diff-filter=U)
+      [ -n "$f" ] || die "lane $n: git merge failed without a conflict, nothing merged: $(printf %s "$msg" | tail -3)"
+      echo "lane $n conflicts with $into${merged[*]:+ and ${merged[*]}}, so nothing is merged:"; printf '%s\n' "$f" | sed 's/^/  /'
+      [ ${#merged[@]} = 0 ] || echo "First: lane.sh merge ${merged[*]}"
+      echo "Do not resolve it here. The agent that wrote it, in $root/$n/tree: git merge $into, resolve, run the checks, commit. Then lane.sh review $n and merge again."
       return 1
     fi
-    if [ "$(git rev-parse -q --verify HEAD^2 2>/dev/null)" != "$head" ]; then echo "lane $n: already in $into, nothing to merge"; continue; fi
-    echo "$(date -u +%FT%TZ) $(git rev-parse HEAD) $n ${head:0:12}" >> "$root/merges.log"
-    [ -z "$why" ] || echo "$(date -u +%FT%TZ) $n ${head:0:12} into $into without review: $why" >> "$root/unreviewed.log"
-    [ -z "$nocheck" ] || echo "$(date -u +%FT%TZ) $n ${head:0:12} into $into without check: $nocheck" >> "$root/unreviewed.log"
-    merged+=("$n")
-    echo "merged $n into $into ($(git rev-parse --short HEAD))"
+    merged+=("$n"); commits+=("$(git -C "$work" rev-parse HEAD) $n ${head:0:12}")
   done
-  if [ -n "$check" ]; then echo "next: lane.sh rm $*"; else echo "next: run the project's checks, then lane.sh rm $*"; fi
+  lo=${#merged[@]} hi=
+  [ "$lo" -gt 0 ] || { left=; return 0; }
+  if [ -n "$check" ] && ! passes "$lo"; then
+    hi=$lo lo=0 f=$log
+    tail -n 20 "$f" | sed 's/^/  /' >&2
+    while [ $((hi - lo)) -gt 1 ]; do
+      i=$(((lo + hi) / 2))
+      if passes "$i"; then lo=$i; else hi=$i f=$log; fi
+    done
+    if [ "$hi" = ${#merged[@]} ] && [ "$hi" -gt 1 ]; then # all of them failed, but only once: the lane, or the check itself?
+      mv "$f" "${f%.log}-once.log"
+      if passes "$hi"; then
+        lo=$hi hi=
+        echo "lane.sh: the check failed the first time and passed when run again on the same commit, so all is merged: it may fail now and then (偶發). The output of the failure: ${f%.log}-once.log" >&2
+        echo "$(date -u +%FT%TZ) flaky ${f%.log}-once.log ${merged[*]}" >> "$root/merges.log"
+      fi
+    fi
+  fi
+  if [ -n "$hi" ]; then
+    n=${merged[$((hi-1))]}
+    echo "lane.sh: the check fails once lane $n is merged (all of its output: $f). It ran in a new worktree: what it needs there comes from lane_setup in dev.json. Back to the agent that wrote $n, in its own worktree: git merge $into, fix, commit. Not code: lane.sh merge --no-check WHY ${merged[*]:$lo}" >&2
+    [ "$lo" = 0 ] || echo "  merged before it: ${merged[*]:0:$lo}" >&2
+    [ "$hi" = ${#merged[@]} ] || echo "  not tried after it: ${merged[*]:$hi}" >&2
+    [ "$lo" -gt 0 ] || die "nothing merged"
+  fi
+  i=0
+  for n in "$@"; do [ "$(git rev-parse "lane-$n")" = "${heads[$i]}" ] || die "lane $n: a commit came in while the check ran, nothing merged: lane.sh review $n, then merge again"; i=$((i+1)); done
+  [ "$(git symbolic-ref -q --short HEAD) $(git rev-parse HEAD)" = "$into $start" ] || die "$into moved, or another branch was checked out, while the check ran; nothing merged: merge again"
+  git merge -q --ff-only "${commits[$((lo-1))]%% *}" || die "$into could not move to the checked result, nothing merged"
+  left=${merged[*]:$lo}
+  for c in "${commits[@]:0:$lo}"; do
+    n=${c#* }
+    echo "$(date -u +%FT%TZ) $c ${SECONDS}s" >> "$root/merges.log"
+    [[ $bare != *" ${n% *} "* ]] || echo "$(date -u +%FT%TZ) $n into $into without review: $why" >> "$root/unreviewed.log"
+    [ -z "$nocheck" ] || echo "$(date -u +%FT%TZ) $n into $into without check: $nocheck" >> "$root/unreviewed.log"
+    echo "merged ${n% *} into $into (${c:0:9})"
+  done
+  if [ -n "$check" ]; then echo "next: lane.sh rm ${merged[*]:0:$lo}"; else echo "next: run the project's checks, then lane.sh rm $*"; fi
+  [ -z "$hi" ]
 }
 
 by_hand(){ # merges of a lane branch into HEAD made since lane.sh keeps merges.log ($root/since), but not by lane.sh merge
@@ -556,7 +468,7 @@ status(){
       if [ "$ahead" = 0 ]; then state="no commit yet"
       elif git merge-base --is-ancestor "$head" HEAD; then state="merged: lane.sh rm $n"
       elif [ -s "$f" ] && c=$(counts "$f"); then
-        if [ "${c%% *}" = 0 ]; then state="reviewed, 擋合併 0: lane.sh merge $n"; else state="擋合併 ${c%% *}: a fixer, then lane.sh review $n"; fi
+        if [ "${c%% *}" = 0 ]; then state="reviewed, 擋合併 0: lane.sh merge $n"; else state="擋合併 ${c%% *}: back to its agent, then lane.sh review $n"; fi
       else state="needs review: lane.sh review $n"; fi
       [ -z "$(git -C "$tree" status --porcelain --untracked-files=normal)" ] || state="$state; uncommitted work"
       printf '%-16s %s %2d commit(s)  %s\n' "$n" "${head:0:9}" "$ahead" "$state"
@@ -568,9 +480,8 @@ status(){
     [ ! -s "$root/unreviewed.log" ] || { echo "merged without review:"; sed 's/^/  /' "$root/unreviewed.log"; }
     c=$(by_hand); [ -z "$c" ] || { echo "merged by hand, so neither review nor check was asked for (手動合併，沒經過檢查):"; printf '%s\n' "$c" | sed 's/^/  /'; }
     c=$(git status --porcelain --untracked-files=no); [ -z "$c" ] || { echo "uncommitted changes to tracked files in this checkout (lane.sh merge refuses until they are committed):"; printf '%s\n' "$c" | sed 's/^/  /'; }
-    [ ! -s "$root/conflict-stop" ] || { echo "conflict-stop (lane.sh new refuses):"; sed 's/^/  /' "$root/conflict-stop"; }
   } | tee "$out"
   echo "saved to $out: a new conversation continues from this file"
 }
 
-case ${1:-} in new) shift; new "$@" ;; decide) shift; decide "$@" ;; review) shift; review "$@" ;; merge) shift; merge "$@" ;; status) shift; status "$@" ;; rm) shift; remove "$@" ;; overlap) shift; overlap "$@" ;; *) usage ;; esac
+case ${1:-} in new) shift; new "$@" ;; review) shift; review "$@" ;; merge) shift; merge "$@" ;; status) shift; status "$@" ;; rm) shift; remove "$@" ;; *) usage ;; esac
