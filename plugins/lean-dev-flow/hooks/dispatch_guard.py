@@ -2,9 +2,9 @@
 """PreToolUse hook on Agent, for the main conversation (agents' calls are left alone). Before a new agent starts it checks
 what nobody remembers to check in the middle of the work:
 
-  usage     the status line wrote the account's rate limits to <config>/lean-dev-flow-usage.json (templates/statusline.sh).
-            90% or more of the 5-hour or 7-day window: no new builder (an agent cut off half way costs more than
-            waiting). 75% or more: said once. No file (no status line): said once to a builder. Old file or reset window: silence.
+  usage     before a builder only (it takes a few seconds): `claude -p /usage`, the same numbers as /usage in a session.
+            90% or more of the 5-hour or weekly window: no new builder (an agent cut off half way costs more than
+            waiting). 75% or more: said once. No answer, or text it cannot read: said once, so it is not silently skipped.
   context   300k tokens or more in this conversation: no new builder; finish what runs, `lane.sh status`, hand over.
   brief     an agent of this plugin needs a block that `lane.sh` prints (new, review: the line report:).
 
@@ -13,11 +13,10 @@ A builder is lean-dev-flow:implementer, or an agent from elsewhere whose brief h
 usage or context: they write no code. Nor is a builder for a lane that has a review: it finishes work already paid for.
 LEAN_DEV_FLOW_DISPATCH=off turns it off; LEAN_DEV_FLOW_USAGE=75,90 and LEAN_DEV_FLOW_CONTEXT_STOP=300000 set the numbers.
 Anything unexpected means it says nothing; it never fails."""
-import glob, json, os, re, sys, tempfile, time
+import glob, json, os, re, subprocess, sys, tempfile
 
 CONFIG = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
 TAIL = 2_000_000          # bytes read from the end of the transcript; one line can be an image
-USAGE = os.path.join(CONFIG, "lean-dev-flow-usage.json")
 KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 
 
@@ -44,18 +43,14 @@ def size_now(path):
 
 
 def usage():
-    """Highest used percentage of a window that has not reset, or None."""
-    try:
-        with open(USAGE) as f:
-            d = json.load(f)
-    except (OSError, ValueError):
+    """Highest percentage used of the 5-hour and the weekly (all models) window, or None. The text is not a stable format."""
+    try:   # in the temp folder: no project settings or hooks of the folder Claude runs in; this hook stays off in it
+        r = subprocess.run(["claude", "-p", "/usage"], capture_output=True, text=True, timeout=7, stdin=subprocess.DEVNULL,
+                           cwd=tempfile.gettempdir(), env={**os.environ, "LEAN_DEV_FLOW_DISPATCH": "off"})
+    except (OSError, subprocess.SubprocessError):
         return None
-    now, best = time.time(), None
-    for name in ("five_hour", "seven_day"):
-        w = d.get(name) or {}
-        if isinstance(w.get("used_percentage"), (int, float)) and (w.get("resets_at") or 0) > now:
-            best = max(best or 0, w["used_percentage"])
-    return best
+    found = re.findall(r"(?m)^\s*Current (?:session|week \(all models\)):\s*(\d+)% used", r.stdout)
+    return max(map(int, found)) if len(found) == 2 else None
 
 
 def once(session, what):
@@ -83,13 +78,13 @@ def main():
     warn, stop = (float(x) for x in (os.environ.get("LEAN_DEV_FLOW_USAGE") or "75,90").split(","))
     deny, say = [], []
 
-    used = usage()
-    if used is not None and used >= stop and builds:
+    used = usage() if builds else None
+    if used is not None and used >= stop:
         deny.append("額度已用 %d%%：不再派新的實作代理（做到一半被切斷比等重置更貴）。讓進行中的做完並提交，跑 `lane.sh status`，告訴使用者重置後接著做。" % used)
     elif used is not None and used >= warn and once(session, "usage"):
         say.append("額度已用 %d%%：剩下的工作排優先順序，先問使用者要不要等重置；到 %d%% 會擋下新的實作代理。" % (used, stop))
-    elif used is None and builds and not os.path.exists(USAGE) and once(session, "nousage"):
-        say.append("讀不到額度（沒有 %s）：這台機器還沒設狀態列，所以額度快用完時，不會擋下新的實作代理。問使用者要不要照 lean-dev-flow 的 references/new-project.md「額度顯示」設定（每台機器一次）；不要改成一再請他貼 /usage。" % USAGE)
+    elif used is None and builds and once(session, "nousage"):
+        say.append("讀不到額度（`claude -p /usage` 沒有回答，或印出的格式變了），所以額度快用完時不會擋下新的實作代理。派之前自己跑一次 `claude -p /usage` 看；不要請使用者貼。")
     try:
         size = size_now(call["transcript_path"])
     except Exception:

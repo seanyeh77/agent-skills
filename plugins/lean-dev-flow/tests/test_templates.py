@@ -381,7 +381,7 @@ class Named(unittest.TestCase):
             with open(d, encoding="utf-8") as f:
                 named |= set(re.findall(r"templates/[\w./-]*\w", f.read()))
         self.assertIn("templates/githooks/pre-commit", named)
-        for n in sorted(named):     # the skill's templates, or the plugin's own (statusline.sh)
+        for n in sorted(named):     # the skill's templates, or the plugin's own
             self.assertTrue(os.path.exists(os.path.join(skill, n)) or os.path.exists(os.path.join(skill, "..", "..", n)), n)
 
 

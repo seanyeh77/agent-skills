@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """python3 test_dispatch_guard.py: the hook as Claude Code calls it before the main conversation starts an agent."""
-import json, os, subprocess, sys, tempfile, time, unittest
+import glob, json, os, subprocess, sys, tempfile, time, unittest
 os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dispatch_guard.py")
@@ -24,16 +24,21 @@ class Dispatch(unittest.TestCase):
         self.json(os.path.join(self.plugin, ".claude-plugin", "plugin.json"), {"name": "lean-dev-flow", "version": "1.16.0"})
         self.log = os.path.join(self.dir, "t.jsonl")
         self.size(20_000)
-        self.usage(10)                                    # the status line is set up
+        os.makedirs(os.path.join(self.dir, "bin"))
+        with open(os.path.join(self.dir, "bin", "claude"), "w") as f:     # prints what `claude -p /usage` prints
+            f.write('#!/bin/sh\n[ "$*" = "-p /usage" ] || exit 9\n[ "$LEAN_DEV_FLOW_DISPATCH" = off ] || exit 8\n'
+                    'cat "$FAKE_USAGE" 2>/dev/null || exit 1\n[ -z "$FAKE_SLEEP" ] || sleep "$FAKE_SLEEP"\n')
+        os.chmod(os.path.join(self.dir, "bin", "claude"), 0o755)
+        self.usage(10)
 
     def json(self, path, data):
         with open(path, "w") as f:
             json.dump(data, f)
 
-    def usage(self, five, seven=10, reset=3600):
-        self.json(os.path.join(self.config, "lean-dev-flow-usage.json"),
-                  {"five_hour": {"used_percentage": five, "resets_at": time.time() + reset},
-                   "seven_day": {"used_percentage": seven, "resets_at": time.time() + 86400}})
+    def usage(self, five, seven=10):
+        with open(os.path.join(self.dir, "usage.txt"), "w") as f:
+            f.write("You are currently using your subscription\n\nCurrent session: %d%% used · 1h of 5h · resets 5:30am\n"
+                    "Current week (all models): %d%% used · resets 3pm\nCurrent week (Fable): 99%% used\n" % (five, seven))
 
     def size(self, n):
         with open(self.log, "w") as f:
@@ -44,7 +49,8 @@ class Dispatch(unittest.TestCase):
             "session_id": "s1", "transcript_path": self.log, "tool_name": "Agent",
             "tool_input": {"subagent_type": kind, "prompt": prompt, "description": "x"}, **more})
         r = subprocess.run([sys.executable, HOOK], input=stdin, capture_output=True, text=True, env={
-            **os.environ, "TMPDIR": self.dir, "CLAUDE_CONFIG_DIR": self.config, "CLAUDE_PLUGIN_ROOT": self.plugin,
+            **os.environ, "PATH": os.path.join(self.dir, "bin") + os.pathsep + os.environ["PATH"], "FAKE_USAGE": os.path.join(self.dir, "usage.txt"),
+            "TMPDIR": self.dir, "CLAUDE_CONFIG_DIR": self.config, "CLAUDE_PLUGIN_ROOT": self.plugin,
             "LEAN_DEV_FLOW_DISPATCH": "", "LEAN_DEV_FLOW_USAGE": "", "LEAN_DEV_FLOW_CONTEXT_STOP": "", "CLAUDE_PROJECT_DIR": "",
             **(env or {})})
         self.assertEqual((r.returncode, r.stderr), (0, ""))
@@ -75,12 +81,12 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(what, "deny")
         self.assertIn("95%", said)
         self.assertEqual(self.call("general-purpose", prompt="build it\n" + BLOCK)[0], "deny")
-        what, said = self.call("lean-dev-flow:reviewer")                         # finishes paid work: only told
-        self.assertEqual(what, "say")
-        self.assertEqual(self.call("lean-dev-flow:reviewer"), (None, ""))        # told once
+        self.assertEqual(self.call("lean-dev-flow:reviewer"), (None, ""))        # writes no code: not even asked
         self.assertEqual(self.call("general-purpose", prompt="build it"), (None, ""))  # no lane: it writes no code here
         self.usage(10, seven=92)
         self.assertEqual(self.call()[0], "deny")
+        self.usage(89, seven=89)                                                 # the Fable line (99%) is not read
+        self.assertNotEqual(self.call()[0], "deny")
 
     def test_usage_warning_once(self):
         self.usage(80)
@@ -93,19 +99,24 @@ class Dispatch(unittest.TestCase):
         self.usage(60)
         self.assertEqual(self.call(env={"LEAN_DEV_FLOW_USAGE": "50,60"})[0], "deny")
 
-    def test_old_or_missing_usage(self):
-        self.usage(99, reset=-10)
-        self.assertEqual(self.call(), (None, ""))
-        os.remove(os.path.join(self.config, "lean-dev-flow-usage.json"))
-        self.assertEqual(self.call("lean-dev-flow:reviewer"), (None, ""))                 # writes no code
-        what, said = self.call()
-        self.assertEqual(what, "say")
-        self.assertIn("new-project.md", said)
-        self.assertIn("不要改成一再請他貼 /usage", said)
-        self.assertEqual(self.call(), (None, ""))                                    # once
-        with open(os.path.join(self.config, "lean-dev-flow-usage.json"), "w") as f:
-            f.write("{bad")
-        self.assertEqual(self.call(), (None, ""))
+    def test_no_answer_is_said_once(self):
+        for name, env, text in (("fails", {"FAKE_USAGE": "/nonexistent"}, None), ("other text", {}, "Usage unavailable for API keys\n"),
+                                ("one window", {}, "Current session: 99% used\n"), ("too slow", {"FAKE_SLEEP": "9"}, None)):
+            if text is not None:
+                with open(os.path.join(self.dir, "usage.txt"), "w") as f:
+                    f.write(text)
+            else:
+                self.usage(99)
+            for mark in glob.glob(os.path.join(self.dir, "lean-dev-flow-said-*")):
+                os.remove(mark)
+            t = time.time()
+            what, said = self.call(env=env)
+            self.assertLess(time.time() - t, 9.5, name)                          # inside the hook's 10 seconds
+            self.assertEqual(what, "say", name)
+            self.assertIn("讀不到額度", said)
+            self.assertIn("不要請使用者貼", said)
+            self.assertEqual(self.call(env=env), (None, ""), name)               # once
+        self.assertEqual(self.call("lean-dev-flow:reviewer", env={"FAKE_USAGE": "/nonexistent"}), (None, ""))
 
     def test_context(self):
         self.size(310_000)
@@ -172,7 +183,8 @@ class Dispatch(unittest.TestCase):
         self.usage(80)
         stdin = json.dumps({"session_id": "s4", "transcript_path": self.log, "tool_name": "Agent",
                             "tool_input": {"subagent_type": "lean-dev-flow:implementer", "prompt": BLOCK}})
-        env = {**os.environ, "TMPDIR": self.dir, "CLAUDE_CONFIG_DIR": self.config, "CLAUDE_PLUGIN_ROOT": self.plugin,
+        env = {**os.environ, "PATH": os.path.join(self.dir, "bin") + os.pathsep + os.environ["PATH"],
+               "FAKE_USAGE": os.path.join(self.dir, "usage.txt"), "TMPDIR": self.dir, "CLAUDE_CONFIG_DIR": self.config, "CLAUDE_PLUGIN_ROOT": self.plugin,
                "LEAN_DEV_FLOW_DISPATCH": "", "LEAN_DEV_FLOW_USAGE": "", "LEAN_DEV_FLOW_CONTEXT_STOP": "", "CLAUDE_PROJECT_DIR": ""}
         for _ in range(5):
             procs = [subprocess.Popen([sys.executable, HOOK], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)

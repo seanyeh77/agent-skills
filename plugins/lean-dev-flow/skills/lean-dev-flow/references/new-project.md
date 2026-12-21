@@ -29,16 +29,6 @@ cp -rn <skill 資料夾>/templates/. <專案>/
 8. 推送用 `scripts/push.py`：測試過的那一版才會推，並檢查密鑰。還沒部署就先刪掉 `scripts/deploy.sh`。
 9. 提交前檢查放在 git 的 pre-commit：把 `templates/githooks/pre-commit`（複製後在專案的 `githooks/`）裡的 `check` 換成快速的型別、lint 指令，跑一次 `git config core.hooksPath githooks`。worktree 共用這個設定，lane 裡的提交也會跑。`git commit --no-verify` 會跳過它，由 `lane.sh merge` 合併前跑的 `dev.json` `check` 接住，所以 `check` 要包含這些檢查。不要用 Claude Code 的 PreToolUse hook 解析 Bash 指令來做：指令文字含那幾個字（grep、寫檔）就會誤擋，而且一段對話的 hook 管它所有的指令，在別的 repo 提交也被擋。
 
-## 額度顯示（每台機器一次）
-
-外掛的派工檢查在本週或 5 小時額度用到九成時，不讓 Claude 再派新的實作代理（做到一半被切斷比等重置更貴）。hook 拿不到額度，要靠狀態列寫檔給它；沒設就沒有這個保護。
-
-1. `claude plugin list --json` 找到 lean-dev-flow 的 `installPath`，把裡面的 `templates/statusline.sh` 複製到 `~/.claude/lean-dev-flow-statusline.sh`（安裝路徑每版不同，所以複製，不直接指過去）。
-2. 在 `~/.claude/settings.json` 加：`"statusLine": {"type": "command", "command": "bash ~/.claude/lean-dev-flow-statusline.sh"}`。已經有狀態列的，在原本的指令裡把輸入也交給這支腳本。
-3. 重開 Claude Code，回一則訊息後，狀態列會顯示模型、脈絡和兩個額度窗口（`5h`、`7d`），`~/.claude/lean-dev-flow-usage.json` 出現。只有訂閱帳號有額度資料。
-
-門檻用 `LEAN_DEV_FLOW_USAGE=75,90` 調（第一個說一次，第二個擋）。
-
 ## 第一次部署前
 
 1. 填好 `scripts/deploy.sh` 的每個函式。沒填完它不會執行。它確認沒有進行中的工作、備份、換版、用真實流程檢查，失敗就自動換回舊版。

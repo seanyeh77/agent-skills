@@ -118,7 +118,7 @@
 - 外掛代理的派工名稱帶前綴（`lean-dev-flow:implementer`）。hook 輸入的 `agent_type` 也是這個形狀，所以 hook 分得出協調者（沒有 `agent_id`）和本外掛的代理。
 - `SubagentHandback` 可以用 PreToolUse 擋：報告在 `tool_input.message`，回 deny 時代理最多被要求重交三次，再擋就沒有報告。所以 hook 只退兩次。這個工具只在 auto 模式提供；其他模式代理用文字交回，這個 hook 不會動。
 - Stop hook 有 `last_assistant_message` 和 `stop_hook_active`，`decision: "block"` 讓它繼續；用選項工具發問的不經過它。
-- 狀態列的輸入有 `rate_limits`（`five_hour`、`seven_day` 的 `used_percentage` 與 `resets_at`），只有訂閱者有，且在對話第一次回應之後才出現。hook 的輸入沒有，所以由 `templates/statusline.sh` 寫檔。
+- 狀態列的輸入有 `rate_limits`（`five_hour`、`seven_day` 的 `used_percentage` 與 `resets_at`），只有訂閱者有，且在對話第一次回應之後才出現。hook 的輸入沒有，所以由 `templates/statusline.sh` 寫檔。1.24.2 起改在派實作代理前跑 `claude -p /usage`（約 4 秒）：狀態列在遠端連線的對話只寫一次、之後不更新，讀到的是舊數字。
 - 第二次回顧的事故：84 分鐘撞每週上限、停 310 分鐘；全程跑舊版外掛而不自知（push 之後進行中的對話不會換版）。
 
 還沒驗證：deny 交回後代理會不會照理由改對；Stop 退回與 deny `Agent` 的實際行為；只有代理在跑時 `rate_limits` 會不會更新；各模型對每週額度的權重；30 萬硬擋對穩定是否有幫助；「有題號」不等於答得對，審查仍要重驗。
