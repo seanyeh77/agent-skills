@@ -4,7 +4,7 @@ what nobody remembers to check in the middle of the work:
 
   usage     the status line wrote the account's rate limits to <config>/lean-dev-flow-usage.json (templates/statusline.sh).
             90% or more of the 5-hour or 7-day window: no new builder (an agent cut off half way costs more than
-            waiting). 75% or more: said once. No file, an old file or a window that has reset: silence.
+            waiting). 75% or more: said once. No file (no status line): said once to a builder. Old file or reset window: silence.
   context   300k tokens or more in this conversation: no new builder; finish what runs, `lane.sh status`, hand over.
   brief     an agent of this plugin needs a block that `lane.sh` prints (new, review: the line report:).
 
@@ -17,6 +17,7 @@ import glob, json, os, re, sys, tempfile, time
 
 CONFIG = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
 TAIL = 2_000_000          # bytes read from the end of the transcript; one line can be an image
+USAGE = os.path.join(CONFIG, "lean-dev-flow-usage.json")
 KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 
 
@@ -45,7 +46,7 @@ def size_now(path):
 def usage():
     """Highest used percentage of a window that has not reset, or None."""
     try:
-        with open(os.path.join(CONFIG, "lean-dev-flow-usage.json")) as f:
+        with open(USAGE) as f:
             d = json.load(f)
     except (OSError, ValueError):
         return None
@@ -87,6 +88,8 @@ def main():
         deny.append("額度已用 %d%%：不再派新的實作代理（做到一半被切斷比等重置更貴）。讓進行中的做完並提交，跑 `lane.sh status`，告訴使用者重置後接著做。" % used)
     elif used is not None and used >= warn and once(session, "usage"):
         say.append("額度已用 %d%%：剩下的工作排優先順序，先問使用者要不要等重置；到 %d%% 會擋下新的實作代理。" % (used, stop))
+    elif used is None and builds and not os.path.exists(USAGE) and once(session, "nousage"):
+        say.append("讀不到額度（沒有 %s）：這台機器還沒設狀態列，所以額度快用完時，不會擋下新的實作代理。問使用者要不要照 lean-dev-flow 的 references/new-project.md「額度顯示」設定（每台機器一次）；不要改成一再請他貼 /usage。" % USAGE)
     try:
         size = size_now(call["transcript_path"])
     except Exception:

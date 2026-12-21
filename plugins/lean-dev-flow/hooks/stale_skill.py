@@ -100,9 +100,7 @@ def main():
     marked = any(c.mark for c in copies)
     loaded = {}
     for c in sorted(copies, key=lambda c: (c.mark, c.gen > 0, c.number, c.gen)):
-        if c.name != me.name and (c.mark or not marked and c.gen):
-            loaded[c.name] = c
-        elif os.path.realpath(c.path) == own:
+        if c.name != me.name and (c.mark or not marked and c.gen) or os.path.realpath(c.path) == own:
             loaded[c.name] = c
     mine = {n for n, c in loaded.items() if me.author in [x.author for x in copies if x.group == c.group]}
     others = [c for c in list(published(top, sorted(mine))) + copies if c.gen or not c.path]
@@ -123,11 +121,13 @@ def main():
             steps.append("在 claude.ai 按「Check for updates」" if c.path.startswith(top + "/synced/") else
                          "執行 claude plugin marketplace update 和 claude plugin update %s@%s" % (name, c.path.split("/")[-3]))
     lines = []
-    if old:
+    if old:   # cck (README.md) restarts the sessions that run an old copy once they are idle; Remote Control refuses /reload-plugins
+        cck = any("cck trigger" in open(p, errors="replace").read() for p in glob.glob((os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")) + "/systemd/user/*.path"))
         lines.append("載入的 skill 是舊副本：%s%s。請%s%s（/clear 不會重新載入外掛）。" % (
             "、".join(old[:3]), " 等 %d 個" % len(old) if len(old) > 3 else "",
             "".join(s + "，" for s in dict.fromkeys(steps)) + ("再" if steps else ""),
-            "重開 Claude Code" if synced else "打 /reload-plugins，或重開 Claude Code"))
+            "重開 Claude Code" if synced else "等 cck 在這段對話閒置 10 分鐘後自動重開，不必打 /reload-plugins" if cck else
+            "重開 Claude Code（在本機終端機裡也可以打 /reload-plugins，遠端連線不能用）"))
     try:
         shop = no_auto_update(top, own)
     except Exception:   # said before, or a file that looks different

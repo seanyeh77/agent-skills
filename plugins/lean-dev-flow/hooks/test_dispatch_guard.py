@@ -24,6 +24,7 @@ class Dispatch(unittest.TestCase):
         self.json(os.path.join(self.plugin, ".claude-plugin", "plugin.json"), {"name": "lean-dev-flow", "version": "1.16.0"})
         self.log = os.path.join(self.dir, "t.jsonl")
         self.size(20_000)
+        self.usage(10)                                    # the status line is set up
 
     def json(self, path, data):
         with open(path, "w") as f:
@@ -92,11 +93,16 @@ class Dispatch(unittest.TestCase):
         self.usage(60)
         self.assertEqual(self.call(env={"LEAN_DEV_FLOW_USAGE": "50,60"})[0], "deny")
 
-    def test_old_or_missing_usage_is_silence(self):
+    def test_old_or_missing_usage(self):
         self.usage(99, reset=-10)
         self.assertEqual(self.call(), (None, ""))
         os.remove(os.path.join(self.config, "lean-dev-flow-usage.json"))
-        self.assertEqual(self.call(), (None, ""))
+        self.assertEqual(self.call("lean-dev-flow:reviewer"), (None, ""))                 # writes no code
+        what, said = self.call()
+        self.assertEqual(what, "say")
+        self.assertIn("new-project.md", said)
+        self.assertIn("不要改成一再請他貼 /usage", said)
+        self.assertEqual(self.call(), (None, ""))                                    # once
         with open(os.path.join(self.config, "lean-dev-flow-usage.json"), "w") as f:
             f.write("{bad")
         self.assertEqual(self.call(), (None, ""))

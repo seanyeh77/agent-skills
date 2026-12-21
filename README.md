@@ -25,7 +25,7 @@ claude plugin install all@seanyeh77-skills   # 全部；或只裝一個，例如
 
 在 session 裡也可以用 `/plugin marketplace add` 和 `/plugin install`。`all` 本身沒有 skill，只把其他 plugin 列成依賴，所以以後新增的 plugin 也會跟著裝上。
 
-更新：打開自動更新後，每個 session 送出第一則訊息後的十分鐘內，Claude Code 會在背景更新，新開的 session 就是新版；已開著的 session 打 `/reload-plugins` 套用，或讓下面的 cck 自動換新。手動更新：
+更新：打開自動更新後，每個 session 送出第一則訊息後的十分鐘內，Claude Code 會在背景更新，新開的 session 就是新版；已開著的 session 要重開才會用新版（在本機終端機裡也可以打 `/reload-plugins`，遠端連線不能用），或讓下面的 cck 自動重開。手動更新：
 
 ```bash
 claude plugin marketplace update seanyeh77-skills

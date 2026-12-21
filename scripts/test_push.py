@@ -111,11 +111,23 @@ class Push(unittest.TestCase):
     def test_after_a_push_the_installed_copy_is_updated(self):
         self.released("1.1.0")
         self.installed({"new@m": "1.0.0", "other@elsewhere": "9"}, {"new@m": "1.1.0"})
-        self.assertIn("/reload-plugins", self.sh("scripts/push.sh " + self.code()))
+        self.env["XDG_CONFIG_HOME"] = self.top + "/xdg"
+        self.assertIn("Reopen each open session", self.sh("scripts/push.sh " + self.code()))
         calls = self.calls()
         self.assertIn("plugin marketplace update m", calls)
         self.assertIn("plugin update new@m", calls)
         self.assertNotIn("other", calls)
+
+    def test_with_the_trigger_of_cck_nothing_is_left_to_do(self):
+        self.released("1.1.0")
+        self.installed({"new@m": "1.0.0"}, {"new@m": "1.1.0"})
+        os.makedirs(self.top + "/xdg/systemd/user")
+        with open(self.top + "/xdg/systemd/user/cck-restart.path", "w") as f:
+            f.write("# Written by cck trigger install; cck trigger remove deletes it.\n")
+        self.env["XDG_CONFIG_HOME"] = self.top + "/xdg"
+        out = self.sh("scripts/push.sh " + self.code())
+        self.assertIn("Nothing to do", out)
+        self.assertNotIn("/reload-plugins", out)
 
     def test_an_installed_copy_that_stays_old_is_reported(self):
         self.released("1.1.0")

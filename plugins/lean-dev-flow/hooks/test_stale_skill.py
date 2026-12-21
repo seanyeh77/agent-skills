@@ -42,7 +42,8 @@ class Stale(unittest.TestCase):
         t = time.time()
         r = subprocess.run([sys.executable, HOOK], input='{"source":"clear"}' if raw is None else raw, capture_output=True, text=True,
                            env={**os.environ, "CLAUDE_CONFIG_DIR": self.top, "CLAUDE_PLUGIN_ROOT": self.own,
-                                "CLAUDE_PID": str(os.getpid()), "LEAN_DEV_FLOW_SOURCE": source, "DISABLE_AUTOUPDATER": ""})
+                                "CLAUDE_PID": str(os.getpid()), "LEAN_DEV_FLOW_SOURCE": source, "DISABLE_AUTOUPDATER": "",
+                                "XDG_CONFIG_HOME": self.top})
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         self.assertLess(time.time() - t, 2)
         if not r.stdout:
@@ -112,7 +113,18 @@ class Stale(unittest.TestCase):
 
     def test_installed_from_a_marketplace(self):
         self.plugin("synced/b/flow", "flow", "1.1.0")
-        self.assertRegex(self.call(), "flow 1.0.0.*1.1.0.*claude plugin update flow@shop.*打 /reload-plugins")
+        out = self.call()
+        self.assertRegex(out, "flow 1.0.0.*1.1.0.*claude plugin update flow@shop.*重開 Claude Code（.*/reload-plugins，遠端連線不能用")
+        units = self.top + "/systemd/user"
+        os.makedirs(units)
+        with open(units + "/other.path", "w") as f:
+            f.write("[Path]\n")
+        self.assertIn("重開 Claude Code", self.call())
+        with open(units + "/cck-restart.path", "w") as f:
+            f.write("# Written by cck trigger install; cck trigger remove deletes it.\n")
+        out = self.call()
+        self.assertIn("再等 cck 在這段對話閒置 10 分鐘後自動重開", out)
+        self.assertNotIn("打 /reload-plugins，", out)
 
     def shop(self, settings=None, **entry):
         for name, d in (("plugins/known_marketplaces", {"shop": {"source": {"source": "github", "repo": "a/b"}, **entry}}),

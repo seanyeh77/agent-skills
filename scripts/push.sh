@@ -76,7 +76,7 @@ fi
 # The installed copy does not follow the repository by itself. The marketplace serves main only.
 [ "$branch" = main ] && [ -f .claude-plugin/marketplace.json ] || exit 0
 market=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["name"])' .claude-plugin/marketplace.json)
-manual="claude plugin marketplace update $market, then claude plugin update <plugin>@$market for each plugin above, then /reload-plugins in each open session"
+manual="claude plugin marketplace update $market, then claude plugin update <plugin>@$market for each plugin above, then reopen each open session"
 # Installed plugins of this marketplace whose version differs from this repository: "name installed wanted" per line.
 stale(){ claude plugin list --json | python3 -c '
 import json, pathlib, sys
@@ -98,4 +98,10 @@ if [ -n "$old" ]; then
   echo "update by hand: $manual" >&2
   exit 4
 fi
-echo "installed plugins match the repository; open sessions load them through the trigger of cck (README.md), else type /reload-plugins in each, or reopen it where Remote Control refuses that (/clear does not; lean-dev-flow hooks need nothing, unless hooks.json gained an event: then restart)"
+# cck (README.md) restarts open sessions by itself; say only what is left to do, so that nobody is sent to type /reload-plugins
+# over Remote Control, which refuses it.
+if grep -qs "cck trigger" "${XDG_CONFIG_HOME:-$HOME/.config}"/systemd/user/*.path; then
+  echo "installed plugins match the repository. Nothing to do: cck restarts each open session once it has been idle for a while"
+else
+  echo "installed plugins match the repository. Reopen each open session to load them (/clear is not enough; in a local terminal /reload-plugins also works, over Remote Control it does not)"
+fi
