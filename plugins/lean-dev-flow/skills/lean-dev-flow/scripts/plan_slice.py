@@ -233,7 +233,7 @@ def main():
     dry = [w for w in range(1, max(wave.values()) + 1) if not any(t["run"] for t in items if wave[t["name"]] == w)]
     if 1 in dry:
         sys.exit("no real run in the first wave (%s): nothing is cut. Cut the plan along one path that runs, however thin, not by part, and end\n  a task of the first wave with: - 實跑：`command` → what it prints (the real program, not a test).\n  Nothing to run at all (documents only): do not cut it, lane.sh new --no-plan WHY" % ", ".join(t["name"] for t in items if wave[t["name"]] == 1))
-    print("start the group with the real run (%s) with the first: once a lane is merged, lane.sh new starts more only after 實跑過：<commit> → <what it printed> is in the plan" % ", ".join(t["name"] for t in items if t["run"] and wave[t["name"]] == 1))
+    print("start the group with the real run (%s) with the first: once a lane is merged, lane.sh new starts more only after 實跑過：<commit> `that command` → <what it printed> is in the plan" % ", ".join(t["name"] for t in items if t["run"] and wave[t["name"]] == 1))
     print("waves without a real run (what they add is not proven until a later one): " + (", ".join(map(str, dry)) or "none"))
     if not all(re.search(r"(?m)^\s*(?:[-*]\s*)?\**額度到上限\**[ \t]*[:：]\**[ \t]*(繼續|關鍵路徑|等重置)[ \t]*(?:[（(。].*)?$", FENCE.sub("", h)) for h in heads.values()):   # hooks/dispatch_guard.py reads it
         print("no line 額度到上限：繼續, 關鍵路徑 or 等重置 before the first task: ask with the design, or a full quota stops the work to ask")

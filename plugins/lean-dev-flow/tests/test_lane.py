@@ -139,18 +139,48 @@ class Lane(unittest.TestCase):
         self.sh('bash "$LANE" merge --no-review t a')
         first = self.sh("git rev-parse HEAD").strip()
         self.sh('bash "$LANE" merge --no-review t b && bash "$LANE" rm a b')   # known also when the lanes are gone
-        for line in ("- 實跑：`app up` → healthy", "- 實跑過：%s → healthy" % old, "- 實跑過：%s" % first, "- 實跑過：%s → " % first,
-                     "- 實跑過：healthy", "- 實跑過：deadbeef → ok", "- 還沒實跑過：%s → ok" % first, "- 實跑過：%s → <what it printed>" % first):
-            plan(line)
-            self.assertIn("nobody ran the real thing", self.sh('bash "$LANE" new --plan ../plan.md main d', 1), line)
+        run, ok = "- 實跑：`app up` → healthy", "- 實跑過：%s `app up` → healthy" % first
+        for line in ("", "- 實跑過：%s `app up` → healthy" % old, "- 實跑過：%s `app up`" % first, "- 實跑過：%s `app up` → " % first,
+                     "- 實跑過：`app up` → healthy", "- 實跑過：deadbeef `app up` → ok", "- 還沒實跑過：%s `app up` → ok" % first,
+                     "- 實跑過：%s `app up` → <what it printed>" % first, "```\n%s\n```" % ok,
+                     "- 實跑過：%s → healthy" % first,                              # which command?
+                     "- 實跑過：%s `app parse` → ok" % first,                       # not the one planned, and not said
+                     "- 實跑過：%s `app parse`（改跑 `app up`） → ok" % first):
+            plan(run, line)
+            out = self.sh('bash "$LANE" new --plan ../plan.md main d', 1)
+            self.assertIn("nobody ran what it says", out, line)
+            self.assertIn("Not run yet: app up.", out, line)
             self.assertNotIn("lane-d", self.sh("git branch"), line)
+        plan(ok)                                                   # nothing planned: nothing it could be the run of
+        self.assertIn("no 實跑 line", self.sh('bash "$LANE" new --plan ../plan.md main d', 1))
         self.new("--no-plan fix main fix")                         # what repairs a failed run
         with open(self.top + "/other.md", "w") as f:
             f.write("## 驗收題目\n- q\n")
         self.new("--plan ../other.md main o")                      # another plan does not wait
-        for n, line in enumerate(("- 實跑過：%s → healthy" % first, "- **實跑過**：`%s` -> healthy" % self.sh("git rev-parse --short HEAD").strip())):
-            plan("- 實跑過：%s → too early" % old, line)
+        short = self.sh("git rev-parse --short HEAD").strip()
+        for n, line in enumerate((ok, "- **實跑過**：`%s` `app up` -> healthy" % short,
+                                  "- 實跑過：%s `app up`（改跑 `app parse`，no screen here） → ok" % first)):
+            plan(run, "- 實跑過：%s `app up` → too early" % old, line)
             self.new("--plan ../plan.md main ok%d" % n)
+
+    def test_merge_names_the_planned_runs_nobody_did_yet(self):
+        def plan(*lines):
+            with open(self.top + "/plan.md", "w") as f:
+                f.write("# Plan\n\n## 驗收題目\n\n1. q\n\n%s\n" % "\n".join(lines))
+        runs = ("- 實跑：`app export` → a file", "- Real run: `app show` -> the column")
+        plan(*runs)
+        a, b, c = self.new("--plan ../plan.md main a b c")
+        for lane, name in ((a, "f"), (b, "g"), (c, "h")):
+            self.work(lane, name)
+        said = "not run on the merged result yet, once its task is merged (實跑 in plan.md): "
+        out = self.sh('bash "$LANE" merge --no-review t a b')
+        self.assertEqual([x[len(said):] for x in out.splitlines() if x.startswith(said)], ["app export", "app show"])   # once, not per lane
+        plan(*runs, "- 實跑過：%s `app export` → a file" % self.sh("git rev-parse --short HEAD").strip())
+        out = self.sh('bash "$LANE" merge --no-review t c')
+        self.assertEqual([x[len(said):] for x in out.splitlines() if x.startswith(said)], ["app show"])
+        d, = self.new("--no-plan w main d")
+        self.work(d, "i")
+        self.assertNotIn("not run on", self.sh('bash "$LANE" merge --no-review t d'))
 
     def test_review_focus_is_a_plan_section_too(self):
         with open(self.top + "/plan.md", "w") as f:

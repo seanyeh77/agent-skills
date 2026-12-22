@@ -101,16 +101,20 @@ bad_name(){ # why $1 cannot name a lane (prints it, exit 0), else exit 1. The on
   return 1
 }
 
-ran(){ # is no lane of plan $1 merged yet, or has it a line 實跑過：<commit> → <what it printed>, of a commit with the first one in it?
-  local sha p first=
+ran(){ # prints the 實跑 commands of plan $1 with no line 實跑過：<commit> `that command` → <what it printed>, of a commit with the plan's first merged lane in it. Exit 1: a lane is merged and none has one. Something else run instead goes in brackets after the planned command, with why
+  local sha p first= text ok
   while read -r sha p; do [ "$p" != "$1" ] || first=${first:-$sha}; done < <(cat "$root/plans.log" 2>/dev/null)
   [ -n "$first" ] || return 0
-  for sha in $(sed -nE 's/^[[:space:]]*([-*] *)?\**實跑過\**(：|:)\** *`?([0-9a-f]{7,40})`? *(→|->) *[^[:space:]<].*/\3/p' "$1"); do ! git merge-base --is-ancestor "$first" "$sha" 2>/dev/null || return 0; done
-  return 1
+  text=$(awk '/^ *(```|~~~)/{f = !f; next} !f' "$1")   # not the examples
+  ok=$(sed -nE 's/^[[:space:]]*([-*] *)?\**實跑過\**(：|:)\** *`?([0-9a-f]{7,40})`? *`([^`]+)` *(（[^）]+）|\([^)]+\))? *(→|->) *[^[:space:]<].*/\3 \4/p' <<< "$text" \
+    | while read -r sha p; do ! git merge-base --is-ancestor "$first" "$sha" 2>/dev/null || printf '%s\n' "$p"; done)
+  text=$(sed -nE 's/^[[:space:]]*[-*] *\**(實跑|Real run)\** *(：|:)\** *`([^`]+)`.*/\3/p' <<< "$text")
+  grep -vxF -- "$ok" <<< "$text" || :
+  [ -n "$ok" ] && grep -qxF -- "$ok" <<< "$text"
 }
 
 new(){
-  local base n p port others plan= noplan= dir list paths setup= probe= st pids=() bad= i why
+  local base n p port others plan= noplan= dir list paths setup= probe= st pids=() bad= i why left
   while :; do
     case ${1:-} in
       --plan) [ $# -gt 1 ] || usage; plan=$2; shift 2 ;;
@@ -128,7 +132,7 @@ new(){
     awk '/^#+ /{on = /驗收題目|[Aa]cceptance questions|[Rr]eview [Ff]ocus/} on && /^ *([-*] |[0-9]+[.、] )/{n++} END{exit !n}' "$plan" \
       || die "--plan $plan: no section 驗收題目 (or Review Focus) with at least one item (write the questions the review will ask first, as $guide says)"
     plan=$(cd "$(dirname "$plan")" && pwd -P)/$(basename "$plan")
-    ran "$plan" || die "lanes of $plan are merged, but nobody ran the real thing since. Run its first 實跑 on the merged result and write under it: - 實跑過：$(git rev-parse --short HEAD) → <what it printed> (commit the plan if git tracks it: merge refuses uncommitted changes). When it fails, or its own group was not started yet: lane.sh new --no-plan WHY for just that lane"
+    left=$(ran "$plan") || die "lanes of $plan are merged, but nobody ran what it says since. Run its first 實跑 on the merged result and write under it: - 實跑過：$(git rev-parse --short HEAD) \`the command as planned\` → <what it printed> (something else run instead: （改跑 \`...\`，why） after the command; commit the plan if git tracks it: merge refuses uncommitted changes). Not run yet: ${left:-the plan has no 實跑 line}. When it fails, or its own group was not started yet: lane.sh new --no-plan WHY for just that lane"
   fi
   base=$(git rev-parse -q --verify "$1^{commit}") || die "no commit $1"
   shift
@@ -175,14 +179,12 @@ new(){
   fi
   for n in "$@"; do
     paths=$(cat "$root/$n/decisions" 2>/dev/null) || paths=
-    cat <<EOF
-lane $n (work only here)
+    echo "lane $n (work only here)
   worktree: $root/$n/tree
   branch:   lane-$n (commit here, do not merge or push)
   temp:     $root/$n/tmp (export TMPDIR to it, write to no shared temp folder)
   port:     $(cat "$root/$n/port")
-  report:   $root/$n/report.md (write the hand-back here as well)
-EOF
+  report:   $root/$n/report.md (write the hand-back here as well)"
     echo "  waiting:  $here/bg.sh run NAME COMMAND..., then $here/bg.sh wait NAME (returns when it ends, or after 110 s: wait again); hand back before a command of over 5 minutes"
     echo "  mutate:   python3 $(cd "$here/../templates/scripts" && pwd -P)/mutate.py --propose FILE... --base ${base:0:12} (after the real run of your task passed; it runs on its own copy; do not break the tree by hand: a stale .pyc or build can hide the break)"
     [ -z "$plan" ] || echo "  done:     every item under 驗收題目 or Review Focus in $plan answered with a command and its result"
@@ -279,11 +281,9 @@ review(){
     [ -f "$plan" ] || die "--plan $plan: no such file"
     plan=$(cd "$(dirname "$plan")" && pwd -P)/$(basename "$plan")
     mkdir -p "$root/plan-review-$n" && echo "$root" > "$common/lean-dev-flow-lanes"
-    cat <<EOF
-review plan $n (read only: change nothing)
+    echo "review plan $n (read only: change nothing)
   plan:     $plan
-  report:   $root/plan-review-$n/review.md (first three lines: 擋合併 N, 應修 N, 小問題 N)
-EOF
+  report:   $root/plan-review-$n/review.md (first three lines: 擋合併 N, 應修 N, 小問題 N)"
     return 0
   fi
   [ "${1:-}" != --high ] || { high=1; shift; }
@@ -295,12 +295,10 @@ EOF
     [ -z "$high" ] || : > "$root/$n/high"
     base=$(cat "$root/$n/base"); last=$(last_reviewed "$n"); head=$(git rev-parse "lane-$n")
     [ "$last" != "$head" ] || { echo "lane $n: nothing new since the review of ${head:0:12}"; continue; }
-    cat <<EOF
-review lane $n (read only: change nothing in it)
+    echo "review lane $n (read only: change nothing in it)
   worktree: $root/$n/tree
   diff:     git -C $root/$n/tree diff ${last:0:12}..${head:0:12}$([ "$last" = "$base" ] || echo "   (a fix: review only this diff and the callers it touches)")
-  report:   $root/$n/review-${head:0:12}.md (first three lines, one per line: 擋合併 N, 應修 N, 小問題 N; lane.sh merge reads them)
-EOF
+  report:   $root/$n/review-${head:0:12}.md (first three lines, one per line: 擋合併 N, 應修 N, 小問題 N; lane.sh merge reads them)"
     [ ! -s "$root/$n/plan" ] || echo "  done:     every item under 驗收題目 or Review Focus in $(cat "$root/$n/plan") checked again"
     [ ! -e "$root/$n/high" ] || echo "  verify:   high risk: plant 3 or more mistakes of your own in this diff, without reading the implementer's list (python3 $(cd "$here/../templates/scripts" && pwd -P)/mutate.py LIST.json --at ${head:0:12}${setup:+ --setup $(printf %q "$setup")}, run in the worktree, the list in $root/$n/tmp: it runs on its own copy of that commit, also while the implementer goes on in the worktree); line 4 of the report: 放錯 K/N (N planted, K caught); each one not caught is an item: 擋合併 if it can lose data, open access, or get money or keys wrong, else 應修 or 小問題"
   done
@@ -344,7 +342,7 @@ passes(){ # does dev.json's check pass on the first $1 of the lanes merged? Its 
 }
 
 merge(){
-  local why= nocheck= n head f into c msg check= st=0 i merged=() heads=() commits=() start bare= log lo hi used=
+  local why= nocheck= n head f into c msg check= st=0 i merged=() heads=() commits=() plans=() start bare= log lo hi used=
   while :; do
     case ${1:-} in
       --no-review) [ $# -gt 2 ] && [ -n "${2// }" ] || die "--no-review needs a reason and a lane: lane.sh merge --no-review WHY NAME..."; why=$2; shift 2 ;;
@@ -434,10 +432,11 @@ merge(){
     n=${c#* }
     echo "$(date -u +%FT%TZ) $c ${SECONDS}s" >> "$root/merges.log"
     [[ $bare != *" ${n% *} "* ]] || echo "$(date -u +%FT%TZ) $n into $into without review: $why" >> "$root/unreviewed.log"
-    [ ! -s "$root/${n% *}/plan" ] || echo "${c%% *} $(cat "$root/${n% *}/plan")" >> "$root/plans.log"
+    f=$(cat "$root/${n% *}/plan" 2>/dev/null) && echo "${c%% *} $f" >> "$root/plans.log" && [ -f "$f" ] && [[ " ${plans[*]} " != *" $f "* ]] && plans+=("$f")
     [ -z "$nocheck" ] || echo "$(date -u +%FT%TZ) $n into $into without check: $nocheck" >> "$root/unreviewed.log"
     echo "merged ${n% *} into $into (${c:0:9})"
   done
+  for f in "${plans[@]}"; do { ran "$f" || :; } | sed "s|^|not run on the merged result yet, once its task is merged (實跑 in ${f##*/}): |"; done
   if [ -n "$check" ]; then echo "next: lane.sh rm ${merged[*]:0:$lo}"; else echo "next: run the project's checks, then lane.sh rm $*"; fi
   [ -z "$hi" ]
 }

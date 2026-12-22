@@ -47,7 +47,7 @@ cck trigger install --plugins-from seanyeh77-skills   # 查看用 cck trigger st
 - 擋下不會結束的等法（`LEAN_DEV_FLOW_WAIT`）。
 - 外掛的代理交回超過 1500 字、沒有報告檔、缺題或報告沒提到 lane 的決定檔時退回，最多兩次（`LEAN_DEV_FLOW_HANDBACK`；只在 auto 模式有作用）。
 - 派代理前檢查：額度九成以上照計畫裡「額度到上限：繼續／關鍵路徑／等重置」那一行做（沒寫就不派新的實作代理，用滿一律不派），對話 30 萬 token 以上不派新的實作代理（`implementer`，或簡報有 lane 區塊的代理）、外掛代理的簡報要有 `lane.sh` 的區塊（`LEAN_DEV_FLOW_DISPATCH`）。額度是派實作代理前跑 `claude -p /usage` 讀的（約 4 秒，和對話裡的 `/usage` 同一份數字）。
-- 有 lane 進行中時，主對話不能用編輯工具改程式檔，交回寫它的代理改（`LEAN_DEV_FLOW_COORDINATOR`）。合併用 `lane.sh merge`：它把幾段合在一起跑一次專案 `dev.json` 的 `check`，過了主幹才動，沒過就找出是哪一段、只合它前面通過的；高風險的段（`lane.sh review --high`）要先有實跑結果，而且審查者自己放至少 3 個錯、沒被測試抓到的逐項列出（影響大的擋合併）才合；同一份計畫有 lane 合併後，計畫裡要有「實跑過：<commit> → 結果」才能再開 lane；`lane.sh status` 會標出不經它的合併。
+- 有 lane 進行中時，主對話不能用編輯工具改程式檔，交回寫它的代理改（`LEAN_DEV_FLOW_COORDINATOR`）。合併用 `lane.sh merge`：它把幾段合在一起跑一次專案 `dev.json` 的 `check`，過了主幹才動，沒過就找出是哪一段、只合它前面通過的；高風險的段（`lane.sh review --high`）要先有實跑結果，而且審查者自己放至少 3 個錯、沒被測試抓到的逐項列出（影響大的擋合併）才合；同一份計畫有 lane 合併後，計畫裡要有「實跑過：<commit> `計畫寫的指令` → 結果」才能再開 lane（改跑別的要在指令後寫明改跑什麼、為什麼），合併後會列出計畫裡還沒跑的指令；`lane.sh status` 會標出不經它的合併。
 
 上面的 hook 每次擋下或提醒時，在 `~/.claude/lean-dev-flow-hooks.log` 記一行：時間、哪個 hook、擋下或提醒、session id，不記內容。`scripts/skill_usage.py` 會統計次數。設 `LEAN_DEV_FLOW_LOG=off` 不記。
 
