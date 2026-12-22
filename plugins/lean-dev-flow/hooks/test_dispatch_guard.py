@@ -109,7 +109,7 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(what, "deny")
         self.assertIn("不用再問", said)
         for line in ("", "- 額度到上限：", "- 額度到上限：繼續／關鍵路徑／等重置", "- 額度到上限：繼續或等重置", "- 額度到上限：看情況", "本計畫的額度到上限：繼續",
-                     "```\n額度到上限：繼續\n```", "- 額度到上限：繼續\n- 額度到上限：等重置"):   # no answer: as before
+                     "```\n額度到上限：繼續\n```", "~~~\n額度到上限：繼續\n~~~", "- 額度到上限：繼續\n- 額度到上限：等重置"):   # no answer: as before
             what, said = ask(line, 95)
             self.assertEqual(what, "deny", line)
             self.assertIn("告訴使用者", said, line)

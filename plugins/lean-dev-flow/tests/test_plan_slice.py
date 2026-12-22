@@ -193,7 +193,7 @@ class Slice(unittest.TestCase):
         def plan(first="", second="", head=""):
             return "# Plan\n\n%s\n" % head + self.task(1, "none") + first + "\n" + self.task(2, "none") + "\n" + self.task(3, "Task 1") + second + "\n"
         good = "- 實跑：`docker compose up -d` → prints the address"
-        for bad in ("", "- 實跑：", "- 實跑：`app up`", "- 實跑：app up → healthy", "- 實跑：`app up` →\n\nSteps", "Run: `pytest` → ok", "- Run: `pytest` → ok", "```\n- 實跑：`a` → b\n```"):
+        for bad in ("", "- 實跑：", "- 實跑：`app up`", "- 實跑：app up → healthy", "- 實跑：`app up` →\n\nSteps", "Run: `pytest` → ok", "- Run: `pytest` → ok", "```\n- 實跑：`a` → b\n```", "~~~\n- 實跑：`a` → b\n~~~"):
             out, files = self.run_(plan(bad, good), "--out", "out", want=1, real=False)
             self.assertNotIn("wave 1:", out, bad)
             self.assertEqual(files, {}, bad)

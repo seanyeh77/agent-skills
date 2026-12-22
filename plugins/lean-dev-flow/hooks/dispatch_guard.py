@@ -58,7 +58,7 @@ def choice(lane):
     """繼續, 關鍵路徑 or 等重置 from the plan that lane.sh new noted in the lane folder, "" when there is none."""
     try:
         with open(lane + "/plan", encoding="utf-8") as p, open(p.read().strip(), encoding="utf-8") as f:
-            said = set(re.findall(r"(?m)^\s*(?:[-*]\s*)?\**額度到上限\**[ \t]*[:：]\**[ \t]*(繼續|關鍵路徑|等重置)[ \t]*(?:[（(。].*)?$", re.sub(r"(?ms)^\s*```.*?^\s*```", "", f.read())))
+            said = set(re.findall(r"(?m)^\s*(?:[-*]\s*)?\**額度到上限\**[ \t]*[:：]\**[ \t]*(繼續|關鍵路徑|等重置)[ \t]*(?:[（(。].*)?$", re.sub(r"(?ms)^\s*(```|~~~).*?^\s*\1", "", f.read())))
             return said.pop() if len(said) == 1 else ""   # two different ones, or the form copied with all three, are no answer
     except (OSError, ValueError):
         return ""

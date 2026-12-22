@@ -21,7 +21,7 @@
 # every lane it made and prints no block. A decision file is in docs/decisions: line 1 待決定, 已決定：<the choice> or 已實作 <commit>;
 # line 2 affects: ...; then the situation, the options, why. "new" lists the 已決定 ones in each block and in <lane>/decisions.
 # merges.log: a line per lane merged (time, commit made, lane, head, seconds the merge took), a line "failed" per merge that left
-# lanes out, a line "flaky" per check that failed and then passed. plans.log: the commit and the plan of each lane merged, for ran(). The output of a failed check stays in the lanes folder (check-*.log).
+# lanes out, a line "flaky" per check that failed and then passed. plans.log: the commit and the plan of each lane merged, for ran() (a plan renamed or given through a link counts as another plan). The output of a failed check stays in the lanes folder (check-*.log).
 # "new" names the lanes folder in the repository's git folder (lean-dev-flow-lanes): the plugin's hook finds the lanes there.
 # Lanes are in ${LANE_ROOT:-~/.cache/lanes}, outside the session's shared temp folder. Ports start at ${LANE_PORT:-4300}.
 # rm keeps the reports and reviews of a lane it removes, and when it was made, in archive/<name>-<YYYYmmdd-HHMMSS>/ (times kept).
@@ -128,7 +128,7 @@ new(){
     awk '/^#+ /{on = /驗收題目|[Aa]cceptance questions|[Rr]eview [Ff]ocus/} on && /^ *([-*] |[0-9]+[.、] )/{n++} END{exit !n}' "$plan" \
       || die "--plan $plan: no section 驗收題目 (or Review Focus) with at least one item (write the questions the review will ask first, as $guide says)"
     plan=$(cd "$(dirname "$plan")" && pwd -P)/$(basename "$plan")
-    ran "$plan" || die "lanes of $plan are merged, but nobody ran the real thing since. Run its first 實跑 on the merged result and write under it: - 實跑過：$(git rev-parse --short HEAD) → <what it printed>. When it fails, or its own group was not started yet: lane.sh new --no-plan WHY for just that lane"
+    ran "$plan" || die "lanes of $plan are merged, but nobody ran the real thing since. Run its first 實跑 on the merged result and write under it: - 實跑過：$(git rev-parse --short HEAD) → <what it printed> (commit the plan if git tracks it: merge refuses uncommitted changes). When it fails, or its own group was not started yet: lane.sh new --no-plan WHY for just that lane"
   fi
   base=$(git rev-parse -q --verify "$1^{commit}") || die "no commit $1"
   shift

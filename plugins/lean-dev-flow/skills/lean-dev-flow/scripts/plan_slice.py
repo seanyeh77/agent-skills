@@ -28,7 +28,7 @@ FILES = re.compile(r"(?m)^\s*[-*]\s*(Create|Modify|Test)\s*:(.*)$")
 LINE = re.compile(r"(?m)^([ \t]*)[-*]\s*\**(Needs|需要|Consumes)\**\s*[:：](.*(?:\n(?!\1[-*]\s|#|\*\*|\s*$).*)*)")   # up to the next item, heading or empty line
 REF = re.compile(r"Task\s*(\d+(?:\s*[、,，]\s*[1-9]\d*(?![\d.#]))*)(?:\s*[–—-]\s*(\d+))?|([\w.-]+)#(\d+)")   # not the 05 of "Task 3、05 的 x"
 RUN = re.compile(r"(?m)^\s*[-*]\s*\**(?:實跑|Real run)\**\s*[:：]\**\s*`[^`\n]+`[^\n]*?(?:→|->)[ \t]*\S")
-FENCE = re.compile(r"(?ms)^\s*```.*?^\s*```")   # an example in a block of code says nothing about this plan
+FENCE = re.compile(r"(?ms)^\s*(```|~~~).*?^\s*\1")   # an example in a block of code says nothing about this plan
 NOTE = re.compile(r"[（(][^（）()]*[）)]")
 
 
@@ -232,7 +232,7 @@ def main():
     print("  however many agents, it takes the time of these one after another: ask of each > whether it is real")
     dry = [w for w in range(1, max(wave.values()) + 1) if not any(t["run"] for t in items if wave[t["name"]] == w)]
     if 1 in dry:
-        sys.exit("no real run in the first wave (%s): nothing is cut. Cut the plan along one path that runs, however thin, not by part, and end\n  a task of the first wave with: - 實跑：`command` → what it prints (the real program, not a test)" % ", ".join(t["name"] for t in items if wave[t["name"]] == 1))
+        sys.exit("no real run in the first wave (%s): nothing is cut. Cut the plan along one path that runs, however thin, not by part, and end\n  a task of the first wave with: - 實跑：`command` → what it prints (the real program, not a test).\n  Nothing to run at all (documents only): do not cut it, lane.sh new --no-plan WHY" % ", ".join(t["name"] for t in items if wave[t["name"]] == 1))
     print("start the group with the real run (%s) with the first: once a lane is merged, lane.sh new starts more only after 實跑過：<commit> → <what it printed> is in the plan" % ", ".join(t["name"] for t in items if t["run"] and wave[t["name"]] == 1))
     print("waves without a real run (what they add is not proven until a later one): " + (", ".join(map(str, dry)) or "none"))
     if not all(re.search(r"(?m)^\s*(?:[-*]\s*)?\**額度到上限\**[ \t]*[:：]\**[ \t]*(繼續|關鍵路徑|等重置)[ \t]*(?:[（(。].*)?$", FENCE.sub("", h)) for h in heads.values()):   # hooks/dispatch_guard.py reads it
@@ -256,7 +256,7 @@ def main():
         for w, g, label, group in out:
             with open(os.path.join(a.out, "wave-%d-group-%d.md" % (w, g)), "w", encoding="utf-8") as f:
                 f.write(heads[label].rstrip() + "\n\n" + "\n".join(t["body"] for t in group))
-        print("written to %s: start a group as soon as the tasks after its \"after:\" are merged and their real run passed, not when the whole wave is" % a.out)
+        print("written to %s: start a group as soon as the tasks after its \"after:\" are merged, not when the whole wave is; after the first merge the plan must say 實跑過 first" % a.out)
     return 0
 
 
