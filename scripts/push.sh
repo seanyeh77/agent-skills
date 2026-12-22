@@ -23,6 +23,14 @@ head=$(git rev-parse HEAD)
 base=$(git rev-parse -q --verify "refs/remotes/origin/$branch" || git rev-parse origin/main)
 commits=$(git rev-list "$base..$head")
 [ -n "$commits" ] || { echo "nothing to push"; exit 0; }
+# An installed plugin only updates when its version changes. Asked here and not in check.sh, which also runs for each piece of
+# work on its way into main, where the version is not raised yet.
+for p in plugins/*/; do
+  f=${p}.claude-plugin/plugin.json
+  git diff --quiet origin/main HEAD -- "$p" && continue
+  v=$(git show "origin/main:$f" 2>/dev/null | grep '"version"') || continue          # a new plugin
+  [ "$v" != "$(grep '"version"' "$f")" ] || { echo "$p changed but its version did not: raise \"version\" in $f and commit" >&2; exit 1; }
+done
 code=$(printf '%s\n' "$branch" "$commits" "$because" | git hash-object --stdin | cut -c1-8)
 logs=${AGENT_SKILLS_DELIVERY_LOGS:-${XDG_CONFIG_HOME:-$HOME/.config}/agent-skills/delivery-logs}
 plugin=plugins/lean-dev-flow/.claude-plugin/plugin.json

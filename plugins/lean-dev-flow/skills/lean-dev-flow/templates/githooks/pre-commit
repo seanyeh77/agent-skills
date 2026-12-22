@@ -2,9 +2,9 @@
 # 提交前檢查（git 的 pre-commit）。在專案裡裝一次：git config core.hooksPath githooks
 # worktree 共用 repo 的設定，所以 lane 裡的提交也會跑；在別的 repo 提交不受影響。
 #
-# 把 check 換成專案的快速檢查（型別、lint），幾秒內跑完；全套測試留給 lane.sh merge 跑的 dev.json "check"。
+# 把 check 換成專案的快速檢查（型別、lint），幾秒內跑完；全套測試留給進主幹前 lane.sh 跑的 dev.json "check"。
 # 檢查的是工作目錄，不只暫存區：沒 add 的改動也算進去。
-# git commit --no-verify 會跳過這支：由 lane.sh merge 合併前跑的 dev.json "check" 接住，所以那個指令也要包含這裡的檢查。
+# git commit --no-verify 會跳過這支：由進主幹前 lane.sh 跑的 dev.json "check" 接住，所以那個指令也要包含這裡的檢查。
 check=''
 
 if [ -z "$check" ]; then

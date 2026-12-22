@@ -12,6 +12,9 @@ Fails when a suite fails, checks nothing, or when there are fewer checks in tota
 takes longer than "max_seconds". Change those limits on purpose, in a commit: slower or fewer is otherwise something
 nobody notices. The output of each suite is in .git/dev-tests/NAME.log.
 
+One run at a time in a worktree, and one run of everything at a time in the repository (memory). --only does not wait for a
+run in another worktree: that is somebody in the middle of a change.
+
 Each suite gets its own TEST_TMP (and TMPDIR) and TEST_PORT, so that suites do not get in each other's way: use them
 instead of fixed paths and ports. Everything a suite started is stopped when it ends or when this is interrupted;
 docker containers and programs started with setsid are not, so remove those in a trap.
@@ -26,7 +29,7 @@ is not run again, for a day. Without "reads" it always runs, and so does one tha
 "links": ignored folders a copy needs, such as web/node_modules; the copy shares them, so what a suite writes there stays.
 A suite slower than "slow_suite" seconds (30) gets a line that says where its time goes and what to do.
 """
-import argparse, fcntl, hashlib, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+import argparse, contextlib, fcntl, hashlib, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUIDE = "; what to do: references/faster-checks.md and new-project.md (開始變慢或變亂時) of the lean-dev-flow skill"
@@ -236,12 +239,15 @@ def main():
         print("tests already passed for this commit")
         return 0
     shared = os.path.join(ROOT, git("rev-parse", "--git-common-dir"))
-    guard = open(os.path.join(shared, "dev-tests.lock"), "w")      # two runs at once would need twice the memory
-    try:
-        fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        print("waiting for another test run to finish", flush=True)
-        fcntl.flock(guard, fcntl.LOCK_EX)
+    # Everything twice at once would need twice the memory; two runs in one worktree would write the same logs. In this order:
+    # while this waits for the first, --only here can still run.
+    guards = [open(p, "w") for p in [os.path.join(shared, "dev-tests.lock")] * (not a.only) + [os.path.join(home, "dev-tests-here.lock")]]
+    for guard in guards:
+        try:
+            fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print("waiting for another test run to finish", flush=True)
+            fcntl.flock(guard, fcntl.LOCK_EX)
 
     files, kept, keys = contents(), os.path.join(shared, "dev-tests-passed"), {}
     for s in suites:
@@ -255,8 +261,9 @@ def main():
         keys = {s["name"]: key(s, files, tools) for s in suites if "reads" in s}
     os.makedirs(kept, exist_ok=True)
     for f in os.listdir(kept):
-        if time.time() - os.stat(os.path.join(kept, f)).st_mtime > DAY:
-            os.remove(os.path.join(kept, f))
+        with contextlib.suppress(FileNotFoundError):               # another run was faster
+            if time.time() - os.stat(os.path.join(kept, f)).st_mtime > DAY:
+                os.remove(os.path.join(kept, f))
     same = {}
     if a.isolated:
         suites = [s for s in suites if s["name"] in keys] or sys.exit('--isolated: no suite has "reads" in dev.json')
@@ -284,8 +291,9 @@ def main():
                 with lock:
                     done.append(r)
                     for f in [ok_file] + [os.path.join(kept, k) for k in os.listdir(kept) if k.rpartition("-")[0] == r["name"]]:
-                        if r["why"] and os.path.exists(f):         # passed before, and now it does not: at once, a Ctrl-C may follow
-                            os.remove(f)
+                        with contextlib.suppress(FileNotFoundError):
+                            if r["why"]:                           # passed before, and now it does not: at once, a Ctrl-C may follow
+                                os.remove(f)
                     print("  %-16s %s %4d checks %6.1f s, CPU %5.1f s%s" % (r["name"], "FAIL" if r["why"] else "ok  ", r["n"], r["sec"], r["cpu"],
                                                                            "  " + r["why"] if r["why"] else ""), flush=True)
                     if r["sec"] > s.get("slow_suite", conf.get("slow_suite", 30)) and not a.isolated:

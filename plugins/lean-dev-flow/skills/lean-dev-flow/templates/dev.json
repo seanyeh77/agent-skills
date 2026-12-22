@@ -7,7 +7,7 @@
   "links": ["web/node_modules"],
   "slow_suite": 30,
   "jobs": 2,
-  "suite_timeout": 600,
+  "suite_timeout": 300,
   "max_seconds": 60,
   "min_checks": 1,
   "claude_md_max_lines": 100,
@@ -15,5 +15,6 @@
   "images_to_keep": 2,
   "lane_setup": "python3 -m pip install -q -r requirements.txt && cd web && npm ci --prefer-offline",
   "lane_probe": "python3 -m pytest --version",
-  "check": "python3 scripts/run_tests.py --force"
+  "check": "python3 scripts/run_tests.py --force",
+  "check_minutes": "10"
 }

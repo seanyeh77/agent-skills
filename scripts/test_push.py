@@ -77,6 +77,18 @@ class Push(unittest.TestCase):
         self.sh("scripts/push.sh " + code, 1)
         self.assertEqual(self.published(), ["base"])
 
+    def test_a_changed_plugin_needs_a_new_version(self):
+        self.released("1.0.0")
+        self.sh("git push -q origin main")
+        self.change("new", "work without a version")
+        for args in ("", " 01234567"):                                         # no code is printed, and none is taken
+            self.assertIn("plugins/new/ changed but its version did not", self.sh("scripts/push.sh" + args, 1))
+        self.assertEqual(self.published()[0], "release 1.0.0")
+        self.sh("""mkdir -p plugins/late/.claude-plugin && echo '{"name": "late", "version": "1.0.0"}' > plugins/late/.claude-plugin/plugin.json""")
+        self.released("1.0.1")                                                  # "late" was never published: nothing to compare with
+        self.sh("scripts/push.sh " + self.code())
+        self.assertEqual(self.published()[:2], ["release 1.0.1", "work without a version"])
+
     def test_checks_still_decide(self):
         self.checks("exit 1")
         self.sh("git commit -qam 'broken'")

@@ -8,6 +8,7 @@
 |---|---|---|
 | 全部測試（只印摘要） | `scripts/run_tests.py` | |
 | 一組測試 | `scripts/run_tests.py --only backend` | |
+| 合併（審查和整套檢查都過了才動） | lean-dev-flow 的 `lane.sh merge`，不用 `git merge` | |
 | 推送（先測試、查密鑰） | `scripts/push.py`，不直接用 `git push` | |
 
 ## 固定授權
