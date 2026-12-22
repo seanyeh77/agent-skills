@@ -152,15 +152,18 @@ class Lane(unittest.TestCase):
             self.assertIn("Not run yet: app up.", out, line)
             self.assertNotIn("lane-d", self.sh("git branch"), line)
         plan(ok)                                                   # nothing planned: nothing it could be the run of
-        self.assertIn("no 實跑 line", self.sh('bash "$LANE" new --plan ../plan.md main d', 1))
+        self.assertIn("no 實跑 line: add", self.sh('bash "$LANE" new --plan ../plan.md main d', 1))
         self.new("--no-plan fix main fix")                         # what repairs a failed run
         with open(self.top + "/other.md", "w") as f:
             f.write("## 驗收題目\n- q\n")
         self.new("--plan ../other.md main o")                      # another plan does not wait
         short = self.sh("git rev-parse --short HEAD").strip()
         for n, line in enumerate((ok, "- **實跑過**：`%s` `app up` -> healthy" % short,
-                                  "- 實跑過：%s `app up`（改跑 `app parse`，no screen here） → ok" % first)):
-            plan(run, "- 實跑過：%s `app up` → too early" % old, line)
+                                  "- 實跑過：%s `app up`（改跑 `app parse`，no screen here） → ok" % first,
+                                  "- 實跑過：%s `app up`（改跑 `app parse`，沒有畫面（容器沒起）） → ok" % first,
+                                  "- 實跑過：%s `app up` (改跑 `f()`, no screen) → ok" % first,
+                                  "``` is the marker ```\n%s" % ok)):
+            plan(run.replace("- 實跑：", "-\t實跑　：") if n == 1 else run, "- 實跑過：%s `app up` → too early" % old, line)
             self.new("--plan ../plan.md main ok%d" % n)
 
     def test_merge_names_the_planned_runs_nobody_did_yet(self):
@@ -181,6 +184,15 @@ class Lane(unittest.TestCase):
         d, = self.new("--no-plan w main d")
         self.work(d, "i")
         self.assertNotIn("not run on", self.sh('bash "$LANE" merge --no-review t d'))
+        shutil.copy(self.top + "/plan.md", self.top + r"/a|b\1&.md")   # the list never stops a merge that is done
+        e, = self.new(r"--plan '../a|b\1&.md' main e")
+        self.work(e, "j")
+        self.assertIn(r"(實跑 in a|b\1&.md): app show", self.sh('bash "$LANE" merge --no-review t e'))
+        with open(self.top + "/none.md", "w") as f:
+            f.write("## 驗收題目\n- q\n\n- 實跑過：%s `x` → ok\n" % self.sh("git rev-parse HEAD").strip())
+        g, = self.new("--plan ../none.md main g")
+        self.work(g, "k")
+        self.assertNotIn("not run on", self.sh('bash "$LANE" merge --no-review t g'))   # no empty line for a plan without one
 
     def test_review_focus_is_a_plan_section_too(self):
         with open(self.top + "/plan.md", "w") as f:

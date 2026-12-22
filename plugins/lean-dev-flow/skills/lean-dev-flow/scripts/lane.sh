@@ -105,11 +105,11 @@ ran(){ # prints the 實跑 commands of plan $1 with no line 實跑過：<commit>
   local sha p first= text ok
   while read -r sha p; do [ "$p" != "$1" ] || first=${first:-$sha}; done < <(cat "$root/plans.log" 2>/dev/null)
   [ -n "$first" ] || return 0
-  text=$(awk '/^ *(```|~~~)/{f = !f; next} !f' "$1")   # not the examples
-  ok=$(sed -nE 's/^[[:space:]]*([-*] *)?\**實跑過\**(：|:)\** *`?([0-9a-f]{7,40})`? *`([^`]+)` *(（[^）]+）|\([^)]+\))? *(→|->) *[^[:space:]<].*/\3 \4/p' <<< "$text" \
+  text=$(awk '/^ *(```+[^`]*$|~~~)/{f = !f; next} !f' "$1")   # not the examples
+  ok=$(sed -nE 's/^[[:space:]]*([-*] *)?\**實跑過\**(：|:)\** *`?([0-9a-f]{7,40})`? *`([^`]+)` *((（|\().+(）|\)))? *(→|->) *[^[:space:]<].*/\3 \4/p' <<< "$text" \
     | while read -r sha p; do ! git merge-base --is-ancestor "$first" "$sha" 2>/dev/null || printf '%s\n' "$p"; done)
-  text=$(sed -nE 's/^[[:space:]]*[-*] *\**(實跑|Real run)\** *(：|:)\** *`([^`]+)`.*/\3/p' <<< "$text")
-  grep -vxF -- "$ok" <<< "$text" || :
+  text=$(sed -nE 's/^[[:space:]]*[-*][[:space:]]*\**(實跑|Real run)\**(　|[[:space:]])*(：|:)\**(　|[[:space:]])*`([^`]+)`.*/\5/p' <<< "$text")
+  grep -vxF -- "${ok:-/}" <<< "$text" || :
   [ -n "$ok" ] && grep -qxF -- "$ok" <<< "$text"
 }
 
@@ -132,7 +132,7 @@ new(){
     awk '/^#+ /{on = /驗收題目|[Aa]cceptance questions|[Rr]eview [Ff]ocus/} on && /^ *([-*] |[0-9]+[.、] )/{n++} END{exit !n}' "$plan" \
       || die "--plan $plan: no section 驗收題目 (or Review Focus) with at least one item (write the questions the review will ask first, as $guide says)"
     plan=$(cd "$(dirname "$plan")" && pwd -P)/$(basename "$plan")
-    left=$(ran "$plan") || die "lanes of $plan are merged, but nobody ran what it says since. Run its first 實跑 on the merged result and write under it: - 實跑過：$(git rev-parse --short HEAD) \`the command as planned\` → <what it printed> (something else run instead: （改跑 \`...\`，why） after the command; commit the plan if git tracks it: merge refuses uncommitted changes). Not run yet: ${left:-the plan has no 實跑 line}. When it fails, or its own group was not started yet: lane.sh new --no-plan WHY for just that lane"
+    left=$(ran "$plan") || die "lanes of $plan are merged, but nobody ran what it says since. Run its first 實跑 on the merged result and write under it: - 實跑過：$(git rev-parse --short HEAD) \`the command as planned\` → <what it printed> (something else run instead: （改跑 \`...\`，why） after the command; commit the plan if git tracks it: merge refuses uncommitted changes). Not run yet: ${left:-the plan has no 實跑 line: add - 實跑：\`command\` → expected under a task, run it and write that down}. When it fails, or its own group was not started yet: lane.sh new --no-plan WHY for just that lane"
   fi
   base=$(git rev-parse -q --verify "$1^{commit}") || die "no commit $1"
   shift
@@ -432,11 +432,11 @@ merge(){
     n=${c#* }
     echo "$(date -u +%FT%TZ) $c ${SECONDS}s" >> "$root/merges.log"
     [[ $bare != *" ${n% *} "* ]] || echo "$(date -u +%FT%TZ) $n into $into without review: $why" >> "$root/unreviewed.log"
-    f=$(cat "$root/${n% *}/plan" 2>/dev/null) && echo "${c%% *} $f" >> "$root/plans.log" && [ -f "$f" ] && [[ " ${plans[*]-} " != *" $f "* ]] && plans+=("$f")
+    [ ! -s "$root/${n% *}/plan" ] || { f=$(cat "$root/${n% *}/plan"); echo "${c%% *} $f" >> "$root/plans.log"; [[ " ${plans[*]-} " == *" $f "* ]] || [ ! -f "$f" ] || plans+=("$f"); }
     [ -z "$nocheck" ] || echo "$(date -u +%FT%TZ) $n into $into without check: $nocheck" >> "$root/unreviewed.log"
     echo "merged ${n% *} into $into (${c:0:9})"
   done
-  for f in ${plans[@]+"${plans[@]}"}; do { ran "$f" || :; } | sed "s|^|not run on the merged result yet, once its task is merged (實跑 in ${f##*/}): |"; done
+  for f in ${plans[@]+"${plans[@]}"}; do { ran "$f" || :; } | while IFS= read -r c; do [ -z "$c" ] || echo "not run on the merged result yet, once its task is merged (實跑 in ${f##*/}): $c"; done; done
   if [ -n "$check" ]; then echo "next: lane.sh rm ${merged[*]:0:$lo}"; else echo "next: run the project's checks, then lane.sh rm $*"; fi
   [ -z "$hi" ]
 }
