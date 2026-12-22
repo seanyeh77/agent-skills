@@ -13,8 +13,7 @@ import contextlib, io, json, os, re, runpy, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 # event: [(tool names, or for SessionStart the sources, as a regular expression; None for all), hook]
 TABLE = {
-    "PreToolUse": [("Bash", "wait_guard"), ("SubagentHandback", "handback_guard"), ("Agent", "dispatch_guard"),
-                   ("Edit|Write|NotebookEdit", "coordinator_guard")],
+    "PreToolUse": [("Bash", "wait_guard"), ("SubagentHandback", "handback_guard"), ("Agent", "dispatch_guard")],
     "SessionStart": [("startup|resume|clear", "stale_skill")],
 }
 

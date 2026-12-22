@@ -12,11 +12,14 @@ Every second between the first and the last event belongs to exactly one group:
   background   the turn has ended and the next thing that happens is a background task or agent reporting back
   user         the turn has ended and the next thing that happens is a message from the user; split by
                whether the last thing said was a question
+"nobody wrote" is counted on its own: of the time without the user, the part in which no model was writing, neither this
+conversation nor one of its agents, so only commands and background jobs ran. A model writes from the latest row before an
+answer, of any kind, to that answer.
 """
 import argparse, collections, datetime as D, glob, json, os, re, sys
 
 ASKED = re.compile(r"[?？][\s*_）)」]*$")
-BIG = 150_000          # tokens; the first size at which the plugin's hook speaks
+BIG = 150_000          # tokens; answers with a context above it are counted
 AUTO = re.compile(r"<task-notification>|\[SYSTEM NOTIFICATION|Another Claude session sent|<agent-message")
 KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 
@@ -25,21 +28,31 @@ def when(s):
     return D.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
 
 
-def load(path):
+def load(path, since, until, writing, sidechain=True):
+    """(time, row) of the rows between since and until. Adds to writing the spans in which the model of this transcript wrote."""
+    before = None          # the latest time so far: some rows are noted after a later one
     with open(path, errors="replace") as f:
         for line in f:
             try:
                 d = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(d, dict) and d.get("timestamp"):
-                yield when(d["timestamp"]), d
+            if not isinstance(d, dict) or not d.get("timestamp") or d.get("isSidechain") and not sidechain:
+                continue
+            t = when(d["timestamp"])
+            if not since <= t <= until:
+                continue
+            if d.get("type") == "assistant" and before is not None:
+                writing.append((before, t))
+            before = t if before is None else max(before, t)
+            yield t, d
 
 
-def union(spans):
-    total, end = 0.0, float("-inf")
+def union(spans, start=float("-inf"), stop=float("inf")):
+    """The seconds between start and stop that the spans cover, those that overlap once."""
+    total, end = 0.0, start
     for a, b in sorted(spans):
-        total += max(0.0, b - max(a, end))
+        total += max(0.0, min(b, stop) - max(a, end))
         end = max(end, b)
     return total
 
@@ -49,13 +62,14 @@ def mins(s):
 
 
 def agent(path, since, until, tests):
-    """One subagent's transcript: the spans it worked in (a hand-back ends one, the next message starts another), its
-    context, and how often a wait outlived the prompt cache, so that the whole context was paid for again."""
+    """One subagent's transcript: the spans it worked in (a hand-back ends one, the next message starts another), those in
+    which it wrote, its context, and how often a wait outlived the prompt cache, so that the whole context was paid for again."""
     spans, start, last, seen, sizes, written, again, again_tokens, ran, handed, cached = [], None, None, set(), [], {}, 0, 0, 0, set(), {}
-    for t, d in load(path):
+    writing = []
+    for t, d in load(path, since, until, writing):
         msg = d.get("message") or {}
         content = msg.get("content")
-        if not since <= t <= until or d.get("type") not in ("user", "assistant") or not isinstance(content, (str, list)):
+        if d.get("type") not in ("user", "assistant") or not isinstance(content, (str, list)):
             continue
         if isinstance(content, list) and content and all(b.get("tool_use_id") in handed for b in content):
             continue                              # the answer to its own hand-back: no new work
@@ -85,7 +99,7 @@ def agent(path, since, until, tests):
             name = json.load(f).get("description") or ""
     except (OSError, ValueError):
         pass
-    return dict(id=os.path.basename(path)[len("agent-"):-len(".jsonl")], name=name, spans=spans, sizes=sizes or [0],
+    return dict(id=os.path.basename(path)[len("agent-"):-len(".jsonl")], name=name, spans=spans, writing=writing, sizes=sizes or [0],
                 written=sum(written.values()), cached=sum(cached.values()), again=again, again_tokens=again_tokens, tests=ran)
 
 
@@ -118,13 +132,11 @@ def main():
 
     calls, tools, errors, tests = {}, [], [], []
     out_tokens, sizes, cached, compactions = {}, {}, {}, 0
-    wait = collections.Counter()
+    wait, user, writing = collections.Counter(), [], []     # user: the spans of the waits for the user
     first = last = None
     said = ""
     side = os.sep + "subagents" + os.sep in os.path.abspath(a.path)     # a subagent's own transcript: every row is a sidechain
-    for t, d in load(a.path):
-        if (d.get("isSidechain") and not side) or not a.since <= t <= a.until:
-            continue
+    for t, d in load(a.path, a.since, a.until, writing, side):
         if d.get("isCompactSummary"):
             compactions += 1
             continue
@@ -141,6 +153,7 @@ def main():
             continue
         if d["type"] == "user" and not results and last is not None:
             wait["background" if auto else "question" if ASKED.search(said) else "report"] += max(0.0, t - last)
+            user += [] if auto else [(last, t)]
         first, last = t if first is None else first, t if last is None else max(last, t)
         for b in blocks:
             if d["type"] == "assistant" and b.get("type") == "text":
@@ -157,6 +170,7 @@ def main():
             t0, name, label, _ = calls[b["tool_use_id"]]
             if name == "AskUserQuestion":         # the user is answering: not a tool at work
                 wait["question"] += t - t0
+                user.append((t0, t))
                 continue
             tools.append((t0, t, name, label))
             c = b.get("content")
@@ -171,6 +185,16 @@ def main():
     if first is None:
         sys.exit("nothing in that time range")
 
+    agents, unread = [], []
+    for p in sorted(glob.glob(a.path[:-len(".jsonl")] + "/subagents/**/*.jsonl", recursive=True)):
+        try:
+            g = agent(p, a.since, a.until, a.tests)
+        except (AttributeError, KeyError, TypeError) as e:     # the format may change: one file must not stop the rest
+            unread.append("not read: %s (%s); what it wrote counts as time in which nobody wrote" % (os.path.basename(p), e))
+            continue
+        if g["spans"]:
+            agents.append(g)
+
     total = last - first
     in_tools = union([(x, y) for x, y, _, _ in tools])
     model = max(0.0, total - in_tools - sum(wait.values()))
@@ -179,16 +203,10 @@ def main():
     print("total %s = model %s + tools %s + background %s + user %s   (min:s)"
           % tuple(map(mins, (total, model, in_tools, wait["background"], wait["question"] + wait["report"]))))
     print("user = after a question %s + after a report %s" % (mins(wait["question"]), mins(wait["report"])))
-
-    agents = []
-    for p in sorted(glob.glob(a.path[:-len(".jsonl")] + "/subagents/**/*.jsonl", recursive=True)):
-        try:
-            g = agent(p, a.since, a.until, a.tests)
-        except (AttributeError, KeyError, TypeError) as e:     # the format may change: one file must not stop the rest
-            print("not read: %s (%s)" % (os.path.basename(p), e))
-            continue
-        if g["spans"]:
-            agents.append(g)
+    without_user = total - union(user, first, last)
+    nobody = total - union(user + writing + [x for g in agents for x in g["writing"]], first, last)
+    share = round(100 * nobody / without_user) if without_user else 0
+    print("\n".join(["nobody wrote %s (%d%% of the time without the user)" % (mins(nobody), share), *unread]))
     if agents:
         spans = [x for g in agents for x in g["spans"]]
         spent, wall = sum(y - x for x, y in spans), union(spans)
@@ -218,7 +236,8 @@ def main():
         print("  %6s  %s %s" % (mins(y - x), name, label[:80]))
     read = sum(cached.values()) + sum(g["cached"] for g in agents)
     print("dev-flow-log: wall %s = model %s + tools %s + background %s + user %s; agents %d, paid again %.2fM; cache read %.2fM; "
-          "coordinator context median %d" % (*map(mins, (total, model, in_tools, wait["background"], wait["question"] + wait["report"])), len(agents), sum(g["again_tokens"] for g in agents) / 1e6, read / 1e6, ordered[len(ordered) // 2]))
+          "nobody wrote %s (%d%%)" % (*map(mins, (total, model, in_tools, wait["background"], wait["question"] + wait["report"])), len(agents), sum(g["again_tokens"] for g in agents) / 1e6, read / 1e6, mins(nobody), share)
+          + ("; agents not read: %d" % len(unread) if unread else ""))
 
 
 if __name__ == "__main__":

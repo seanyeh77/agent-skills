@@ -70,14 +70,14 @@ class Facts(unittest.TestCase):
                     + "2026-01-02T00:06:00Z dispatch_guard deny %s\n" % SESSION
                     + "2026-01-02T00:07:00Z plain_ask block %s\n" % SESSION
                     + "2026-01-02T00:08:00Z handback_guard deny other-session\n"     # another conversation
-                    + "2026-01-01T23:00:00Z coordinator_guard deny %s\n" % SESSION   # before --since
+                    + "2026-01-01T23:00:00Z wait_guard deny %s\n" % SESSION   # before --since
                     + "not a line\n")
         path = self.transcript([{"timestamp": "2026-01-02T00:00:00Z", "type": "user", "message": {"content": "go"}}])
         hooks = self.section(self.run_it("--transcript", path, "--since", "2026-01-02T00:00:00+00:00"), 2)
         self.assertIn("| dispatch_guard | 2 | 0 | 0 |", hooks)
         self.assertIn("| plain_ask | 0 | 1 | 0 |", hooks)
         self.assertNotIn("handback_guard", hooks)
-        self.assertNotIn("coordinator_guard", hooks)
+        self.assertNotIn("wait_guard", hooks)
         self.assertIn("1 lines of the log were not readable", hooks)
         self.assertIn("沒有被擋的呼叫", hooks)
 
