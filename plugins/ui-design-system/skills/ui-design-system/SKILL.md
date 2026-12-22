@@ -38,7 +38,7 @@ The source of truth is the repo `seanyeh77/ui-design-system` and its docs site. 
 
 ## Core rules
 
-- Look: warm-gray neutrals, one blue accent `#2457d6` (user-adjustable), compact density, soft shadows instead of borders for cards, medium radii. Light and dark themes, auto follows `prefers-color-scheme`; root gets `data-theme="light"` or `"dark"`.
+- Look: warm-gray neutrals (dark: black, neutral grays), one blue accent `#2457d6` (user-adjustable), compact density, medium radii. Cards: soft shadow, in dark a 1 px `line` edge. Themes: light, dark, auto follows `prefers-color-scheme`; root gets `data-theme="light"` or `"dark"`.
 - Type: Inter + Noto Sans TC for text, Geist Mono only for numbers, codes and small labels. Body 16 px, line height 1.65, scale 1.25, headings weight 700. Tabular numbers in tables.
 - Controls: height 40 px, touch target 48 px (inputs are 48 px tall under 600 px wide). Primary button solid accent, at most one per section; secondary outlined; quiet (no border) for low-emphasis and toolbar actions; danger solid red and always confirmed in a Dialog. Button labels are verbs only. Never a native `<select>`: custom menu, with search above 8 options. Labels above fields, required fields get a red asterisk, forms are two columns from 960 px.
 - Layout: dashboards use a collapsible sidebar (240 px, 72 px collapsed) plus top bar; showcase pages use top navigation only. 12-column grid, 32 px section gaps, bottom tab bar on phones. Breakpoints 600, 960, 1280 px. The sidebar collapse button sits bottom-left and shows an icon only.
@@ -78,22 +78,22 @@ Use only when the published files cannot be loaded. Values are light / dark.
 
 | Token | Light | Dark |
 |---|---|---|
-| bg | #fcfbfb | #2f2a25 |
-| surface | #ffffff | #393530 |
-| surface-sub | #f6f5f4 | #443f3b |
-| surface-chrome | #ffffff | #3d3834 |
-| ink | #171512 | #f6f5f4 |
-| ink-muted | #6d645a | #b3aba2 |
-| line | #e2dfdc | #4c4844 |
-| line-strong | #8c8073 | #988c80 |
-| accent | #2457d6 | #6689e2 |
-| accent-hover | #204dbc | #7897e5 |
+| bg | #fcfbfb | #000000 |
+| surface | #ffffff | #000000 |
+| surface-sub | #f6f5f4 | #141414 |
+| surface-chrome | #ffffff | #0d0d0d |
+| ink | #171512 | #f5f5f5 |
+| ink-muted | #6d645a | #a6a6a6 |
+| line | #e2dfdc | #333333 |
+| line-strong | #8c8073 | #858585 |
+| accent | #2457d6 | #5b81e0 |
+| accent-hover | #204dbc | #6f90e4 |
 | on-accent | #ffffff | #171512 |
-| accent-text, focus | #2457d6 | #92abeb |
-| accent-soft | #e5ebfa | #343c55 |
-| success / -text | #1b9f52 / #14743b | #1ca655 / #82cea2 |
-| warning / -text | #bc770e / #945d0b | #d68710 / #e8bd7c |
-| danger / -text | #cd2823 / #901c19 | #dc6965 / #e79593 |
+| accent-text, focus | #2457d6 | #5b81e0 |
+| accent-soft | #e5ebfa | #091738 |
+| success / -text | #1b9f52 / #14743b | #80cba5 / #80cba5 |
+| warning / -text | #bc770e / #945d0b | #e6b66d / #e6b66d |
+| danger / -text | #cd2823 / #901c19 | #e58d8d / #e69292 |
 | on-danger | #ffffff | #171512 |
 | chart-1, 2, 3 | #2457d6, #0f9d8a, #cf6a12 | #819ee7, #3cc4ae, #f0a35e |
 
