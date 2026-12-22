@@ -139,7 +139,8 @@ class Run(unittest.TestCase):
         self.assertEqual(run.wanted("SessionStart", {"source": "compact"}), [])
         self.assertEqual(run.wanted("SessionStart", {"source": "resume"}), ["stale_skill"])
         self.assertEqual(run.wanted("PreToolUse", {"tool_name": "Bash"}), ["wait_guard"])
-        self.assertEqual(run.wanted("PreToolUse", {"tool_name": "Edit"}), ["coordinator_guard"])
+        for tool in ("Edit", "Write", "NotebookEdit", "Read"):
+            self.assertEqual(run.wanted("PreToolUse", {"tool_name": tool}), [], tool)
         self.assertEqual(run.wanted("PostToolUse", {"tool_name": "Bash"}), [])
 
     def test_merge(self):

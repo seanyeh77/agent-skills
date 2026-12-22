@@ -8,10 +8,6 @@ BLOCK = "lane a\n  worktree: /x/a/tree\n  branch:   lane-a\n  report:   /x/a/rep
 REVIEW_PLAN = "review plan p (read only: change nothing)\n  plan:     /x/plan.md\n  report:   /x/plan-review-p/review.md\n"
 
 
-def reply(n, **more):
-    return json.dumps({"type": "assistant", "message": {"usage": {"input_tokens": 2, "cache_read_input_tokens": n - 2}}, **more})
-
-
 class Dispatch(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory()
@@ -23,7 +19,8 @@ class Dispatch(unittest.TestCase):
         os.makedirs(os.path.join(self.plugin, ".claude-plugin"))
         self.json(os.path.join(self.plugin, ".claude-plugin", "plugin.json"), {"name": "lean-dev-flow", "version": "1.16.0"})
         self.log = os.path.join(self.dir, "t.jsonl")
-        self.size(20_000)
+        with open(self.log, "w") as f:     # a long conversation: no reason to refuse or to say anything
+            f.write(json.dumps({"type": "assistant", "message": {"usage": {"input_tokens": 2, "cache_read_input_tokens": 900_000}}}) + "\n")
         os.makedirs(os.path.join(self.dir, "bin"))
         with open(os.path.join(self.dir, "bin", "claude"), "w") as f:     # prints what `claude -p /usage` prints
             f.write('#!/bin/sh\n[ "$*" = "-p /usage --setting-sources user --strict-mcp-config" ] || exit 9\n'
@@ -41,10 +38,6 @@ class Dispatch(unittest.TestCase):
             f.write("You are currently using your subscription\n\nCurrent session: %d%% used · 1h of 5h · resets 5:30am\n"
                     "Current week (all models): %d%% used · resets 3pm\nCurrent week (Fable): 99%% used\n" % (five, seven))
 
-    def size(self, n):
-        with open(self.log, "w") as f:
-            f.write(reply(n) + "\n")
-
     def call(self, kind="lean-dev-flow:implementer", prompt=BLOCK, stdin=None, env=None, **more):
         stdin = stdin if stdin is not None else json.dumps({
             "session_id": "s1", "transcript_path": self.log, "tool_name": "Agent",
@@ -52,7 +45,7 @@ class Dispatch(unittest.TestCase):
         r = subprocess.run([sys.executable, HOOK], input=stdin, capture_output=True, text=True, env={
             **os.environ, "PATH": os.path.join(self.dir, "bin") + os.pathsep + os.environ["PATH"], "FAKE_USAGE": os.path.join(self.dir, "usage.txt"),
             "TMPDIR": self.dir, "CLAUDE_CONFIG_DIR": self.config, "CLAUDE_PLUGIN_ROOT": self.plugin,
-            "LEAN_DEV_FLOW_DISPATCH": "", "LEAN_DEV_FLOW_USAGE": "", "LEAN_DEV_FLOW_CONTEXT_STOP": "", "CLAUDE_PROJECT_DIR": "",
+            "LEAN_DEV_FLOW_DISPATCH": "", "LEAN_DEV_FLOW_USAGE": "", "CLAUDE_PROJECT_DIR": "",
             **(env or {})})
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         if not r.stdout:
@@ -155,17 +148,8 @@ class Dispatch(unittest.TestCase):
             self.assertEqual(self.call(env=env), (None, ""), name)               # once
         self.assertEqual(self.call("lean-dev-flow:reviewer", env={"FAKE_USAGE": "/nonexistent"}), (None, ""))
 
-    def test_context(self):
-        self.size(310_000)
-        what, said = self.call()
-        self.assertEqual(what, "deny")
-        self.assertIn("310k", said)
-        self.assertIn("lane.sh status", said)
-        self.assertEqual(self.call("lean-dev-flow:reviewer"), (None, ""))
-        self.assertEqual(self.call(env={"LEAN_DEV_FLOW_CONTEXT_STOP": "400000"}), (None, ""))
-
     def test_a_fix_in_a_reviewed_lane_is_not_refused(self):
-        self.size(310_000)
+        self.usage(95)
         lane = os.path.join(self.config, "lane [x]")
         os.makedirs(lane + "/tree")
         brief = "lane x\n  worktree: %s/tree\n  branch:   lane-x\n  report:   %s/report.md\n" % (lane, lane)
@@ -174,7 +158,7 @@ class Dispatch(unittest.TestCase):
         self.assertNotEqual(self.call(prompt=brief)[0], "deny")
 
     def test_who_counts_as_a_builder(self):
-        self.size(310_000)
+        self.usage(95)
         for kind, prompt in (("lean-dev-flow:implementer", BLOCK), ("general-purpose", BLOCK),
                              ("", "do it\n" + BLOCK), ("Explore", "  branch:\tlane-x\n")):
             self.assertEqual(self.call(kind, prompt=prompt)[0], "deny", (kind, prompt))
@@ -186,20 +170,6 @@ class Dispatch(unittest.TestCase):
     def test_the_block_of_review_plan_passes_the_brief_check(self):
         self.assertEqual(self.call("lean-dev-flow:reviewer", prompt=REVIEW_PLAN), (None, ""))
         self.assertEqual(self.call("lean-dev-flow:reviewer", prompt="審這份計畫")[0], "deny")
-
-    def test_size_is_the_last_reply_of_the_main_conversation(self):
-        sizes = (("main last", [reply(400_000), reply(20_000)], None), ("agent reply skipped", [reply(20_000), reply(400_000, isSidechain=True)], None),
-                 ("zeros skipped", [reply(400_000), json.dumps({"type": "assistant", "message": {"usage": {"input_tokens": 0}}})], "deny"),
-                 ("cut first line", ["x" * 3_000_000, reply(310_000), '{"type":"user"}'], "deny"))
-        for name, lines, want in sizes:
-            with open(self.log, "w") as f:
-                f.write("\n".join(lines))
-            self.assertEqual(self.call()[0], want, name)
-        for lines in ((), ("",), ("not json \"usage\"",), ('["usage"]',), ('{"type":"assistant","message":"usage"}',),
-                      ('{"type":"assistant","message":{"usage":"many"}}',), ('{"type":"assistant","message":{"usage":{"input_tokens":"9"}}}',)):
-            with open(self.log, "w") as f:
-                f.write("\n".join(lines))
-            self.assertEqual(self.call(), (None, ""), lines)
 
     def test_a_refusal_keeps_the_reminders(self):
         self.usage(80)
@@ -222,7 +192,7 @@ class Dispatch(unittest.TestCase):
                             "tool_input": {"subagent_type": "lean-dev-flow:implementer", "prompt": BLOCK}})
         env = {**os.environ, "PATH": os.path.join(self.dir, "bin") + os.pathsep + os.environ["PATH"],
                "FAKE_USAGE": os.path.join(self.dir, "usage.txt"), "TMPDIR": self.dir, "CLAUDE_CONFIG_DIR": self.config, "CLAUDE_PLUGIN_ROOT": self.plugin,
-               "LEAN_DEV_FLOW_DISPATCH": "", "LEAN_DEV_FLOW_USAGE": "", "LEAN_DEV_FLOW_CONTEXT_STOP": "", "CLAUDE_PROJECT_DIR": ""}
+               "LEAN_DEV_FLOW_DISPATCH": "", "LEAN_DEV_FLOW_USAGE": "", "CLAUDE_PROJECT_DIR": ""}
         for _ in range(5):
             procs = [subprocess.Popen([sys.executable, HOOK], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
                      for _ in range(8)]

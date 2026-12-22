@@ -5,41 +5,14 @@ what nobody remembers to check in the middle of the work:
   usage     before a builder only (it takes a few seconds): `claude -p /usage`, the same numbers as /usage in a session.
             90% or more of the 5-hour or weekly window: what the user chose with the design, the line 額度到上限：繼續, 關鍵路徑
             or 等重置 in the plan of the lane. 等重置, no line, or 100%: no new builder (one cut off half way costs more than waiting). 75% or more: said once. No answer, or text it cannot read: said once, so it is not silently skipped.
-  context   300k tokens or more in this conversation: no new builder; finish what runs, `lane.sh status`, hand over.
   brief     an agent of this plugin needs a block that `lane.sh` prints (new, review: the line report:).
 
 A builder is lean-dev-flow:implementer, or an agent from elsewhere whose brief holds a lane block
 (branch: lane-...): it will write code. Reviewers and agents that only read are never refused for
-usage or context: they write no code. Nor is a builder for a lane that has a review: it finishes work already paid for.
-LEAN_DEV_FLOW_DISPATCH=off turns it off; LEAN_DEV_FLOW_USAGE=75,90 and LEAN_DEV_FLOW_CONTEXT_STOP=300000 set the numbers.
+usage: they write no code. Nor is a builder for a lane that has a review: it finishes work already paid for.
+LEAN_DEV_FLOW_DISPATCH=off turns it off; LEAN_DEV_FLOW_USAGE=75,90 sets the numbers.
 Anything unexpected means it says nothing; it never fails."""
 import glob, json, os, re, subprocess, sys, tempfile
-
-CONFIG = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
-TAIL = 2_000_000          # bytes read from the end of the transcript; one line can be an image
-KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
-
-
-def size_now(path):
-    """Tokens the last reply of the main conversation was given, or None if not found. The transcript is an internal format."""
-    with open(path, "rb") as f:
-        f.seek(0, os.SEEK_END)
-        f.seek(max(0, f.tell() - TAIL))
-        lines = f.read().split(b"\n")
-    for line in reversed(lines):
-        if b'"usage"' not in line:
-            continue
-        try:
-            d = json.loads(line)
-        except ValueError:
-            continue                     # the first line of the tail is usually cut
-        msg = d.get("message")
-        if d.get("type") != "assistant" or d.get("isSidechain") or not isinstance(msg, dict):
-            continue
-        n = sum((msg.get("usage") or {}).get(k) or 0 for k in KEYS)
-        if n:                            # replies made up locally (an API error) have zeros
-            return n
-    return None
 
 
 def usage():
@@ -99,13 +72,6 @@ def main():
         say.append("額度已用 %d%%：剩下的工作排優先順序；到 %d%% 時" % (used, stop) + ("照使用者選的「%s」做，不用再問。" % chosen if chosen else "會擋下新的實作代理，先問使用者到時繼續、只做關鍵路徑或等重置，寫進計畫一行「額度到上限：…」。"))
     elif used is None and builds and once(session, "nousage"):
         say.append("讀不到額度（`claude -p /usage` 沒有回答，或印出的格式變了），所以額度快用完時不會擋下新的實作代理。派之前自己跑一次 `claude -p /usage` 看；不要請使用者貼。")
-    try:
-        size = size_now(call["transcript_path"])
-    except Exception:
-        size = None
-    limit = int(os.environ.get("LEAN_DEV_FLOW_CONTEXT_STOP") or 300_000)
-    if size and size >= limit and builds:
-        deny.append("這段對話已有約 %dk token：不再從這裡派新的實作代理。等進行中的交回、合併，跑 `lane.sh status`，把它印的檔案路徑給使用者，請他開新對話接著做。" % (size // 1000))
     if ours and not re.search(r"(?m)^\s*report:\s+\S+", brief):
         deny.append("派工訊息裡沒有 `lane.sh new`（實作）或 `lane.sh review`（審查）印出的區塊：先跑它，把整個區塊貼進派工訊息本身（只寫簡報檔的路徑不算），代理才知道在哪裡做、報告寫到哪裡。")
 
