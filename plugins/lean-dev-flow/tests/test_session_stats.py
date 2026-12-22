@@ -100,7 +100,6 @@ class Agents(unittest.TestCase):
             for part in ("agents 2", "cache read 0.20M", "coordinator context median 200011"):
                 self.assertIn(part, last)
             self.assertNotIn("per task", last)
-            self.assertIn("; per task 0.10M cache read", stats("--git", "base", "--tasks", "2").splitlines()[-1])
 
 
 class Lanes(unittest.TestCase):

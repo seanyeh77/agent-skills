@@ -200,6 +200,7 @@ class Slice(unittest.TestCase):
         for ok in (good, "- **實跑**：`a`（空資料夾） → b", "- Real run: `a` -> b"):
             out, _ = self.run_(plan(ok), real=False)
             self.assertIn("waves without a real run (what they add is not proven until a later one): 2\n", out, ok)
+            self.assertIn("start the group with the real run (Task 1) with the first", out)
         out, _ = self.run_(plan(good, good), real=False)
         self.assertIn("until a later one): none\n", out)
         said = "no line 額度到上限"
@@ -322,13 +323,6 @@ class Slice(unittest.TestCase):
         self.assertEqual(self.waves(out), [["Task 1", "Task 3"], ["Task 2"], ["Task 4"]])     # a stand-in: no wait for Task 3...
         out, _ = self.run_(head + self.uses(4, "Task 3 `b`", "none (Task 3: stand-in)"))
         self.assertIn("Task 4", self.waves(out)[0])                                         # ...so it starts at once
-
-    def test_a_need_that_consumes_does_not_name_is_printed(self):
-        head = "# Plan\n\n" + self.task(1, "none") + self.task(2, "none", "src/f1.ts") + self.task(3, "none")
-        out, _ = self.run_(head + self.uses(4, "Task 3 `b`", "Task 1, Task 2, Task 3") + self.task(5, "Task 1"))
-        self.assertIn("needs that the Consumes line does not name (is each real? a need that is not makes the chain longer): Task 4 > Task 1, Task 4 > Task 2\n", out)
-        out, _ = self.run_(head + self.uses(4, "Task 3 `b`", "Task 3") + self.task(5, "Task 1"))   # 5 has no Consumes line: not said
-        self.assertIn("does not name (is each real? a need that is not makes the chain longer): none\n", out)
 
     def test_a_number_may_stand_right_before_the_title(self):
         for mark in ("：標題", "（標題）", ":title", ": title", ""):

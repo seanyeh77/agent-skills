@@ -126,6 +126,32 @@ class Lane(unittest.TestCase):
         self.assertTrue(a["report"].startswith(self.top + "/lanes/"))
         self.assertFalse(a["report"].startswith(a["worktree"]))
 
+    def test_no_more_lanes_of_a_plan_until_the_real_thing_ran(self):
+        def plan(*lines):
+            with open(self.top + "/plan.md", "w") as f:
+                f.write("# Plan\n\n## 驗收題目\n\n1. q\n\n%s\n" % "\n".join(lines))
+        plan("- 實跑：`app up` → healthy")
+        old = self.sh("git rev-parse HEAD").strip()
+        a, b = self.new("--plan ../plan.md main a b")
+        c, = self.new("--plan ../plan.md main c")                 # nothing merged yet: more of the first wave may start
+        self.work(a)
+        self.work(b, "g")
+        self.sh('bash "$LANE" merge --no-review t a')
+        first = self.sh("git rev-parse HEAD").strip()
+        self.sh('bash "$LANE" merge --no-review t b && bash "$LANE" rm a b')   # known also when the lanes are gone
+        for line in ("- 實跑：`app up` → healthy", "- 實跑過：%s → healthy" % old, "- 實跑過：%s" % first, "- 實跑過：%s → " % first,
+                     "- 實跑過：healthy", "- 實跑過：deadbeef → ok", "- 還沒實跑過：%s → ok" % first, "- 實跑過：%s → <what it printed>" % first):
+            plan(line)
+            self.assertIn("nobody ran the real thing", self.sh('bash "$LANE" new --plan ../plan.md main d', 1), line)
+            self.assertNotIn("lane-d", self.sh("git branch"), line)
+        self.new("--no-plan fix main fix")                         # what repairs a failed run
+        with open(self.top + "/other.md", "w") as f:
+            f.write("## 驗收題目\n- q\n")
+        self.new("--plan ../other.md main o")                      # another plan does not wait
+        for n, line in enumerate(("- 實跑過：%s → healthy" % first, "- **實跑過**：`%s` -> healthy" % self.sh("git rev-parse --short HEAD").strip())):
+            plan("- 實跑過：%s → too early" % old, line)
+            self.new("--plan ../plan.md main ok%d" % n)
+
     def test_review_focus_is_a_plan_section_too(self):
         with open(self.top + "/plan.md", "w") as f:
             f.write("# Plan\n\n## Review Focus\n\n- Does a reader lose data?\n")
@@ -433,15 +459,6 @@ class Lane(unittest.TestCase):
         self.assertNotIn("flaky", self.read(self.lanes(a) + "/merges.log"))
         self.assertNotIn("lane-b", self.sh("git branch --merged main"))
         self.nothing_left(a, b)
-
-    def test_a_decisions_folder_of_an_older_version_stops_new(self):
-        self.dev({"decisions": "notes/choices"})
-        self.assertIn("is not read any more", self.sh('bash "$LANE" new --no-plan t main a', 1))
-        self.assertNotIn("lane-a", self.sh("git branch"))
-        self.dev({"decisions": 3})
-        self.sh('bash "$LANE" new --no-plan t main a', 1)
-        self.dev({"decisions": "docs/decisions/"})
-        self.new("main a")
 
     def ran(self, lane):
         with open(lane["report"].split(" (")[0], "w") as f:

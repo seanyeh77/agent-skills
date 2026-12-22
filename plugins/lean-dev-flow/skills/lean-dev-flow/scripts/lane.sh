@@ -21,7 +21,7 @@
 # every lane it made and prints no block. A decision file is in docs/decisions: line 1 待決定, 已決定：<the choice> or 已實作 <commit>;
 # line 2 affects: ...; then the situation, the options, why. "new" lists the 已決定 ones in each block and in <lane>/decisions.
 # merges.log: a line per lane merged (time, commit made, lane, head, seconds the merge took), a line "failed" per merge that left
-# lanes out, a line "flaky" per check that failed and then passed. The output of a failed check stays in the lanes folder (check-*.log).
+# lanes out, a line "flaky" per check that failed and then passed. plans.log: the commit and the plan of each lane merged, for ran(). The output of a failed check stays in the lanes folder (check-*.log).
 # "new" names the lanes folder in the repository's git folder (lean-dev-flow-lanes): the plugin's hook finds the lanes there.
 # Lanes are in ${LANE_ROOT:-~/.cache/lanes}, outside the session's shared temp folder. Ports start at ${LANE_PORT:-4300}.
 # rm keeps the reports and reviews of a lane it removes, and when it was made, in archive/<name>-<YYYYmmdd-HHMMSS>/ (times kept).
@@ -101,6 +101,14 @@ bad_name(){ # why $1 cannot name a lane (prints it, exit 0), else exit 1. The on
   return 1
 }
 
+ran(){ # is no lane of plan $1 merged yet, or has it a line 實跑過：<commit> → <what it printed>, of a commit with the first one in it?
+  local sha p first=
+  while read -r sha p; do [ "$p" != "$1" ] || first=${first:-$sha}; done < <(cat "$root/plans.log" 2>/dev/null)
+  [ -n "$first" ] || return 0
+  for sha in $(sed -nE 's/^[[:space:]]*([-*] *)?\**實跑過\**(：|:)\** *`?([0-9a-f]{7,40})`? *(→|->) *[^[:space:]<].*/\3/p' "$1"); do ! git merge-base --is-ancestor "$first" "$sha" 2>/dev/null || return 0; done
+  return 1
+}
+
 new(){
   local base n p port others plan= noplan= dir list paths setup= probe= st pids=() bad= i why
   while :; do
@@ -120,12 +128,11 @@ new(){
     awk '/^#+ /{on = /驗收題目|[Aa]cceptance questions|[Rr]eview [Ff]ocus/} on && /^ *([-*] |[0-9]+[.、] )/{n++} END{exit !n}' "$plan" \
       || die "--plan $plan: no section 驗收題目 (or Review Focus) with at least one item (write the questions the review will ask first, as $guide says)"
     plan=$(cd "$(dirname "$plan")" && pwd -P)/$(basename "$plan")
+    ran "$plan" || die "lanes of $plan are merged, but nobody ran the real thing since. Run its first 實跑 on the merged result and write under it: - 實跑過：$(git rev-parse --short HEAD) → <what it printed>. When it fails, or its own group was not started yet: lane.sh new --no-plan WHY for just that lane"
   fi
   base=$(git rev-parse -q --verify "$1^{commit}") || die "no commit $1"
   shift
   dir=docs/decisions
-  st=0; p=$(devjson decisions) || st=$?; [ "$st" != 2 ] || exit 1
-  [ "$st" = 1 ] || [ "${p%/}" = "$dir" ] || die "dev.json: \"decisions\" is not read any more, decision files are in $dir: move them there and take the key out"
   st=0; setup=$(devjson lane_setup) || st=$?; [ "$st" -le 1 ] || exit 1
   st=0; probe=$(devjson lane_probe) || st=$?; [ "$st" -le 1 ] || exit 1
   list=$(decided "$base" "$dir")
@@ -427,6 +434,7 @@ merge(){
     n=${c#* }
     echo "$(date -u +%FT%TZ) $c ${SECONDS}s" >> "$root/merges.log"
     [[ $bare != *" ${n% *} "* ]] || echo "$(date -u +%FT%TZ) $n into $into without review: $why" >> "$root/unreviewed.log"
+    [ ! -s "$root/${n% *}/plan" ] || echo "${c%% *} $(cat "$root/${n% *}/plan")" >> "$root/plans.log"
     [ -z "$nocheck" ] || echo "$(date -u +%FT%TZ) $n into $into without check: $nocheck" >> "$root/unreviewed.log"
     echo "merged ${n% *} into $into (${c:0:9})"
   done

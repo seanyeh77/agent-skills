@@ -9,7 +9,6 @@ given plan with "api" in its file name; "none" or 無 when there is none. Give a
 It also reads the tasks named on the line "- Consumes:" (Task 3, Task 3、4, Task 3–5, api#18), so that a need written there
 is not forgotten on the Needs line: a task with no Needs line waits for them; a task with one must wait for each (itself
 or through others) or name it in a note there, as in "- Needs: Task 1 (Task 6: a stand-in will do)", else nothing is cut.
-The other way round is only printed: a need in the same plan that the Consumes line does not name and that shares no file.
 Notes in brackets are dropped; a short path after a full one (`src/x.ts` after `packages/a/package.json`) is taken as inside
 the same package; `{a,b}` is expanded.
 A task that ends in something that runs says so: "- 實跑：`command` → what it prints" (or Real run:), the real program, not a test. Without one in the first wave nothing is cut.
@@ -198,7 +197,7 @@ def main():
             lines = LINE.findall(body)
             uses[name] = named(" ".join(l for _, k, l in lines if k == "Consumes"), label, labels) - {name}
             said[name] = named(" ".join(l for _, k, l in lines if k != "Consumes"), label, labels)
-            items[-1].update(run=bool(RUN.search(FENCE.sub("", body))), listed=any(k == "Consumes" for _, k, _ in lines))
+            items[-1].update(run=bool(RUN.search(FENCE.sub("", body))))
 
     users = {}
     for t in items:
@@ -221,10 +220,6 @@ def main():
         print("used (Consumes) but not waited for: %s\n  two agents would do them at the same time. Add it to Needs, or name it in a note on the Needs line when a\n"
               "  stand-in will do: - Needs: Task 1 (Task 6: stand-in). Nothing is cut until then." % "; ".join(missing))
         return 1
-    by = {t["name"]: t for t in items}
-    wide = ["%s > %s" % (n, m) for n in needs if by[n]["listed"] for m in sorted(needs[n] or ()) if by[m]["plan"] == by[n]["plan"]
-            and m not in uses[n] and not overlap(by[m]["files"], by[n]["files"])]
-    print("needs that the Consumes line does not name (is each real? a need that is not makes the chain longer): " + (", ".join(wide) or "none"))
     while len(wave) < len(items):
         for t in waits:
             if t not in wave and all(n in wave for n in waits[t]):
@@ -238,6 +233,7 @@ def main():
     dry = [w for w in range(1, max(wave.values()) + 1) if not any(t["run"] for t in items if wave[t["name"]] == w)]
     if 1 in dry:
         sys.exit("no real run in the first wave (%s): nothing is cut. Cut the plan along one path that runs, however thin, not by part, and end\n  a task of the first wave with: - 實跑：`command` → what it prints (the real program, not a test)" % ", ".join(t["name"] for t in items if wave[t["name"]] == 1))
+    print("start the group with the real run (%s) with the first: once a lane is merged, lane.sh new starts more only after 實跑過：<commit> → <what it printed> is in the plan" % ", ".join(t["name"] for t in items if t["run"] and wave[t["name"]] == 1))
     print("waves without a real run (what they add is not proven until a later one): " + (", ".join(map(str, dry)) or "none"))
     if not all(re.search(r"(?m)^\s*(?:[-*]\s*)?\**額度到上限\**[ \t]*[:：]\**[ \t]*(繼續|關鍵路徑|等重置)[ \t]*(?:[（(。].*)?$", FENCE.sub("", h)) for h in heads.values()):   # hooks/dispatch_guard.py reads it
         print("no line 額度到上限：繼續, 關鍵路徑 or 等重置 before the first task: ask with the design, or a full quota stops the work to ask")

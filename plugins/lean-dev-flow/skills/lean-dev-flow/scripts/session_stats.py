@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Where the time of a Claude Code session went, for the row in dev-flow-log.md after a delivery (SKILL.md section 10).
 
-    session_stats.py [TRANSCRIPT.jsonl] [--since 2026-01-31T14:00] [--until ...] [--tests REGEX] [--git BASE] [--tasks N]
+    session_stats.py [TRANSCRIPT.jsonl] [--since 2026-01-31T14:00] [--until ...] [--tests REGEX] [--git BASE]
     session_stats.py --lanes [FOLDER] [--since ...] [--until ...]
 
 The first line names the version of the plugin that holds this script. Without a path: the newest transcript of the current directory's project. Times are local. Read-only, stays on this
@@ -15,7 +15,6 @@ Every second between the first and the last event belongs to exactly one group:
                whether the last thing said was a question
 --git BASE, run inside the repository: files that three or more commits since BASE changed; agents that started after the
 last commit (a review of the work, not a part of it) are left out.
-The last line sums it up for the dev-flow log; --tasks N, the number of tasks of the plan, adds the cache read per task.
 --lanes, run inside the repository, reads no transcript: per lane made in the time range, how long each step took, from
 what lane.sh leaves in its folder (FOLDER, else the one this repository's lanes are in; removed lanes are in archive/):
   write    from when the lane was made (the time of its file base) to the first commit that was reviewed
@@ -167,7 +166,6 @@ def main():
     ap.add_argument("--tests", default=r"\b(pytest|vitest|jest|unittest|manage\.py test|(pnpm|npm|yarn|go|cargo) (run )?test)\b|tests?/\S*run\S*\.sh"
                                     r"|(^|[;&|'\"]\s*|python3?\s+|bash\s+)(\S*/)?(check|smoke|run_tests)\.(py|sh)\b")
     ap.add_argument("--git", metavar="BASE")
-    ap.add_argument("--tasks", type=int, metavar="N")
     ap.add_argument("--lanes", nargs="?", const="", metavar="FOLDER")
     a = ap.parse_args()
     print("lean-dev-flow %s (%s)" % (version(), os.path.abspath(__file__)))
@@ -301,9 +299,7 @@ def main():
         print("  %6s  %s %s" % (mins(y - x), name, label[:80]))
     read = sum(cached.values()) + sum(g["cached"] for g in agents)
     print("dev-flow-log: wall %s = model %s + tools %s + background %s + user %s; agents %d, paid again %.2fM; cache read %.2fM; "
-          "coordinator context median %d%s" % (*map(mins, (total, model, in_tools, wait["background"], wait["question"] + wait["report"])),
-                                               len(agents), sum(g["again_tokens"] for g in agents) / 1e6, read / 1e6, ordered[len(ordered) // 2],
-                                               "; per task %.2fM cache read" % (read / a.tasks / 1e6) if a.tasks else ""))
+          "coordinator context median %d" % (*map(mins, (total, model, in_tools, wait["background"], wait["question"] + wait["report"])), len(agents), sum(g["again_tokens"] for g in agents) / 1e6, read / 1e6, ordered[len(ordered) // 2]))
 
 
 if __name__ == "__main__":
