@@ -110,7 +110,7 @@ def advice(suite, sec, cpu, files):
             if re.search(r"test|spec|check|smoke|e2e", n) and re.search(r"\.(py|[mc]?[jt]sx?|sh)$", n) and reads(n, suite.get("reads", ["."])):
                 with open(os.path.join(ROOT, n), errors="replace") as f:
                     places += ["%s:%d" % (n, i) for i, line in enumerate(f, 1) for s, ms in WAIT.findall(line) if float(s or 0) >= 0.5 or int(ms or 0) >= 500]
-        say = "it mostly waits. Wait for the event, not for a time: look every 0.05 s, with a limit" + (
+        say = "it mostly waits, or the computer was busy (--only %s tells which). Wait for the event, not for a time: look every 0.05 s, with a limit" % suite["name"] + (
             "; fixed waits: " + ", ".join(places[:5]) + (" and %d more" % (len(places) - 5) if len(places) > 5 else "") if places
             else "; no fixed sleep found, so look for time-outs that run out and slow starts or stops")
     elif cpu < 1.3 * sec and (os.cpu_count() or 1) > 1:
@@ -183,7 +183,7 @@ def run(suite, limit, logs, only=None):
     if not why and any(bad for _, bad in sums):
         why = "reports failures, but ended as if all was well"
     if not why and (not sums or min(n for n, _ in sums) < 1):
-        why = "checked nothing" + (" in one of its %d parts" % len(sums) if len(sums) > 1 else "")
+        why = "checked nothing" + (" in one of its %d parts" % len(sums) if len(sums) > 1 else "" if sums else ' that can be counted: if it did, give it "checks" in dev.json (see the top of this file)')
     return {"name": suite["name"], "sec": time.monotonic() - t0, "cpu": cpu, "n": sum(n for n, _ in sums), "why": why, "text": text, "log": path}
 
 

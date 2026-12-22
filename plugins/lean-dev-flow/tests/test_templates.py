@@ -51,7 +51,7 @@ class Project(unittest.TestCase):
         self.assertLess(len(out.splitlines()), 5)
 
     def test_failures_are_never_a_pass(self):
-        for run, why in (("echo 3 passed in 0.1s; exit 1", "exit code 1"), ("true", "checked nothing"), ("echo 0 passed in 0.1s", "checked nothing"),
+        for run, why in (("echo 3 passed in 0.1s; exit 1", "exit code 1"), ("true", 'checked nothing that can be counted: if it did, give it "checks"'), ("echo 0 passed in 0.1s", "checked nothing"),
                          ("nosuchcommand", "exit code 127"), ("kill -9 $$", "exit code -9"),
                          ("echo 'Ran 5 tests in 1s'; echo 'OK (skipped=5)'", "checked nothing")):
             self.assertIn(why, self.suites("echo 1 passed in 0.1s", run, want=1), run)
@@ -226,7 +226,7 @@ class Project(unittest.TestCase):
     def test_a_slow_suite_says_why(self):
         self.sh("mkdir tests; printf 'import time\\ntime.sleep(0.01)\\ntime.sleep(2)\\n' > tests/test_a.py; printf 'await page.waitForTimeout(700)\\n' > tests/b.spec.ts")
         busy = "timeout 1.2 sh -c 'while :; do :; done' || true; echo 1 passed in 0.1s"
-        for run, says in (("sleep 1.2; echo 1 passed in 0.1s", "mostly waits"), (busy, "uses one core"),
+        for run, says in (("sleep 1.2; echo 1 passed in 0.1s", "mostly waits, or the computer was busy (--only"), (busy, "uses one core"),
                           (busy.replace(" ||", " & timeout 1.2 sh -c 'while :; do :; done' & timeout 1.2 sh -c 'while :; do :; done' & wait ||"), "computes")):
             out = self.suites(run, slow_suite=1)
             if says != "computes" or (os.cpu_count() or 1) > 3 and os.getloadavg()[0] < 2:
