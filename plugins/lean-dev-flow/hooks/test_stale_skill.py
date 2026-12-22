@@ -38,12 +38,12 @@ class Stale(unittest.TestCase):
         self.clock += 10
         os.utime(f.name, (self.clock, self.clock))
 
-    def call(self, source="", raw=None):
+    def call(self, source="", raw=None, project=""):
         t = time.time()
         r = subprocess.run([sys.executable, HOOK], input='{"source":"clear"}' if raw is None else raw, capture_output=True, text=True,
                            env={**os.environ, "CLAUDE_CONFIG_DIR": self.top, "CLAUDE_PLUGIN_ROOT": self.own,
                                 "CLAUDE_PID": str(os.getpid()), "LEAN_DEV_FLOW_SOURCE": source, "DISABLE_AUTOUPDATER": "",
-                                "XDG_CONFIG_HOME": self.top})
+                                "XDG_CONFIG_HOME": self.top, "CLAUDE_PROJECT_DIR": project})
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         self.assertLess(time.time() - t, 2)
         if not r.stdout:
@@ -68,6 +68,33 @@ class Stale(unittest.TestCase):
         self.assertIn("1.2.0", out)
         self.assertIn("/clear", out)
         self.assertNotIn("Check for updates", out)     # it is here already
+
+    def test_a_plugin_that_is_turned_off_is_not_loaded(self):
+        self.loaded(self.plugin("synced/b/deck", "deck"))
+        self.plugin("synced/b/deck~g2", "deck")
+        self.loaded(self.plugin("cache/shop/pad/1.0.0", "pad", "1.0.0"))
+        open(self.top + "/plugins/cache/shop/pad/1.0.0/.orphaned_at", "w").close()
+        self.plugin("cache/shop/pad/1.1.0", "pad", "1.1.0")
+        project = self.top + "/project"
+        os.makedirs(project + "/.claude")
+
+        def off(path, **plugins):
+            with open(path, "w") as f:
+                json.dump({"enabledPlugins": {k.replace("_at_", "@"): v for k, v in plugins.items()}}, f)
+        user, shared, local = self.top + "/settings.json", project + "/.claude/settings.json", project + "/.claude/settings.local.json"
+        out = self.call(project=project)
+        self.assertIn("deck", out)
+        self.assertIn("pad", out)
+        off(local, deck_at_synced=False)
+        out = self.call(project=project)
+        self.assertNotIn("deck", out)
+        self.assertIn("pad", out)
+        off(user, pad_at_shop=False)
+        self.assertEqual(self.call(project=project), "")
+        off(shared, pad_at_shop=True)            # the project wins over the user, the local file over both
+        self.assertIn("pad", self.call(project=project))
+        off(local, deck_at_synced=False, pad_at_shop=False)
+        self.assertEqual(self.call(project=project), "")
 
     def test_the_last_mark_counts(self):
         # After /reload-plugins a process has marks in the old copy and in the new one.

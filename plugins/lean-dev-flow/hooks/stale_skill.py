@@ -77,6 +77,16 @@ def published(top, names):
             yield Copy(json.loads(r.stdout))
 
 
+def turned_off(top):
+    """NAME@SOURCE of the plugins that the settings turn off; the later file wins. Such a copy can have a mark all the same."""
+    project, on = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(), {}
+    for path in (os.path.dirname(top) + "/settings.json", project + "/.claude/settings.json", project + "/.claude/settings.local.json"):
+        d = read(path)
+        d = d.get("enabledPlugins") if isinstance(d, dict) else None
+        on.update(d if isinstance(d, dict) else {})
+    return {k for k, v in on.items() if v is False}
+
+
 def no_auto_update(top, own):
     """The name of the marketplace this copy came from when its auto-update was never set, the first time; else None."""
     conf, shop = os.path.dirname(top), own.split(os.sep)[-3]
@@ -97,7 +107,8 @@ def main():
     own = os.path.realpath(os.environ["CLAUDE_PLUGIN_ROOT"])
     me = Copy(read(own + "/.claude-plugin/plugin.json"))
     copies = [c for c in installed(top, os.environ.get("CLAUDE_PID", "")) if isinstance(c.name, str)]
-    marked = any(c.mark for c in copies)
+    marked, off = any(c.mark for c in copies), turned_off(top)
+    copies = [c for c in copies if "%s@%s" % (c.name, "synced" if c.path.startswith(top + "/synced/") else c.path.split("/")[-3]) not in off]
     loaded = {}
     for c in sorted(copies, key=lambda c: (c.mark, c.gen > 0, c.number, c.gen)):
         if c.name != me.name and (c.mark or not marked and c.gen) or os.path.realpath(c.path) == own:
