@@ -90,10 +90,10 @@ at_most(){ # COUNT LIMIT WHAT
   if [ "$1" -lt 1 ]; then fail "$ldf: could not count its $3 (0 found): fix the count in check.sh"
   elif [ "$1" -gt "$2" ]; then fail "$ldf has $1 $3, the limit is $2: remove before adding"; fi
 }
-at_most "$code" 2645 "lines of code"
+at_most "$code" 2636 "lines of code"
 at_most "$hooks" 5 hooks
 at_most "$subs" 5 "lane.sh subcommands"
-sizes+="  lean-dev-flow code: $code of 2645 lines, $hooks of 5 hooks, $subs of 5 lane.sh subcommands"$'\n'
+sizes+="  lean-dev-flow code: $code of 2636 lines, $hooks of 5 hooks, $subs of 5 lane.sh subcommands"$'\n'
 for p in plugins/*/; do
   grep -qF "\"./${p%/}\"" .claude-plugin/marketplace.json || fail "$p is not in marketplace.json"
 done

@@ -1,8 +1,11 @@
 {
   "tests": [
-    {"name": "backend", "run": "python3 -m pytest -q"},
-    {"name": "frontend", "run": "cd web && npx vitest run"}
+    {"name": "backend", "run": "python3 -m pytest -q", "reads": ["."]},
+    {"name": "frontend", "run": "cd web && npx vitest run", "reads": ["."]}
   ],
+  "tools": ["python3 --version; python3 -m pip freeze", "node --version; cat web/node_modules/.package-lock.json"],
+  "links": ["web/node_modules"],
+  "slow_suite": 30,
   "jobs": 2,
   "suite_timeout": 600,
   "max_seconds": 60,

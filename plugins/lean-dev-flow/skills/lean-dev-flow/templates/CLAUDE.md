@@ -9,7 +9,6 @@
 | 全部測試（只印摘要） | `scripts/run_tests.py` | |
 | 一組測試 | `scripts/run_tests.py --only backend` | |
 | 推送（先測試、查密鑰） | `scripts/push.py`，不直接用 `git push` | |
-| 部署，失敗自動退回 | `scripts/deploy.sh` | |
 
 ## 固定授權
 

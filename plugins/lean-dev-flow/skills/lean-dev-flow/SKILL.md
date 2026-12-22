@@ -160,4 +160,4 @@ description: "Use when building or changing software with Claude Code: before de
 - 先講結論，再給截圖或可操作的步驟。
 - 合併、推送、動到使用者正在跑的系統，先問。
 - 請使用者實際試用；試出的問題決定下一批。
-- 交付後在專案的 `docs/dev-flow-log.md` 表格加一列，欄位依序：日期、類型（產品／外掛修正）、外掛版本、牆鐘、協調者脈絡中位數、誤擋、使用者等待、太晚發現的錯、重做；數字用 `scripts/session_stats.py`（`--lanes`：每段的寫、審、修、等、合併各多久）。改外掛的事不在這裡做。
+- 交付後在專案的 `docs/dev-flow-log.md` 表格加一列，欄位依序：日期、類型（產品／外掛修正）、外掛版本、牆鐘、協調者脈絡中位數、誤擋、使用者等待、太晚發現的錯、重做；數字用 `scripts/session_stats.py`。改外掛的事不在這裡做。

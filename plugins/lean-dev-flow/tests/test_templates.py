@@ -148,6 +148,95 @@ class Project(unittest.TestCase):
         self.sh("scripts/run_tests.py --only s0")
         self.assertNotIn("already", self.sh("scripts/run_tests.py --if-needed", 1))
 
+    def reading(self, run="echo x >> ../runs; echo 3 passed in 0.1s", *files, **kw):
+        """How often the suite ran in one call; it names `files` in "reads"."""
+        self.conf(commit=False, tests=[{"name": "a", "run": run, "reads": list(files or ["in"])}], **{"tools": ["cat ../tool"], **kw})
+
+    def ran(self, args="", want=0, **env):
+        runs = os.path.join(self.top, "runs")
+        n = os.path.getsize(runs) if os.path.exists(runs) else 0
+        out = self.sh("scripts/run_tests.py " + args, want, **env)
+        return ((os.path.getsize(runs) if os.path.exists(runs) else 0) - n) // 2, out
+
+    def test_a_suite_runs_again_when_what_it_reads_changed(self):
+        self.write("in", "1"); self.write("other", "1"); self.write("../tool", "1")
+        self.reading()
+        self.assertEqual([self.ran()[0], self.ran()[0]], [1, 0])
+        self.assertIn("passed: 3 checks", self.ran()[1])                    # still counted
+        self.assertIn("not run (--force", self.ran()[1])
+        self.write("other", "2")
+        self.assertEqual(self.ran()[0], 0)
+        for f, text in (("in", "2"), ("../tool", "2")):
+            self.write(f, text)
+            self.assertEqual([self.ran()[0], self.ran()[0]], [1, 0], f)
+        self.assertEqual(self.ran("--force")[0], 1)
+        self.sh("chmod +x in")
+        self.assertEqual(self.ran()[0], 1)
+        self.sh("echo '# x' >> scripts/run_tests.py")
+        self.assertEqual([self.ran()[0], self.ran()[0]], [1, 0])
+        self.sh("touch -d '25 hours ago' .git/dev-tests-passed/*")
+        self.assertEqual(self.ran()[0], 1)
+        self.reading("echo x >> ../runs; echo 4 passed in 0.1s")            # another command
+        self.assertEqual(self.ran()[0], 1)
+
+    def test_a_folder_is_not_a_prefix_and_new_files_count(self):
+        self.sh("mkdir src srcs; touch src/a srcs/a ../tool")
+        self.reading("echo x >> ../runs; echo 3 passed in 0.1s", "src/")
+        self.assertEqual(self.ran()[0], 1)
+        self.write("srcs/b", "")
+        self.assertEqual(self.ran()[0], 0)
+        self.write("src/b", "")
+        self.assertEqual(self.ran()[0], 1)
+
+    def test_what_is_not_kept_as_passed(self):
+        self.write("in", "1"); self.write("../tool", "1")
+        self.reading("echo x >> ../runs; echo 3 passed in 0.1s; exit 1")
+        self.assertEqual([self.ran(want=1)[0], self.ran(want=1)[0]], [1, 1])
+        self.reading("echo x >> ../runs; echo more >> in; echo 3 passed in 0.1s")   # its files change while it runs
+        self.assertEqual([self.ran()[0], self.ran()[0]], [1, 1])
+        self.reading("echo x >> ../runs; echo 3 passed in 0.1s; test ! -e ../broken")
+        self.assertEqual([self.ran()[0], self.ran()[0]], [1, 0])
+        self.write("../broken", "")
+        self.ran("--force", want=1)
+        self.assertEqual(self.ran(want=1)[0], 1)                            # the pass from before does not count any more
+
+    def test_reads_that_cannot_be_right(self):
+        self.reading("true", "nosuch")
+        self.assertIn("does not exist: nosuch", self.ran(want=1)[1])
+        self.conf(commit=False, tests=[{"name": "a", "run": "true", "reads": ["."]}])
+        p = os.path.join(self.dir, "dev.json")
+        with open(p) as f:
+            c = json.load(f)
+        c.pop("tools")
+        self.write("dev.json", json.dumps(c))
+        self.assertIn('add "tools"', self.ran(want=1)[1])
+
+    def test_isolated_finds_a_file_that_is_not_named(self):
+        self.sh("mkdir -p src web/node_modules/x; touch src/a secret ../tool; echo node_modules > .gitignore")
+        one = "test -e src/a; test -d web/node_modules/x; git log -1 >/dev/null; echo 1 passed in 0.1s"
+        self.reading(one, "src", links=["web/node_modules"])
+        self.assertIn("ok ", self.ran("--isolated")[1])
+        self.reading(one + "; cat secret", "src", links=["web/node_modules"])
+        self.ran()                                                          # passes here, and is kept
+        out = self.ran("--isolated", want=1)[1]
+        self.assertIn("secret: No such file", out)
+        self.assertIn('"reads"', out)
+        self.assertTrue(os.path.isdir(os.path.join(self.dir, "web/node_modules/x")))
+
+    def test_a_slow_suite_says_why(self):
+        self.sh("mkdir tests; printf 'import time\\ntime.sleep(0.01)\\ntime.sleep(2)\\n' > tests/test_a.py; printf 'await page.waitForTimeout(700)\\n' > tests/b.spec.ts")
+        busy = "timeout 1.2 sh -c 'while :; do :; done' || true; echo 1 passed in 0.1s"
+        for run, says in (("sleep 1.2; echo 1 passed in 0.1s", "mostly waits"), (busy, "uses one core"),
+                          (busy.replace(" ||", " & timeout 1.2 sh -c 'while :; do :; done' & timeout 1.2 sh -c 'while :; do :; done' & wait ||"), "computes")):
+            out = self.suites(run, slow_suite=1)
+            if says != "computes" or (os.cpu_count() or 1) > 3 and os.getloadavg()[0] < 2:
+                self.assertIn(says, out)
+        out = self.suites("sleep 1.2; echo 1 passed in 0.1s", slow_suite=1)
+        self.assertIn("tests/b.spec.ts:1, tests/test_a.py:3", out)
+        self.assertNotIn("test_a.py:2", out)
+        self.assertIn('no "reads"', out)
+        self.assertNotIn("slow", self.suites("echo 1 passed in 0.1s", slow_suite=1))
+
     # --- project_check.py
     def test_check_is_silent_then_names_the_fix(self):
         self.assertEqual(self.sh("scripts/project_check.py"), "")
@@ -245,75 +334,6 @@ class Project(unittest.TestCase):
         self.conf(tests=[{"name": "a", "run": "git commit -q --allow-empty -m sneaked; echo 1 passed in 0.1s"}])
         self.assertIn("something changed", self.sh("scripts/push.py", 1))
         self.assertEqual(self.sh("git ls-remote origin"), "")
-
-    # --- deploy.sh
-    def deploy(self, want=0, **broken):
-        p = os.path.join(self.dir, "scripts/deploy.sh")
-        with open(os.path.join(TEMPLATES, "scripts/deploy.sh")) as f:
-            s = f.read()
-        if os.path.exists(os.path.join(self.top, "steps")):
-            os.remove(os.path.join(self.top, "steps"))
-        body = {"version_now": "cat ../live 2>/dev/null || true", "version_new": "echo new", "start_new": "echo new > ../live", "start_old": "echo old > ../live"}
-        s = re.sub(r"(?m)^([a-z_]+)\(\)\{ todo; \}", lambda m: "%s(){ echo %s >> ../steps; %s; }" % (m[1], m[1], broken.get(m[1], body.get(m[1], "true"))), s)
-        with open(p, "w") as f:
-            f.write(s)
-        self.commit()
-        return self.sh("scripts/deploy.sh", want, **{k: v for k, v in broken.items() if k.isupper()})
-
-    def live(self):
-        try:
-            with open(os.path.join(self.top, "live")) as f:
-                return f.read().strip()
-        except OSError:
-            return None
-
-    def test_deploy_refuses_until_filled_in(self):
-        self.assertIn("fill in first: version_now version_new build", self.sh("scripts/deploy.sh", 1))
-
-    def test_deploy(self):
-        self.assertIn("Deployed new", self.deploy())
-        self.assertEqual(self.live(), "new")
-
-    def test_deploy_failure_before_the_switch_changes_nothing(self):
-        for step in ("build", "check_new", "wait_idle", "backup"):
-            self.write("../live", "old")
-            self.assertIn("before the service was touched", self.deploy(1, **{step: "false"}))
-            self.assertEqual(self.live(), "old", step)
-
-    def test_deploy_goes_back(self):
-        for broken in ({"start_new": "echo half > ../live; false"}, {"smoke": "false"}, {"SMOKE": "false"},
-                       {"healthy": "grep -q old ../live"}):
-            self.write("../live", "old")
-            self.assertIn("old is running again", self.deploy(1, **broken))
-            self.assertEqual(self.live(), "old", broken)
-        self.write("../live", "old")
-        self.assertIn("needs a look NOW", self.deploy(1, smoke="false", start_old="false"))
-
-    def test_deploy_is_not_fooled(self):
-        for broken, why in (({"start_new": "true"}, "expected: new"), ({"smoke": "false; true"}, "old is running again"),
-                            ({"start_new": "echo half > ../live; exit 0"}, "expected: new"), ({"healthy": "grep -q old ../live; true"}, "old is running again"),
-                            ({"start_new": "echo half > ../live; kill -HUP $$; sleep 0.2"}, "old is running again")):
-            self.write("../live", "old")
-            self.assertIn(why, self.deploy(1, **broken), broken)
-            self.assertEqual(self.live(), "old", broken)
-        self.assertIn("version_now failed", self.deploy(1, version_now="false"))
-        self.write("../live", "new")
-        self.assertIn("already running", self.deploy(1))
-
-    def test_deploy_keeps_a_good_version(self):
-        for end in ("false", "kill -INT $$; sleep 0.2"):
-            self.write("../live", "old")
-            self.deploy(None, clean_old=end)
-            self.assertEqual(self.live(), "new", end)
-        self.write("../live", "old")
-        self.deploy(0, clean_old="false; echo x > ../deleted")
-        self.assertFalse(os.path.exists(os.path.join(self.top, "deleted")))
-
-    def test_failed_tests_stop_a_deploy(self):
-        self.write("../live", "old")
-        self.conf(tests=[{"name": "a", "run": "exit 1"}])
-        self.deploy(1)
-        self.assertEqual(self.live(), "old")
 
     # --- githooks/pre-commit
     def pre_commit(self, check):

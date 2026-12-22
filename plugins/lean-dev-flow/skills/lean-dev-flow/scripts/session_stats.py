@@ -2,7 +2,6 @@
 """Where the time of a Claude Code session went, for the row in dev-flow-log.md after a delivery (SKILL.md section 10).
 
     session_stats.py [TRANSCRIPT.jsonl] [--since 2026-01-31T14:00] [--until ...] [--tests REGEX] [--git BASE]
-    session_stats.py --lanes [FOLDER] [--since ...] [--until ...]
 
 The first line names the version of the plugin that holds this script. Without a path: the newest transcript of the current directory's project. Times are local. Read-only, stays on this
 machine. The transcript is an internal format that may change: figures that look wrong should be checked by hand.
@@ -15,13 +14,6 @@ Every second between the first and the last event belongs to exactly one group:
                whether the last thing said was a question
 --git BASE, run inside the repository: files that three or more commits since BASE changed; agents that started after the
 last commit (a review of the work, not a part of it) are left out.
---lanes, run inside the repository, reads no transcript: per lane made in the time range, how long each step took, from
-what lane.sh leaves in its folder (FOLDER, else the one this repository's lanes are in; removed lanes are in archive/):
-  write    from when the lane was made (the time of its file base) to the first commit that was reviewed
-  review   from each commit reviewed to its review file
-  fix      from each review file to the next commit reviewed, or to the commit merged when nobody reviewed it again
-  wait     from the last of these to the start of the merge that took the lane (failed merges are in here, and named)
-  merge    that run of lane.sh merge, as merges.log says: the set-up, the check, every lane merged with it
 """
 import argparse, collections, datetime as D, glob, json, os, re, subprocess, sys
 
@@ -109,45 +101,6 @@ def agent(path, since, until, tests):
                 written=sum(written.values()), cached=sum(cached.values()), again=again, again_tokens=again_tokens, tests=ran)
 
 
-def lanes(root, since, until):
-    def made(sha):   # when the commit was made, or None: a lane that was never merged is gone with its commits
-        r = subprocess.run(["git", "show", "-s", "--format=%ct", sha + "^{commit}"], capture_output=True, text=True)
-        return int(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
-    log = os.path.join(root, "merges.log")
-    log = [x for x in map(str.split, open(log, encoding="utf-8") if os.path.isfile(log) else []) if len(x) >= 4]
-    took = lambda x: int(x[:-1]) if re.fullmatch(r"\d+s", x) else 0      # a line of an older lane.sh has no seconds
-    sums, failed = collections.Counter(), {(x[0], x[2]) for x in log if x[1] == "failed" and since <= when(x[0]) <= until}
-    print("lanes in %s (min:s; a merge of several lanes counts for each)\n  %-16s %7s %7s %7s %7s %7s" % (root, "lane", "write", "review", "fix", "wait", "merge"))
-    for base in sorted(glob.glob(root + "/*/base") + glob.glob(root + "/archive/*/base"), key=os.path.getmtime):
-        d, start = os.path.dirname(base), os.path.getmtime(base)
-        name = os.path.basename(d) if os.path.dirname(d) == root else re.sub(r"-\d{8}-\d{6}(-\d+)?$", "", os.path.basename(d))
-        if not since <= start <= until:
-            continue
-        reviews = sorted((os.path.getmtime(p), made(os.path.basename(p)[7:-3]), os.path.basename(p)[7:-3]) for p in glob.glob(d + "/review-*.md"))
-        merge = next((x for x in log if x[1] != "failed" and x[2] == name and when(x[0]) >= start), None)
-        steps = [(code, at) for at, code, _ in reviews if code]         # each commit reviewed, and when its review was written
-        if merge and made(merge[3]) and merge[3] not in [r[2] for r in reviews[-1:]]:
-            steps.append((made(merge[3]), made(merge[3])))               # merged with commits after the last review, or with none
-        row, ready = collections.Counter(), start
-        for i, (code, at) in enumerate(steps):
-            row["fix" if i else "write"] += max(0, code - ready)
-            row["review"] += at - code
-            ready = at
-        if merge and steps:
-            row["merge"] = took(merge[-1])
-            row["wait"] = max(0, when(merge[0]) - row["merge"] - ready)
-        lost = [took(x[2]) for x in log if x[1] == "failed" and name in x[3:] and start <= when(x[0]) <= (when(merge[0]) if merge else until)]
-        sums.update(row)
-        print("  %-16s %7s %7s %7s %7s %7s  %d review(s)%s%s" % (name, *(mins(row[k]) for k in ("write", "review", "fix", "wait", "merge")), len(reviews),
-              "" if merge else ", not merged", ", %d failed merge(s) %s" % (len(lost), mins(sum(lost))) if lost else ""))
-    print("  %-16s %7s %7s %7s %7s %7s" % ("sum", *(mins(sums[k]) for k in ("write", "review", "fix", "wait", "merge"))))
-    print("merges that left lanes out: %d, %s" % (len(failed), mins(sum(took(x) for _, x in failed))))
-    old = [d for d in glob.glob(root + "/archive/*/") if not os.path.isfile(d + "base")]
-    if old:
-        print("not listed: %d removed lane(s) of an older lane.sh, which kept no time of when they were made" % len(old))
-    print("These are the times of files: a review file changed later moves its lane's figures; a step that comes out below zero counts as 0:00.")
-
-
 def version():
     """The version of the plugin this script belongs to: an old copy explains rules that the review finds missing."""
     try:
@@ -166,18 +119,8 @@ def main():
     ap.add_argument("--tests", default=r"\b(pytest|vitest|jest|unittest|manage\.py test|(pnpm|npm|yarn|go|cargo) (run )?test)\b|tests?/\S*run\S*\.sh"
                                     r"|(^|[;&|'\"]\s*|python3?\s+|bash\s+)(\S*/)?(check|smoke|run_tests)\.(py|sh)\b")
     ap.add_argument("--git", metavar="BASE")
-    ap.add_argument("--lanes", nargs="?", const="", metavar="FOLDER")
     a = ap.parse_args()
     print("lean-dev-flow %s (%s)" % (version(), os.path.abspath(__file__)))
-    if a.lanes is not None:
-        if not a.lanes:   # lane.sh new wrote where the lanes of this repository are
-            git = subprocess.run(["git", "rev-parse", "--git-common-dir"], capture_output=True, text=True).stdout.strip()
-            try:
-                with open(os.path.join(git or ".", "lean-dev-flow-lanes")) as f:
-                    a.lanes = f.read().strip()
-            except OSError:
-                sys.exit("--lanes: no lanes of this repository found; give the folder")
-        return lanes(os.path.abspath(a.lanes), a.since, a.until)
     if not a.path:
         # Claude Code names the project folder after the path, every other character replaced by a dash.
         here = os.path.expanduser("~/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", os.getcwd()))
