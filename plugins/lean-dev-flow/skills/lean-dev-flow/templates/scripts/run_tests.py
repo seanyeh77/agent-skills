@@ -20,7 +20,7 @@ dev.json. Counts come from pytest, vitest, jest, unittest, node --test and "go t
 import argparse, fcntl, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GUIDE = "; what to do: references/new-project.md of the lean-dev-flow skill, 開始變慢或變亂時"
+GUIDE = "; what to do: references/faster-checks.md and new-project.md (開始變慢或變亂時) of the lean-dev-flow skill"
 # The last lines of the usual runners. Every summary in the output counts, and none may be empty.
 SUMMARIES = (
     r"^(?:=+ )?((?:\d+ [a-z]+(?:, )?)+) in [\d.]+s.*$",                       # pytest

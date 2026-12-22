@@ -24,6 +24,12 @@ class Bg(unittest.TestCase):
         self.assertIn("FAIL two", out)
         self.assertIn("ended rc=3", out)
 
+    def test_the_command_can_be_interrupted(self):
+        # a plain & in a script starts it with SIGINT and SIGQUIT ignored: a test that interrupts something fails there only
+        self.sh("run", "s", "grep", "SigIgn", "/proc/self/status")
+        rc, out = self.sh("wait", "s", "20")
+        self.assertEqual((rc, int(out.split("SigIgn:")[1].split()[0], 16) & 0b110), (0, 0), out)
+
     def test_still_running_and_killed(self):
         self.sh("run", "b", "sleep", "30")
         self.assertEqual(self.sh("run", "b", "true")[0], 2)          # the same name while it runs

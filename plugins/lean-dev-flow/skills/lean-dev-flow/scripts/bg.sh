@@ -18,8 +18,8 @@ run)
   mkdir -p "$dir"
   [ ! -e "$f.pid" ] || [ -e "$f.rc" ] || ! kill -0 "$(cat "$f.pid")" 2>/dev/null || die "$name is still running: bg.sh wait $name, or another name"
   rm -f "$f.rc"
-  # The status is written when the command ends, however it ends; rename so that a reader never sees a half-written file.
-  nohup bash -c 'f=$1; shift; "$@"; echo $? > "$f.rc.tmp"; mv "$f.rc.tmp" "$f.rc"' _ "$f" "$@" > "$f.log" 2>&1 < /dev/null &
+  # set -m: without it bash starts a & command with SIGINT ignored. The status is written however it ends; rename so that a reader never sees a half-written file.
+  set -m; nohup bash -c 'f=$1; shift; "$@"; echo $? > "$f.rc.tmp"; mv "$f.rc.tmp" "$f.rc"' _ "$f" "$@" > "$f.log" 2>&1 < /dev/null &
   echo $! > "$f.pid"
   echo "$f.log" ;;
 wait)

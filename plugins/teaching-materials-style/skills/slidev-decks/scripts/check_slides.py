@@ -683,11 +683,13 @@ PLAY_JS = r"""
     walk(page, 1);
     run.last = t;
   };
-  const tick = () => {
+  // `frame`: the time the browser placed the animations at. On a busy computer this runs later than that, and a place
+  // noted with the clock of the moment looks like a jump.
+  const tick = (frame) => {
     const me = run;
     if (!me || me.done) return;
     const now = performance.now();
-    if (me.trace) sample(now - me.t0);
+    if (me.trace) sample(Math.max(frame - me.t0, 0));
     let busy = !!me.page.querySelector('[data-busy]:not([data-busy="false"])');
     for (const a of document.getAnimations()) {
       const el = a.effect && a.effect.target;
@@ -701,7 +703,7 @@ PLAY_JS = r"""
   };
   const start = (trace) => {
     const page = current(), now = performance.now();
-    run = { page, trace, series: new Map(), endless: new Set(), t0: now, last: 0, changed: now, dirty: false };
+    run = { page, trace, series: new Map(), endless: new Set(), t0: document.timeline.currentTime, last: 0, changed: now, dirty: false };
     run.watch = new MutationObserver(() => { run.dirty = true; });
     run.watch.observe(page, { subtree: true, childList: true, characterData: true, attributes: true });
     if (trace) sample(0);
