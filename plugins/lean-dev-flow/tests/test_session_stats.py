@@ -63,8 +63,6 @@ class Agents(unittest.TestCase):
             return {"timestamp": "2026-01-02T00:%02d:00Z" % minute, "type": "assistant",
                     "message": {"id": id, "usage": use, "content": [{"type": "text", "text": text}]}}
         review = "[SYSTEM NOTIFICATION]\nCommit security review found 1 issue\n\nAffected files: a.py, b.py\n"
-        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
-               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com", "GIT_COMMITTER_DATE": "2026-01-02T00:20:00Z"}
         with tempfile.TemporaryDirectory() as d:
             os.makedirs(d + "/t/subagents")
             rows = {"t.jsonl": [ev(0, "user", "go"), said(1, "m1", 5, 1000), said(1, "m1", 9, 1000), ev(2, "user", review),
@@ -79,25 +77,18 @@ class Agents(unittest.TestCase):
                 json.dump({"description": "the long one"}, f)
             with open(d + "/t/subagents/agent-4.jsonl", "w") as f:
                 f.write(json.dumps({"timestamp": "2026-01-02T00:05:00Z", "message": "another format"}) + "\n")
-            subprocess.run("git init -q r && cd r && git commit -q --allow-empty -m 0 && git tag base && "
-                           "for i in 1 2 3; do echo $i > f; git add f; git commit -qm $i; done", shell=True, cwd=d, env=env, check=True)
-
             def stats(*args):
-                return subprocess.run([sys.executable, SCRIPT, d + "/t.jsonl", *args], cwd=d + "/r", capture_output=True, text=True, check=True).stdout
-            out = stats("--git", "base")
-            self.assertIn("agents: 2, 11:00 of work", out)
-            self.assertIn("not counted, started after the last commit: 3", out)
-            self.assertRegex(out, r"10:00 +0k to +0k +300 +0 x = +0 +0  the long one  <- ended last")
+                return subprocess.run([sys.executable, SCRIPT, d + "/t.jsonl", *args], cwd=d, capture_output=True, text=True, check=True).stdout
+            out = stats()
+            self.assertIn("agents: 3, 11:00 of work", out)
+            self.assertRegex(out, r"10:00 +0k to +0k +300 +0 x = +0 +0  the long one")
             self.assertIn("tokens: 10 written", out)            # the last row of a message counts, not the sum of its rows
             self.assertIn("context at the first answer: 1011", out)
             self.assertIn("1 of 2 answers above 150k", out)
-            self.assertIn("3 or more commits: f 3x", out)
             self.assertIn("not read: agent-4.jsonl", out)
-            self.assertIn("--git nothing: fatal", stats("--git", "nothing"))
-            self.assertIn("agents: 3,", stats())
             last = out.splitlines()[-1]
             self.assertTrue(last.startswith("dev-flow-log: wall 30:00 = model "), last)
-            for part in ("agents 2", "cache read 0.20M", "coordinator context median 200011"):
+            for part in ("agents 3", "cache read 0.20M", "coordinator context median 200011"):
                 self.assertIn(part, last)
             self.assertNotIn("per task", last)
 

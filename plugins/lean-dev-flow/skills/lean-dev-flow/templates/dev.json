@@ -15,5 +15,5 @@
   "images_to_keep": 2,
   "lane_setup": "python3 -m pip install -q -r requirements.txt && cd web && npm ci --prefer-offline",
   "lane_probe": "python3 -m pytest --version",
-  "check": "python3 scripts/run_tests.py"
+  "check": "python3 scripts/run_tests.py --force"
 }

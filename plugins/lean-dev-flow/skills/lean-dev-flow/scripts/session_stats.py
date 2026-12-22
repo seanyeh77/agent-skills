@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Where the time of a Claude Code session went, for the row in dev-flow-log.md after a delivery (SKILL.md section 10).
 
-    session_stats.py [TRANSCRIPT.jsonl] [--since 2026-01-31T14:00] [--until ...] [--tests REGEX] [--git BASE]
+    session_stats.py [TRANSCRIPT.jsonl] [--since 2026-01-31T14:00] [--until ...] [--tests REGEX]
 
 The first line names the version of the plugin that holds this script. Without a path: the newest transcript of the current directory's project. Times are local. Read-only, stays on this
 machine. The transcript is an internal format that may change: figures that look wrong should be checked by hand.
@@ -12,10 +12,8 @@ Every second between the first and the last event belongs to exactly one group:
   background   the turn has ended and the next thing that happens is a background task or agent reporting back
   user         the turn has ended and the next thing that happens is a message from the user; split by
                whether the last thing said was a question
---git BASE, run inside the repository: files that three or more commits since BASE changed; agents that started after the
-last commit (a review of the work, not a part of it) are left out.
 """
-import argparse, collections, datetime as D, glob, json, os, re, subprocess, sys
+import argparse, collections, datetime as D, glob, json, os, re, sys
 
 ASKED = re.compile(r"[?？][\s*_）)」]*$")
 BIG = 150_000          # tokens; the first size at which the plugin's hook speaks
@@ -44,16 +42,6 @@ def union(spans):
         total += max(0.0, b - max(a, end))
         end = max(end, b)
     return total
-
-
-def commits(base):
-    """(time of the last commit, {file: commits that changed it}) since BASE, or None."""
-    r = subprocess.run(["git", "log", "--no-merges", "--format=%x00%ct", "--name-only", base + "..HEAD"], capture_output=True, text=True)
-    if r.returncode or not r.stdout.strip():
-        print("--git %s: %s" % (base, r.stderr.strip().split("\n")[0] or "no commits"))
-        return None
-    parts = [c.strip().split("\n") for c in r.stdout.split("\0") if c.strip()]
-    return max(int(p[0]) for p in parts), collections.Counter(f for p in parts for f in set(p[1:]) if f)
 
 
 def mins(s):
@@ -118,7 +106,6 @@ def main():
     ap.add_argument("--until", type=lambda s: D.datetime.fromisoformat(s).timestamp(), default=float("inf"))
     ap.add_argument("--tests", default=r"\b(pytest|vitest|jest|unittest|manage\.py test|(pnpm|npm|yarn|go|cargo) (run )?test)\b|tests?/\S*run\S*\.sh"
                                     r"|(^|[;&|'\"]\s*|python3?\s+|bash\s+)(\S*/)?(check|smoke|run_tests)\.(py|sh)\b")
-    ap.add_argument("--git", metavar="BASE")
     a = ap.parse_args()
     print("lean-dev-flow %s (%s)" % (version(), os.path.abspath(__file__)))
     if not a.path:
@@ -133,7 +120,7 @@ def main():
     out_tokens, sizes, cached, compactions = {}, {}, {}, 0
     wait = collections.Counter()
     first = last = None
-    said, big_at = "", None
+    said = ""
     side = os.sep + "subagents" + os.sep in os.path.abspath(a.path)     # a subagent's own transcript: every row is a sidechain
     for t, d in load(a.path):
         if (d.get("isSidechain") and not side) or not a.since <= t <= a.until:
@@ -180,10 +167,7 @@ def main():
         if u:
             out_tokens[msg.get("id")] = u.get("output_tokens") or 0
             cached[msg.get("id")] = u.get("cache_read_input_tokens") or 0
-            now = sum(u.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
-            sizes[msg.get("id")] = now
-            if now >= BIG and big_at is None:
-                big_at = t
+            sizes[msg.get("id")] = sum(u.get(k) or 0 for k in KEYS)
     if first is None:
         sys.exit("nothing in that time range")
 
@@ -196,7 +180,6 @@ def main():
           % tuple(map(mins, (total, model, in_tools, wait["background"], wait["question"] + wait["report"]))))
     print("user = after a question %s + after a report %s" % (mins(wait["question"]), mins(wait["report"])))
 
-    history = commits(a.git) if a.git else None
     agents = []
     for p in sorted(glob.glob(a.path[:-len(".jsonl")] + "/subagents/**/*.jsonl", recursive=True)):
         try:
@@ -204,9 +187,7 @@ def main():
         except (AttributeError, KeyError, TypeError) as e:     # the format may change: one file must not stop the rest
             print("not read: %s (%s)" % (os.path.basename(p), e))
             continue
-        if g["spans"] and history and g["spans"][0][0] > history[0]:
-            print("not counted, started after the last commit: %s" % (g["name"] or g["id"]))
-        elif g["spans"]:
+        if g["spans"]:
             agents.append(g)
     if agents:
         spans = [x for g in agents for x in g["spans"]]
@@ -225,11 +206,6 @@ def main():
     if sizes:
         print("  context at the first answer: %d (settings: plugins, connectors, skills); %d of %d answers above %dk"
               % (next(iter(sizes.values())), sum(n >= BIG for n in sizes.values()), len(sizes), BIG // 1000))
-    often = [x for x in (history[1] if history else collections.Counter()).most_common(5) if x[1] >= 3]
-    if often:
-        print("files changed by 3 or more commits: " + ", ".join("%s %dx" % x for x in often))
-    if big_at is not None:
-        print("context passed %dk after %s" % (BIG // 1000, mins(big_at - first)))
     print("test commands: %d" % len(tests))
     for label, n in collections.Counter(tests).most_common(5):
         if n > 1:
