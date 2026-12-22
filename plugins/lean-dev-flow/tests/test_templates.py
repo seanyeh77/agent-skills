@@ -140,6 +140,7 @@ class Project(unittest.TestCase):
         one = "echo run >> ../runs; echo 1 passed in 0.1s"
         self.suites(one)
         self.assertIn("already passed", self.sh("scripts/run_tests.py --if-needed"))
+        self.assertNotIn("already passed", self.sh("scripts/run_tests.py --if-needed --force"))
         self.write("new.txt", "x")
         self.assertNotIn("already", self.sh("scripts/run_tests.py --if-needed"))      # not committed
         self.commit()
@@ -210,7 +211,7 @@ class Project(unittest.TestCase):
 
     def test_a_repository_inside_always_runs(self):
         self.sh("touch ../tool; git init -q sub && cd sub && echo 1 > f && git add f && git commit -qm x")
-        self.reading("echo x >> ../runs; test -e sub/f; echo 3 passed in 0.1s", ".")
+        self.reading("echo x >> ../runs; test -e sub/f; echo 3 passed in 0.1s", "."); self.sh("ln -s nowhere sub/broken")
         self.assertEqual([self.ran()[0], self.ran()[0]], [1, 1])
         self.assertIn("ok ", self.ran("--isolated")[1])
 
@@ -223,6 +224,17 @@ class Project(unittest.TestCase):
         self.reading(tools=["nosuchtool --version | cat"])
         self.assertEqual([self.ran()[0], self.ran()[0]], [1, 1])
         self.assertIn("nosuchtool", self.ran()[1])
+        self.reading("echo x >> ../runs; echo 3 passed in 0.1s; test ! -e ../broken", tools=["cat ../tool"])
+        self.ran()
+        self.sh("mv ../tool ../gone; touch ../broken")
+        self.ran(want=1)                                                    # tool and suite fail at once
+        self.sh("mv ../gone ../tool; rm ../broken")
+        self.assertEqual(self.ran()[0], 1)
+
+    def test_a_link_to_what_cannot_be_read(self):
+        self.sh("touch ../tool; echo 1 > ../real; ln -s ../real l; chmod 000 ../real")
+        self.reading("echo x >> ../runs; echo 3 passed in 0.1s", "l")
+        self.assertEqual([self.ran()[0], self.ran()[0]], [1, 1])
 
     def test_git_of_a_hook_does_not_lead_out_of_the_copy(self):
         self.write("in", "1"); self.write("../tool", "")
@@ -245,6 +257,9 @@ class Project(unittest.TestCase):
         self.sh("mkdir ../t web; touch web/a ../tool")
         self.reading("true", "web", links=["web"])
         self.assertIn("could not be started: [Errno 17]", self.ran("--isolated", want=1, TMPDIR=self.top + "/t")[1])
+        self.sh("mkdir ../bin; printf '#!/bin/sh\\n[ \"$1\" != init ] && exec /usr/bin/git \"$@\"\\n' > ../bin/git; chmod +x ../bin/git")
+        self.reading("true", "web", links=[])
+        self.assertIn("could not be started: Command", self.ran("--isolated", want=1, TMPDIR=self.top + "/t", PATH=self.top + "/bin:" + os.environ["PATH"])[1])
         self.assertEqual(os.listdir(self.top + "/t"), [])
 
     def test_odd_names_and_a_record_cut_short(self):
@@ -295,7 +310,7 @@ class Project(unittest.TestCase):
         self.sh("mkdir data; echo data > .gitignore; echo 1 > data/x")
         for wrong in (["nosuch"], ["data"], [""], [], "dev.json"):
             self.conf(commit=False, tests=[{"name": "a", "run": "true", "reads": wrong}])
-            self.assertIn("each entry a file or folder that git does not ignore", self.ran(want=1)[1])
+            self.assertIn("each entry a file or folder that git does not ignore (", self.ran(want=1)[1])
         self.conf(commit=False, tests=[{"name": "a", "run": "true", "reads": ["."]}])
         p = os.path.join(self.dir, "dev.json")
         with open(p) as f:

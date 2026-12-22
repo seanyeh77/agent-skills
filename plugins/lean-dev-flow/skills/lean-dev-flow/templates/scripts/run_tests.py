@@ -78,11 +78,11 @@ def contents():
     for n in filter(None, git("-c", "core.quotePath=false", "ls-files", "-z", "-co", "--exclude-standard").split("\0")):
         p, n = os.path.join(ROOT, n), n.rstrip("/")
         link = "link %s " % os.readlink(p) if os.path.islink(p) else ""
-        if os.path.isfile(p):
+        if os.path.isfile(p) and os.access(p, os.R_OK):
             with open(p, "rb") as f:
                 found[n] = link + "%o %s" % (os.stat(p).st_mode & 0o111, hashlib.sha256(f.read()).hexdigest())
-        elif link or os.path.isdir(p):                     # a submodule, a link to a folder: git does not list what is in it,
-            found[n] = link + (os.urandom(8).hex() if os.path.isdir(p) else "")      # so it never counts as unchanged
+        elif link or os.path.exists(p):                    # a submodule, a link to a folder: git does not list what is in it,
+            found[n] = link + (os.urandom(8).hex() if os.path.exists(p) else "")     # so it never counts as unchanged
     return found
 
 
@@ -104,7 +104,7 @@ def copy(suite, files, links, to):
                 old = os.readlink(p)
                 os.symlink(to + old[len(ROOT):] if old.startswith(ROOT + "/") else old, q)
             else:
-                (shutil.copytree if os.path.isdir(p) else shutil.copy2)(p, q)
+                shutil.copytree(p, q, symlinks=True) if os.path.isdir(p) else shutil.copy2(p, q)
     for n in links:
         if os.path.isdir(os.path.join(ROOT, n)):
             os.makedirs(os.path.dirname(os.path.join(to, n)), exist_ok=True)
@@ -246,7 +246,7 @@ def main():
     files, kept, keys = contents(), os.path.join(shared, "dev-tests-passed"), {}
     for s in suites:
         if "reads" in s and (not s["reads"] or not isinstance(s["reads"], list) or [w for w in s["reads"] if not w or not any(reads(n, [w]) for n in files)]):
-            sys.exit('dev.json: "reads" of %s must be a list, each entry a file or folder that git does not ignore: %s' % (s["name"], s["reads"]))
+            sys.exit('dev.json: "reads" of %s must be a list, each entry a file or folder that git does not ignore (a submodule or a linked folder: itself, not what is in it): %s' % (s["name"], s["reads"]))
     if any("reads" in s for s in suites):
         tools = [subprocess.run(["bash", "-o", "pipefail", "-ec", c], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace") for c in conf["tools"]]
         for t in (t for t in tools if t.returncode):
@@ -283,7 +283,7 @@ def main():
             if r and not stopping.is_set():
                 with lock:
                     done.append(r)
-                    for f in [ok_file] + [os.path.join(kept, keys[n]) for n in keys if n == r["name"]]:
+                    for f in [ok_file] + [os.path.join(kept, k) for k in os.listdir(kept) if k.rpartition("-")[0] == r["name"]]:
                         if r["why"] and os.path.exists(f):         # passed before, and now it does not: at once, a Ctrl-C may follow
                             os.remove(f)
                     print("  %-16s %s %4d checks %6.1f s, CPU %5.1f s%s" % (r["name"], "FAIL" if r["why"] else "ok  ", r["n"], r["sec"], r["cpu"],
