@@ -36,7 +36,8 @@
 ## 數字的讀法
 
 ```
-python3 <skill 資料夾>/scripts/session_stats.py [對話紀錄.jsonl] --since 2026-01-31T14:00 --until 2026-01-31T15:00 --git <開工前的分支或 commit>
+python3 <skill 資料夾>/scripts/session_stats.py [對話紀錄.jsonl] --since 2026-01-31T14:00 --until 2026-01-31T15:00
+git log --no-merges --format= --name-only <開工前的 commit>..HEAD | sort | uniq -c | sort -rn | head   # 一直重做的檔案
 ```
 
 不給路徑時，讀目前目錄最新的一份。第一行是載入的外掛版本，跟 repo 不同就是跑了舊版，那次的數字不能拿來評這一版。
@@ -47,9 +48,9 @@ python3 <skill 資料夾>/scripts/session_stats.py [對話紀錄.jsonl] --since 
 | tools | 前景指令在跑 | 最慢的幾個能不能放背景、拆開或變快 |
 | background | 沒事做，在等背景工作 | 有沒有可以同時做的事 |
 | user, after a question | 停在問題上等使用者 | 能不能在工作開始前先問 |
-| context | 對話內容何時超過 15 萬 token | 讀檔能不能交給代理 |
+| context | 有幾次回答時對話內容超過 15 萬 token | 讀檔能不能交給代理 |
 | at once | 代理同時進行的程度，1.0 是完全排隊 | 有沒有互不依賴卻排隊的工作 |
-| reviews of the same file、3 or more commits | 同一個地方一直重做 | 回到設計，拿掉一直出錯的那個判斷 |
+| reviews of the same file、同一個檔案 3 個以上的 commit | 同一個地方一直重做 | 回到設計，拿掉一直出錯的那個判斷 |
 
 紀錄是內部格式，可能隨版本改變；數字和印象不合時抽一段核對。1.10.0 以前的 model 多算了等代理的時間，不能拿來比。
 
