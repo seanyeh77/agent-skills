@@ -11,8 +11,8 @@
 # A review file is review-<first 12 characters of the commit reviewed>.md in the lane folder, and its first three lines are
 # 擋合併 N / 應修 N / 小問題 N, one per line in this order. A new commit in the lane needs a new review, so a fix is reviewed again.
 # review --high marks the lanes as high risk (permissions, money, keys, loss of data): the reviewer plants mistakes of its own,
-# and merge wants line 4 of the review to be 放錯 K/N: N mistakes of its own planted, 3 or more, and K = N of them caught by the
-# tests. --no-review then only passes a commit that comes after one with such a review (a comment changed since).
+# once the report has a line 實跑： (what the real program did), and merge wants line 4 of the review to be 放錯 K/N: N planted,
+# 3 or more, K caught by the tests, the others each an item: 擋合併 if it can do great harm, else 應修 or 小問題. --no-review then only passes a commit that comes after one with such a review (a comment changed since).
 # dev.json at the top of this checkout (every key may be left out): "check" is run by merge once on all its lanes merged
 # together, in a new worktree (after "lane_setup"), before this branch moves. When it fails with two or more lanes, merge looks
 # for the first lane it fails with (half of them at a time, each in a new worktree again), merges the lanes before that one,
@@ -177,7 +177,7 @@ lane $n (work only here)
   report:   $root/$n/report.md (write the hand-back here as well)
 EOF
     echo "  waiting:  $here/bg.sh run NAME COMMAND..., then $here/bg.sh wait NAME (returns when it ends, or after 110 s: wait again); hand back before a command of over 5 minutes"
-    echo "  mutate:   python3 $(cd "$here/../templates/scripts" && pwd -P)/mutate.py --propose FILE... --base ${base:0:12} (it runs on its own copy; do not break the tree by hand: a stale .pyc or build can hide the break)"
+    echo "  mutate:   python3 $(cd "$here/../templates/scripts" && pwd -P)/mutate.py --propose FILE... --base ${base:0:12} (after the real run of your task passed; it runs on its own copy; do not break the tree by hand: a stale .pyc or build can hide the break)"
     [ -z "$plan" ] || echo "  done:     every item under 驗收題目 or Review Focus in $plan answered with a command and its result"
     if [ -n "$setup" ]; then echo "  setup:   ran in this worktree: $setup"; else echo "  setup:   none (no lane_setup in dev.json)"; fi
     if [ -n "$probe" ]; then echo "  probe:   passed: $probe"; else echo "  probe:   none (no lane_probe in dev.json)"; fi
@@ -256,9 +256,9 @@ counts(){ # prints "BLOCK SHOULD MINOR" when the first three lines of review fil
        NR == 3 { exit } END { if (a == "" || b == "" || c == "") exit 1; print a + 0, b + 0, c + 0 }' "$1"
 }
 
-planted(){ # is line 4 of review file $1 放錯 K/N, with N of 3 or more and K = N?
-  [[ $(sed -n 4p "$1") =~ ^放錯(:|：)?\ *([0-9]+)/([0-9]+)\ *$ ]] || return 1
-  [ $((10#${BASH_REMATCH[3]})) -ge 3 ] && [ $((10#${BASH_REMATCH[2]})) -eq $((10#${BASH_REMATCH[3]})) ]
+planted(){ # is line 4 of review file $1 放錯 K/N, with N of 3 or more, and at least N - K items in its first three lines?
+  local c; c=$(counts "$1") && [[ $(sed -n 4p "$1") =~ ^放錯(:|：)?\ *([0-9]+)/([0-9]+)\ *$ ]] || return 1
+  [ $((10#${BASH_REMATCH[3]})) -ge 3 ] && [ $((10#${BASH_REMATCH[2]})) -le $((10#${BASH_REMATCH[3]})) ] && [ $((${c// /+})) -ge $((10#${BASH_REMATCH[3]} - 10#${BASH_REMATCH[2]})) ]
 }
 
 lane_dir(){ local why; ! why=$(bad_name "$1") || die "no lane $1: $why"; [ -d "$root/$1/tree" ] || die "no lane $1"; }
@@ -281,7 +281,8 @@ EOF
   fi
   [ "${1:-}" != --high ] || { high=1; shift; }
   [ $# -gt 0 ] || usage
-  for n in "$@"; do lane_dir "$n"; done
+  for n in "$@"; do lane_dir "$n"
+    [ -z "$high" ] || grep -qE '^[[:space:]]*([-*] *)?\**實跑\**(：|:)\**[[:space:]]*[^[:space:]*]' "$root/$n/report.md" || die "lane $n: $root/$n/report.md has no line 實跑：<the command and what it printed>, or 實跑：無，<why>. Run the real program before anybody plants mistakes"; done
   setup=$(devjson lane_setup) || st=$?; [ "$st" -le 1 ] || exit 1
   for n in "$@"; do
     [ -z "$high" ] || : > "$root/$n/high"
@@ -294,7 +295,7 @@ review lane $n (read only: change nothing in it)
   report:   $root/$n/review-${head:0:12}.md (first three lines, one per line: 擋合併 N, 應修 N, 小問題 N; lane.sh merge reads them)
 EOF
     [ ! -s "$root/$n/plan" ] || echo "  done:     every item under 驗收題目 or Review Focus in $(cat "$root/$n/plan") checked again"
-    [ ! -e "$root/$n/high" ] || echo "  verify:   high risk: plant 3 or more mistakes of your own in this diff, without reading the implementer's list (python3 $(cd "$here/../templates/scripts" && pwd -P)/mutate.py LIST.json --at ${head:0:12}${setup:+ --setup $(printf %q "$setup")}, run in the worktree, the list in $root/$n/tmp: it runs on its own copy of that commit, also while the implementer goes on in the worktree); line 4 of the report: 放錯 K/N (N planted, K caught); one that is not caught is a 擋合併, and K must be N before the merge"
+    [ ! -e "$root/$n/high" ] || echo "  verify:   high risk: plant 3 or more mistakes of your own in this diff, without reading the implementer's list (python3 $(cd "$here/../templates/scripts" && pwd -P)/mutate.py LIST.json --at ${head:0:12}${setup:+ --setup $(printf %q "$setup")}, run in the worktree, the list in $root/$n/tmp: it runs on its own copy of that commit, also while the implementer goes on in the worktree); line 4 of the report: 放錯 K/N (N planted, K caught); each one not caught is an item: 擋合併 if it can lose data, open access, or get money or keys wrong, else 應修 or 小問題"
   done
 }
 
@@ -366,13 +367,13 @@ merge(){
       [ -n "$why" ] || die "lane $n: ${head:0:12} has no review. lane.sh review $n prints the reviewer's brief. Text only, or a fix you read yourself: lane.sh merge --no-review WHY $n"
       f=$root/$n/review-$(last_reviewed "$n" | cut -c1-12).md   # of the newest commit before this one that was reviewed
       [ ! -e "$root/$n/high" ] || { [ -s "$f" ] && c=$(counts "$f") && [ "${c%% *}" = 0 ] && planted "$f"; } \
-        || die "lane $n is high risk: --no-review only lets a commit through that comes after a reviewed one (擋合併 0, 放錯 N/N), as when a comment changed since. This one does not: lane.sh review $n"
+        || die "lane $n is high risk: --no-review only lets a commit through that comes after a reviewed one (擋合併 0, 放錯 K/N), as when a comment changed since. This one does not: lane.sh review $n"
       echo "lane $n: not reviewed ($why)"; bare+=" $n "; continue
     fi
     c=$(counts "$f") || die "lane $n: the first three lines of $f are not 擋合併 N, 應修 N, 小問題 N (one per line)"
     [ "${c%% *}" = 0 ] || die "lane $n: $f has 擋合併 ${c%% *}. Back to the agent that wrote it, then lane.sh review $n again"
     [ ! -e "$root/$n/high" ] || planted "$f" \
-      || die "lane $n is high risk (lane.sh review --high): line 4 of $f must be 放錯 K/N: N, the mistakes the reviewer planted itself, 3 or more; K, those the tests caught, equal to N. For one that is not caught: a test first, then lane.sh review $n again"
+      || die "lane $n is high risk (lane.sh review --high): line 4 of $f must be 放錯 K/N: N, the mistakes the reviewer planted itself, 3 or more; K, those the tests caught; the first three lines count each one not caught (N - K or more items)"
   done
   # All lanes are put together in a new worktree, checked there once, and only then does this branch move: what is checked is
   # what is merged, a failure merges nothing that did not pass, and no lane is touched.

@@ -12,14 +12,15 @@ or through others) or name it in a note there, as in "- Needs: Task 1 (Task 6: a
 The other way round is only printed: a need in the same plan that the Consumes line does not name and that shares no file.
 Notes in brackets are dropped; a short path after a full one (`src/x.ts` after `packages/a/package.json`) is taken as inside
 the same package; `{a,b}` is expanded.
+A task that ends in something that runs says so: "- 實跑：`command` → what it prints" (or Real run:), the real program, not a test. Without one in the first wave nothing is cut.
 Prints the files that two or more tasks change (create or modify), the tasks with no Files or no Needs line, the longest
 chain (the tasks that can only be done one after another), then waves: a task goes in a later wave than the tasks it
 needs and than every earlier task it shares a file with (a folder counts as every file in it); a task with no Files waits
 for all before it in its plan and holds up all after it. Only the tasks of one wave can be done at the same time. Each
 wave is cut into groups of at most --max tasks of one plan, one per agent, with the tasks each group waits for.
 --out DIR writes one file per group (wave-1-group-1.md, ...): its plan up to the first task, then the group's tasks.
-Exit code 1 when a plan has no tasks, a Needs line cannot be read, names no task or goes round in a circle, or a task
-uses a task it does not wait for.
+Exit code 1 when a plan has no tasks, a Needs line cannot be read, names no task or goes round in a circle, a task
+uses a task it does not wait for, or the first wave has no real run.
 """
 import argparse, os, re, sys
 
@@ -27,6 +28,8 @@ TASK = re.compile(r"(?m)^###\s+Task\s+([0-9A-Za-z_]+(?:\.\d+)*|\S).*$")   # 11a 
 FILES = re.compile(r"(?m)^\s*[-*]\s*(Create|Modify|Test)\s*:(.*)$")
 LINE = re.compile(r"(?m)^([ \t]*)[-*]\s*\**(Needs|需要|Consumes)\**\s*[:：](.*(?:\n(?!\1[-*]\s|#|\*\*|\s*$).*)*)")   # up to the next item, heading or empty line
 REF = re.compile(r"Task\s*(\d+(?:\s*[、,，]\s*[1-9]\d*(?![\d.#]))*)(?:\s*[–—-]\s*(\d+))?|([\w.-]+)#(\d+)")   # not the 05 of "Task 3、05 的 x"
+RUN = re.compile(r"(?m)^\s*[-*]\s*\**(?:實跑|Real run)\**\s*[:：]\**\s*`[^`\n]+`[^\n]*?(?:→|->)[ \t]*\S")
+FENCE = re.compile(r"(?ms)^\s*```.*?^\s*```")   # an example in a block of code says nothing about this plan
 NOTE = re.compile(r"[（(][^（）()]*[）)]")
 
 
@@ -195,7 +198,7 @@ def main():
             lines = LINE.findall(body)
             uses[name] = named(" ".join(l for _, k, l in lines if k == "Consumes"), label, labels) - {name}
             said[name] = named(" ".join(l for _, k, l in lines if k != "Consumes"), label, labels)
-            items[-1]["listed"] = any(k == "Consumes" for _, k, _ in lines)
+            items[-1].update(run=bool(RUN.search(FENCE.sub("", body))), listed=any(k == "Consumes" for _, k, _ in lines))
 
     users = {}
     for t in items:
@@ -232,6 +235,12 @@ def main():
         chain.insert(0, last[chain[0]])
     print("longest chain: %d of %d tasks: %s" % (len(chain), len(items), " > ".join(chain)))
     print("  however many agents, it takes the time of these one after another: ask of each > whether it is real")
+    dry = [w for w in range(1, max(wave.values()) + 1) if not any(t["run"] for t in items if wave[t["name"]] == w)]
+    if 1 in dry:
+        sys.exit("no real run in the first wave (%s): nothing is cut. Cut the plan along one path that runs, however thin, not by part, and end\n  a task of the first wave with: - 實跑：`command` → what it prints (the real program, not a test)" % ", ".join(t["name"] for t in items if wave[t["name"]] == 1))
+    print("waves without a real run (what they add is not proven until a later one): " + (", ".join(map(str, dry)) or "none"))
+    if not all(re.search(r"(?m)^\s*(?:[-*]\s*)?\**額度到上限\**[ \t]*[:：]\**[ \t]*(繼續|關鍵路徑|等重置)[ \t]*(?:[（(。].*)?$", FENCE.sub("", h)) for h in heads.values()):   # hooks/dispatch_guard.py reads it
+        print("no line 額度到上限：繼續, 關鍵路徑 or 等重置 before the first task: ask with the design, or a full quota stops the work to ask")
     out = []
     for w in range(1, max(wave.values()) + 1):
         print("wave %d: %s" % (w, ", ".join(t["name"] for t in items if wave[t["name"]] == w)))
@@ -251,7 +260,7 @@ def main():
         for w, g, label, group in out:
             with open(os.path.join(a.out, "wave-%d-group-%d.md" % (w, g)), "w", encoding="utf-8") as f:
                 f.write(heads[label].rstrip() + "\n\n" + "\n".join(t["body"] for t in group))
-        print("written to %s: start a group as soon as the tasks after its \"after:\" are merged, not when the whole wave is" % a.out)
+        print("written to %s: start a group as soon as the tasks after its \"after:\" are merged and their real run passed, not when the whole wave is" % a.out)
     return 0
 
 

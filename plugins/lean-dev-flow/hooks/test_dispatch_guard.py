@@ -89,6 +89,42 @@ class Dispatch(unittest.TestCase):
         self.usage(89, seven=89)                                                 # the Fable line (99%) is not read
         self.assertNotEqual(self.call()[0], "deny")
 
+    def test_a_full_quota_follows_the_answer_in_the_plan(self):
+        lane = os.path.join(self.dir, "lane")
+        os.makedirs(lane + "/tree")
+        brief = "lane x\n  worktree: %s/tree\n  branch:   lane-x\n  report:   %s/report.md\n" % (lane, lane)
+        plan = os.path.join(self.dir, "計畫 1.md")
+        with open(lane + "/plan", "w") as f:
+            f.write(plan + "\n")
+        def ask(line, used):
+            with open(plan, "w") as f:
+                f.write("# Plan\n\n%s\n\n### Task 1: x\n" % line)
+            self.usage(used)
+            return self.call(prompt=brief)
+        self.assertEqual(ask("- 額度到上限：繼續", 95), (None, ""))
+        what, said = ask("**額度到上限**：關鍵路徑（12-22 同意）", 95)
+        self.assertEqual(what, "say")
+        self.assertIn("longest chain", said)
+        what, said = ask("- 額度到上限：等重置", 95)
+        self.assertEqual(what, "deny")
+        self.assertIn("不用再問", said)
+        for line in ("", "- 額度到上限：", "- 額度到上限：繼續／關鍵路徑／等重置", "- 額度到上限：繼續或等重置", "- 額度到上限：看情況", "本計畫的額度到上限：繼續",
+                     "```\n額度到上限：繼續\n```", "- 額度到上限：繼續\n- 額度到上限：等重置"):   # no answer: as before
+            what, said = ask(line, 95)
+            self.assertEqual(what, "deny", line)
+            self.assertIn("告訴使用者", said, line)
+        for line in ("- 額度到上限：繼續", "- 額度到上限：關鍵路徑"):                # nothing left: an agent would only be cut off
+            self.assertEqual(ask(line, 100)[0], "deny", line)
+        self.assertEqual(ask("```\n額度到上限：繼續\n```\n- 額度到上限：等重置", 95)[0], "deny")
+        self.assertEqual(ask("```\n額度到上限：等重置\n```\n- 額度到上限：繼續", 95), (None, ""))
+        self.assertIn("照使用者選的「等重置」", ask("- 額度到上限：等重置", 80)[1])
+        with open(plan, "wb") as f:
+            f.write(b"\xff\xfe")                                                 # cannot be read: no answer
+        self.usage(95)
+        self.assertEqual(self.call(prompt=brief)[0], "deny")
+        os.remove(plan)
+        self.assertEqual(self.call(prompt=brief)[0], "deny")
+
     def test_usage_warning_once(self):
         self.usage(80)
         what, said = self.call()

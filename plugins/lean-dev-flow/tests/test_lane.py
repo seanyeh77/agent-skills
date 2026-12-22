@@ -443,10 +443,20 @@ class Lane(unittest.TestCase):
         self.dev({"decisions": "docs/decisions/"})
         self.new("main a")
 
+    def ran(self, lane):
+        with open(lane["report"].split(" (")[0], "w") as f:
+            f.write("done\n- **實跑**：`app up` → healthy\n")
+
     def test_a_lane_of_high_risk_needs_mistakes_planted_by_the_reviewer(self):
         a, b = self.new("main a b")
         self.work(a)
         self.work(b, "g")
+        for text in ("", "實跑：\n", "還沒實跑：x\n", "實跑：\r\n", "- **實跑：**\n"):              # nobody plants mistakes in what never ran
+            with open(a["report"].split(" (")[0], "w") as f:
+                f.write(text)
+            self.assertIn("has no line 實跑", self.sh('bash "$LANE" review --high a', 1), text)
+            self.assertFalse(os.path.exists(os.path.dirname(a["worktree"]) + "/high"))
+        self.ran(a)
         out = self.sh('bash "$LANE" review --high a')
         self.assertRegex(out, r"(?m)^  verify: +high risk: plant 3 or more mistakes of your own")
         head = self.sh("git rev-parse lane-a")[:12]
@@ -457,7 +467,7 @@ class Lane(unittest.TestCase):
         self.assertNotIn("verify:", self.sh('bash "$LANE" review b'))
         self.reviewed(b, name="lane-b")
         review = self.reviewed(a)
-        for line in ("", "放錯 0/0", "放錯 2", "抓到 3/3", "放錯 2/2", "放錯 0/3", "放錯 2/3", "放錯 4/3", "放錯 3/3 個"):
+        for line in ("", "放錯 0/0", "放錯 2", "抓到 3/3", "放錯 2/2", "放錯 0/3", "放錯 2/3", "放錯 4/3", "放錯 3/3 個"):   # 2/3: one not caught, and no item says so
             with open(review, "w") as f:
                 f.write("擋合併 0\n應修 0\n小問題 0\n%s\n" % line)
             self.assertIn("lane a is high risk", self.sh('bash "$LANE" merge a b', 1), line)
@@ -479,11 +489,18 @@ class Lane(unittest.TestCase):
         self.sh('bash "$LANE" merge --no-review "a comment" a')
         c, = self.new("main c")                                 # the review of the head itself: K = N lets it in
         self.work(c, "h")
+        self.ran(c)
         self.sh('bash "$LANE" review --high c')
         self.reviewed(c, name="lane-c")
         self.assertIn("lane c is high risk", self.sh('bash "$LANE" merge c', 1))
         with open(self.reviewed(c, name="lane-c"), "w") as f:
-            f.write("擋合併 0\n應修 0\n小問題 0\n放錯 4/4\n")
+            f.write("擋合併 1\n應修 0\n小問題 0\n放錯 3/4\n")
+        self.assertIn("擋合併 1", self.sh('bash "$LANE" merge c', 1))      # one that does great harm
+        with open(self.reviewed(c, name="lane-c"), "w") as f:
+            f.write("擋合併 0\n應修 1\n小問題 0\n放錯 2/4\n")
+        self.assertIn("lane c is high risk", self.sh('bash "$LANE" merge c', 1))   # two not caught, one item
+        with open(self.reviewed(c, name="lane-c"), "w") as f:
+            f.write("擋合併 0\n應修 1\n小問題 1\n放錯 2/4\n")                    # small ones, each an item
         self.sh('bash "$LANE" merge c')
 
     def test_a_failed_setup_stops_the_merge_and_setup_can_copy_from_this_checkout(self):

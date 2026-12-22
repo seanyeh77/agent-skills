@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """python3 test_plan_slice.py: which strings are files, shared files, waves (a change after the create) and one file per group."""
-import os, subprocess, sys, tempfile, unittest
+import os, re, subprocess, sys, tempfile, unittest
 os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "lean-dev-flow", "scripts", "plan_slice.py")
@@ -145,7 +145,9 @@ SHORT = """# Plan
 
 
 class Slice(unittest.TestCase):
-    def run_(self, text, *args, want=0):
+    def run_(self, text, *args, want=0, real=True):
+        if real:   # every task ends in a real run, except in the tests about it
+            text = re.sub(r"(?m)^(### Task .*)$", r"\1\n- 實跑：`app up` → healthy", text)
         with tempfile.TemporaryDirectory() as d:
             with open(d + "/plan.md", "w") as f:
                 f.write(text)
@@ -186,6 +188,25 @@ class Slice(unittest.TestCase):
         last = files["wave-2-group-1.md"]
         self.assertIn("### Task 5", last)
         self.assertNotIn("Not part of task 5", last)
+
+    def test_a_first_wave_without_a_real_run_is_not_cut(self):
+        def plan(first="", second="", head=""):
+            return "# Plan\n\n%s\n" % head + self.task(1, "none") + first + "\n" + self.task(2, "none") + "\n" + self.task(3, "Task 1") + second + "\n"
+        good = "- 實跑：`docker compose up -d` → prints the address"
+        for bad in ("", "- 實跑：", "- 實跑：`app up`", "- 實跑：app up → healthy", "- 實跑：`app up` →\n\nSteps", "Run: `pytest` → ok", "- Run: `pytest` → ok", "```\n- 實跑：`a` → b\n```"):
+            out, files = self.run_(plan(bad, good), "--out", "out", want=1, real=False)
+            self.assertNotIn("wave 1:", out, bad)
+            self.assertEqual(files, {}, bad)
+        for ok in (good, "- **實跑**：`a`（空資料夾） → b", "- Real run: `a` -> b"):
+            out, _ = self.run_(plan(ok), real=False)
+            self.assertIn("waves without a real run (what they add is not proven until a later one): 2\n", out, ok)
+        out, _ = self.run_(plan(good, good), real=False)
+        self.assertIn("until a later one): none\n", out)
+        said = "no line 額度到上限"
+        self.assertIn(said, out)
+        for no in ("- 額度到上限：繼續／關鍵路徑／等重置", "本計畫的額度到上限：繼續", "```\n額度到上限：繼續\n```"):   # the form, a sentence, an example
+            self.assertIn(said, self.run_(plan(good, head=no), real=False)[0], no)
+        self.assertNotIn(said, self.run_(plan(good, head="- 額度到上限：繼續（12-22 同意）"), real=False)[0])
 
     def test_no_tasks(self):
         self.run_("# Plan\n\nnothing\n", want=1)
@@ -320,13 +341,14 @@ class Slice(unittest.TestCase):
 
     def test_several_plans_wait_for_tasks_not_for_whole_plans(self):
         with tempfile.TemporaryDirectory() as d:
-            for name, text in (("x-06-api", self.task(1, "none", "api/a.ts") + self.task(2, "Task 1", "api/b.ts")),
+            for name, text in (("x-06-api", self.task(1, "none", "api/a.ts") + "- 實跑：`a` → b\n\n" + self.task(2, "Task 1", "api/b.ts")),
                                ("x-07-web", self.task(1, "none", "web/a.ts") + self.task(2, "Task 1, api#2", "web/b.ts"))):
                 with open("%s/%s.md" % (d, name), "w") as f:
-                    f.write("# %s\n\n%s" % (name, text))
+                    f.write("# %s\n\n%s%s" % (name, "額度到上限：繼續\n\n" if "web" in name else "", text))
             args = [sys.executable, SCRIPT, d + "/x-06-api.md", d + "/x-07-web.md"]
             r = subprocess.run([*args, "--out", d + "/out"], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("no line 額度到上限", r.stdout)                                   # one of the two plans has none
             self.assertEqual(self.waves(r.stdout), [["06-api#1", "07-web#1"], ["06-api#2"], ["07-web#2"]])
             self.assertEqual(self.groups(r.stdout)[:2], ["06-api#1", "07-web#1"])       # one agent, one plan
             with open(d + "/out/wave-1-group-2.md") as f:

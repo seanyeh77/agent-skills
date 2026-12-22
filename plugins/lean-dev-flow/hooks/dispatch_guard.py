@@ -3,8 +3,8 @@
 what nobody remembers to check in the middle of the work:
 
   usage     before a builder only (it takes a few seconds): `claude -p /usage`, the same numbers as /usage in a session.
-            90% or more of the 5-hour or weekly window: no new builder (an agent cut off half way costs more than
-            waiting). 75% or more: said once. No answer, or text it cannot read: said once, so it is not silently skipped.
+            90% or more of the 5-hour or weekly window: what the user chose with the design, the line 額度到上限：繼續, 關鍵路徑
+            or 等重置 in the plan of the lane. 等重置, no line, or 100%: no new builder (one cut off half way costs more than waiting). 75% or more: said once. No answer, or text it cannot read: said once, so it is not silently skipped.
   context   300k tokens or more in this conversation: no new builder; finish what runs, `lane.sh status`, hand over.
   brief     an agent of this plugin needs a block that `lane.sh` prints (new, review: the line report:).
 
@@ -54,6 +54,16 @@ def usage():
     return max(map(int, found)) if len(found) == 2 else None
 
 
+def choice(lane):
+    """繼續, 關鍵路徑 or 等重置 from the plan that lane.sh new noted in the lane folder, "" when there is none."""
+    try:
+        with open(lane + "/plan", encoding="utf-8") as p, open(p.read().strip(), encoding="utf-8") as f:
+            said = set(re.findall(r"(?m)^\s*(?:[-*]\s*)?\**額度到上限\**[ \t]*[:：]\**[ \t]*(繼續|關鍵路徑|等重置)[ \t]*(?:[（(。].*)?$", re.sub(r"(?ms)^\s*```.*?^\s*```", "", f.read())))
+            return said.pop() if len(said) == 1 else ""   # two different ones, or the form copied with all three, are no answer
+    except (OSError, ValueError):
+        return ""
+
+
 def once(session, what):
     mark = os.path.join(tempfile.gettempdir(), "lean-dev-flow-said-%d-%s-%s" % (
         os.getuid() if hasattr(os, "getuid") else 0, re.sub(r"[^\w-]", "", session), what))
@@ -79,11 +89,14 @@ def main():
     warn, stop = (float(x) for x in (os.environ.get("LEAN_DEV_FLOW_USAGE") or "75,90").split(","))
     deny, say = [], []
 
-    used = usage() if builds else None
-    if used is not None and used >= stop:
-        deny.append("額度已用 %d%%：不再派新的實作代理（做到一半被切斷比等重置更貴）。讓進行中的做完並提交，跑 `lane.sh status`，告訴使用者重置後接著做。" % used)
+    used, chosen = usage() if builds else None, choice(lane[1]) if builds and lane else ""
+    if used is not None and stop <= used < 100 and chosen in ("繼續", "關鍵路徑"):
+        say += ["額度已用 %d%%，使用者選了只做關鍵路徑：只派 `plan_slice.py` 印的 longest chain 上的 task，其他等重置；不用再問。" % used] * (chosen == "關鍵路徑")
+    elif used is not None and used >= stop:
+        deny.append("額度已用 %d%%：不再派新的實作代理（做到一半被切斷比等重置更貴）。讓進行中的做完並提交，跑 `lane.sh status`，" % used
+                    + ("額度用完怎麼做，計畫裡已有使用者的答案，不用再問：排定重置後自己接著做。" if chosen else "告訴使用者重置後接著做；他要繼續的話，在計畫加一行「額度到上限：繼續」（或關鍵路徑）。"))
     elif used is not None and used >= warn and once(session, "usage"):
-        say.append("額度已用 %d%%：剩下的工作排優先順序，先問使用者要不要等重置；到 %d%% 會擋下新的實作代理。" % (used, stop))
+        say.append("額度已用 %d%%：剩下的工作排優先順序；到 %d%% 時" % (used, stop) + ("照使用者選的「%s」做，不用再問。" % chosen if chosen else "會擋下新的實作代理，先問使用者到時繼續、只做關鍵路徑或等重置，寫進計畫一行「額度到上限：…」。"))
     elif used is None and builds and once(session, "nousage"):
         say.append("讀不到額度（`claude -p /usage` 沒有回答，或印出的格式變了），所以額度快用完時不會擋下新的實作代理。派之前自己跑一次 `claude -p /usage` 看；不要請使用者貼。")
     try:
