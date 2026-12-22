@@ -200,9 +200,10 @@ class Slice(unittest.TestCase):
         for ok in (good, "- **實跑**：`a`（空資料夾） → b", "- Real run: `a` -> b"):
             out, _ = self.run_(plan(ok), real=False)
             self.assertIn("waves without a real run (what they add is not proven until a later one): 2\n", out, ok)
-            self.assertIn("start the group with the real run (Task 1) with the first", out)
-        out, _ = self.run_(plan(good, good), real=False)
+            self.assertIn("start the group with the real run (Task 1) with the first\n", out)
+        out, _ = self.run_(plan(good, good), "--out", "out", real=False)
         self.assertIn("until a later one): none\n", out)
+        self.assertNotIn("實跑過", out)                                # nothing waits for a line in the plan: each merge has the check
         said = "no line 額度到上限"
         self.assertIn(said, out)
         for no in ("- 額度到上限：繼續／關鍵路徑／等重置", "本計畫的額度到上限：繼續", "```\n額度到上限：繼續\n```"):   # the form, a sentence, an example
