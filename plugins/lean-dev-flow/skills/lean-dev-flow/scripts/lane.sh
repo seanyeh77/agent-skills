@@ -432,11 +432,11 @@ merge(){
     n=${c#* }
     echo "$(date -u +%FT%TZ) $c ${SECONDS}s" >> "$root/merges.log"
     [[ $bare != *" ${n% *} "* ]] || echo "$(date -u +%FT%TZ) $n into $into without review: $why" >> "$root/unreviewed.log"
-    f=$(cat "$root/${n% *}/plan" 2>/dev/null) && echo "${c%% *} $f" >> "$root/plans.log" && [ -f "$f" ] && [[ " ${plans[*]} " != *" $f "* ]] && plans+=("$f")
+    f=$(cat "$root/${n% *}/plan" 2>/dev/null) && echo "${c%% *} $f" >> "$root/plans.log" && [ -f "$f" ] && [[ " ${plans[*]-} " != *" $f "* ]] && plans+=("$f")
     [ -z "$nocheck" ] || echo "$(date -u +%FT%TZ) $n into $into without check: $nocheck" >> "$root/unreviewed.log"
     echo "merged ${n% *} into $into (${c:0:9})"
   done
-  for f in "${plans[@]}"; do { ran "$f" || :; } | sed "s|^|not run on the merged result yet, once its task is merged (實跑 in ${f##*/}): |"; done
+  for f in ${plans[@]+"${plans[@]}"}; do { ran "$f" || :; } | sed "s|^|not run on the merged result yet, once its task is merged (實跑 in ${f##*/}): |"; done
   if [ -n "$check" ]; then echo "next: lane.sh rm ${merged[*]:0:$lo}"; else echo "next: run the project's checks, then lane.sh rm $*"; fi
   [ -z "$hi" ]
 }
