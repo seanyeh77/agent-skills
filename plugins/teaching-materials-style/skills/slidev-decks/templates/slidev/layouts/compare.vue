@@ -26,6 +26,7 @@ const clk = useClicks('compare:' + props.left + props.right)
             </template>
           </template>
         </div>
+        <slot name="foot" />
       </div>
     </div>
   </div>

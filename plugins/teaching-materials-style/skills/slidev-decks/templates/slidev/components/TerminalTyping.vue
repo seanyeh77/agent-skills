@@ -36,7 +36,6 @@ function dirAt(i, done) {
 let run = 0
 const reduced = typeof window !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 const wait = (ms) => new Promise((r) => setTimeout(r, reduced ? 0 : ms))
-const caret = '<span class="caret"></span>'
 // Each command may carry its own prompt (p), e.g. inside a container.
 const pOf = (i) => props.cmds[i]?.p ?? props.prompt
 const pAfter = (i) => props.cmds[i]?.after ?? (props.cmds[i + 1] ? pOf(i + 1) : pOf(i))
@@ -55,27 +54,27 @@ async function show(step, animate) {
   const nn = step + props.start
   title.value = props.all ? dirAt(props.cmds.length - 1, true) : nn === 0 ? dirAt(0, false) : dirAt(Math.min(nn, props.cmds.length) - 1, !animate)
   if (props.all) {
-    html.value = props.cmds.map(line).join('') + pr(pAfter(props.cmds.length - 1)) + caret
+    html.value = props.cmds.map(line).join('') + pr(pAfter(props.cmds.length - 1))
     return
   }
   const n = step + props.start
   const from = Math.max(0, n - props.keep)
   const before = props.cmds.slice(from, Math.max(0, n - 1)).map((x, k) => line(x, from + k)).join('')
-  if (n === 0) { html.value = pr(pOf(0)) + caret; return }
+  if (n === 0) { html.value = pr(pOf(0)); return }
   const i = Math.min(n, props.cmds.length) - 1
   const cur = props.cmds[i]
-  if (!animate) { html.value = before + line(cur, i) + pr(pAfter(i)) + caret; return }
+  if (!animate) { html.value = before + line(cur, i) + pr(pAfter(i)); return }
   // 15 ms per character, but long commands finish within about 0.8 s.
   const len = cur.c.length
   const stepChars = Math.max(1, Math.ceil(len / 55))
   for (let k = 0; k <= len + stepChars - 1; k += stepChars) {
     if (id !== run) return
-    html.value = before + pr(pOf(i)) + (hlShell(cur.c.slice(0, Math.min(k, len)))[0] || '') + caret
+    html.value = before + pr(pOf(i)) + (hlShell(cur.c.slice(0, Math.min(k, len)))[0] || '')
     await wait(15)
   }
   await wait(150)
   if (id !== run) return
-  html.value = before + line(cur, i) + pr(pAfter(i)) + caret
+  html.value = before + line(cur, i) + pr(pAfter(i))
   title.value = dirAt(i, true)
 }
 
@@ -125,6 +124,6 @@ watch(clk, (n, o) => show(n, active.value && n === o + 1))
 <template>
   <div ref="root" class="term" :class="{ big, 'no-copy': isPresenter || isPrintMode }">
     <div class="term-bar"><i /><i /><i /><span v-if="title" class="term-dir">{{ title }}</span></div>
-    <pre class="term-body" :style="{ fontSize: size + 'px' }" @mousedown="(e) => e.target.closest?.('.tcp') && e.preventDefault()" @click="copy" v-html="html" />
+    <pre class="term-body" :style="{ fontSize: size + 'px' }" @mousedown="(e) => e.target.closest?.('.tcp') && e.preventDefault()" @click="copy"><span v-html="html" /><span class="caret" /></pre>
   </div>
 </template>

@@ -1,5 +1,6 @@
 <script setup>
 import { useClicks } from '../utils/clicks.js'
+import { texHtml } from '../utils/tex.js'
 
 // Rows reveal their values one per click; the first `keep` columns stay visible from the start.
 // start: clicks already used before this table. hl: highlight the rows revealed last.
@@ -22,11 +23,11 @@ const cur = (i) => props.hl && clk.value - props.start > 0 && i >= upto(clk.valu
 <template>
   <table class="rt">
     <thead>
-      <tr><th v-for="(h, i) in head" :key="i" :class="{ num: num.includes(i) }" v-html="h" /></tr>
+      <tr><th v-for="(h, i) in head" :key="i" :class="{ num: num.includes(i) }" v-html="texHtml(h)" /></tr>
     </thead>
     <tbody>
       <tr v-for="(r, i) in rows" :key="i" :class="{ cur: cur(i) }">
-        <td v-for="(c, j) in r" :key="j" :class="{ num: num.includes(j) }"><div class="rt-in" :class="{ wait: j >= keep && !shown(i) }" v-html="c" /></td>
+        <td v-for="(c, j) in r" :key="j" :class="{ num: num.includes(j) }"><div class="rt-in" :class="{ wait: j >= keep && !shown(i) }" v-html="texHtml(c)" /></td>
       </tr>
     </tbody>
   </table>

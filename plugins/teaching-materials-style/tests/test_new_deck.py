@@ -36,6 +36,25 @@ class Scaffold(unittest.TestCase):
         self.assertEqual(used - own - {"Transition", "Teleport"}, set())
         self.assertTrue(files["styles/index.css"].startswith(b"@import './motion.css';"))
 
+    def test_a_new_deck_has_the_whole_look(self):
+        out = self.run_it("demo")[1]
+        files = self.files()
+        self.assertIn(b"@import './theme.css';", files["styles/index.css"])
+        self.assertLessEqual({"layouts/cover.vue", "layouts/textbook.vue", "slide-top.vue", "utils/split.js"}, set(files))
+        self.assertNotIn("佈景規則", out)
+        self.assertNotIn("找不到 layouts", out)
+
+    def test_a_deck_with_its_own_stylesheet_keeps_its_look(self):
+        for index in ("index.css", "index.ts"):
+            with self.subTest(index):
+                shutil.rmtree(self.root, True)
+                (self.root / "styles").mkdir(parents=True)
+                (self.root / "styles" / index).write_text("")
+                out = self.run_it("demo")[1]
+                self.assertIn("佈景規則", out)
+                self.assertIn("找不到 layouts/cover.vue", out)
+                self.assertFalse({"styles/theme.css", "layouts/section.vue", "slide-top.vue"} & set(self.files()))
+
     def test_nothing_is_overwritten(self):
         self.run_it("demo")
         (self.root / "components" / "Dg.vue").write_text("mine")

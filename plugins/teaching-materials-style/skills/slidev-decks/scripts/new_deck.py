@@ -12,6 +12,8 @@ Creates in <slides_dir>:
   NOTES-<name>.md    notes file skeleton, one section per slide
 and, only where the directory lacks them, the files of templates/slidev/: the view-transition and
 accent-picker wiring, and the components, layouts, utils and styles/motion.css that animate a click.
+A directory with no styles/index.* also gets the Textbook look (templates/slidev/textbook/): the theme,
+the other layouts and what they import. One that has its own stylesheet does not, so its look stays.
 Never overwrites a file: one that is there already and differs from the template is named.
 
 --check validates an OUTLINE file: every row says animated or static, every static has a reason,
@@ -41,8 +43,7 @@ ANIM_HEADER = 'animated'  # the OUTLINE column whose header contains this word
 CHANGES = {'出現': 'appear', '標示': 'mark', '移動': 'move', '成長': 'grow', '數值': 'value', '輸入': 'type'}
 MOVING = {'移動', '成長', '數值', '輸入'}
 PROCESS = ('跟著的例子', '哪次執行', '什麼變成什麼')  # in the headers of the three columns for a process
-THEME = ('github.com/seanyeh77/os-slides 的 slides/styles/index.css（Textbook 佈景；'
-         '元件用到其中的 .sd、.term、.cmp、.fc、.rt 等規則）')
+TEXTBOOK = TEMPLATES / 'textbook'  # the look: laid out like the deck directory
 
 
 def reference_lines(wanted):
@@ -255,13 +256,21 @@ def wiring(root: Path):
         notices.append(f'和 {TEMPLATES} 的版本不同，沒有修改：{"、".join(differ)}。'
                        '範本的元件互相依賴，請比對差異，決定要不要更新。')
     index = root / 'styles' / 'index.css'
-    if not index.exists():
-        create[index] = "@import './motion.css';\n" + ("" if has_vt else "@import './view-transitions.css';\n")
+    themed = bool(re.search(r'\.sd-foot\b', css_txt) and re.search(r'\.rt th\b', css_txt))
+    if not list((root / 'styles').glob('index.*')):
+        for src in sorted(p for p in TEXTBOOK.rglob('*') if p.is_file()):
+            if themed and src.name == 'theme.css':
+                continue  # another stylesheet here has the rules
+            create[root / src.relative_to(TEXTBOOK)] = src
+        create[index] = ("@import './motion.css';\n" + ("" if themed else "@import './theme.css';\n")
+                         + ("" if has_vt else "@import './view-transitions.css';\n"))
+        themed = True
     elif not re.search(r'import[^;\n]*motion\.css', read_all((root / 'styles').glob('index.*'))):
         notices.append(f'{index} 已存在，沒有修改。請在第一行加 @import \'./motion.css\';'
                        '（CSS 的 @import 只能放在其他規則之前）。少了它，每次點擊的變化會沒有漸變，藏起來的文字也會疊在一起。')
-    if not (re.search(r'\.sd-foot\b', css_txt) and re.search(r'\.rt th\b', css_txt)):
-        notices.append(f'styles/ 沒有元件需要的佈景規則：請從這裡複製：{THEME}。')
+    if not themed:
+        notices.append(f'styles/ 沒有元件需要的佈景規則（.sd、.term、.cmp、.fc、.rt 等），既有的樣式沒有修改。要用 Textbook 佈景，'
+                       f'請複製 {TEXTBOOK / "styles" / "theme.css"}，並在 motion.css 之後 @import。')
     if not has_vt:
         create[root / 'styles' / 'view-transitions.css'] = TEMPLATES / 'view-transitions.css'
         if index.exists() and 'view-transitions.css' not in index.read_text(errors='replace'):
@@ -285,9 +294,10 @@ def wiring(root: Path):
     # never overwrite: drop anything that already exists
     create = {p: c for p, c in create.items() if not p.exists()}
     for layout in ('cover', 'textbook'):
-        if not (root / 'layouts' / f'{layout}.vue').exists():
-            notices.append(f'找不到 layouts/{layout}.vue：這個目錄還沒有 Textbook 版型，請從 github.com/seanyeh77/os-slides 的'
-                           ' slides/ 或既有的簡報複製 layouts。')
+        target = root / 'layouts' / f'{layout}.vue'
+        if not target.exists() and target not in create:
+            notices.append(f'找不到 layouts/{layout}.vue：這個目錄還沒有 Textbook 版型，請從 {TEXTBOOK} 複製 layouts/、utils/split.js'
+                           ' 與其他缺少的檔案。')
     if not (root / 'package.json').exists():
         notices.append('找不到 package.json：請先建立 Slidev 專案（@slidev/cli）再建置。')
     return create, notices, scopes, has_nav, has_vt

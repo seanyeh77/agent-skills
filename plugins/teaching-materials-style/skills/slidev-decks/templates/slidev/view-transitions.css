@@ -14,8 +14,9 @@
  * Import after the theme CSS (for example from styles/index.css). */
 
 .tb-chap { view-transition-name: vt-chap; }
-.tb-head, .tb-figure > h1, .tb-rows > h1, .tb-obj > h1, .tb-cover h1 { view-transition-name: vt-title; }
-.tb-main, .tb-center, .rows-list, .tb-obj > ol { view-transition-name: vt-main; }
+.tb-head, .tb-title, .tb-compare > h1, .tb-figure > h1, .tb-focus > h1, .tb-rows > h1, .tb-ref .ref-grid > h1, .tb-quiz > .qz-q,
+.tb-obj > h1, .tb-cover h1, .bento-grid > h1 { view-transition-name: vt-title; }
+.tb-main, .tb-center, .rows-list, .tb-obj > ol, .fc, .def-grid, .st-body, .sec-body, .tb-ref table, .end-body { view-transition-name: vt-main; }
 .tb-note { view-transition-name: vt-note; }
 .tb-progress i { view-transition-name: vt-progress; }
 .tb-foot { view-transition-name: vt-foot; }

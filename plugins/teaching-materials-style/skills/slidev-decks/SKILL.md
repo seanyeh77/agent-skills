@@ -23,7 +23,7 @@ For any deck: lectures and workshops, talks, project and competition reports, pr
 | making a deck in the ui-design-system look | `ui-variant.md`, `wiring.md` |
 
 - Late in a long conversation only the first part of this file is still in view. When you cannot see its last section, Diagrams, read this file again before building or publishing.
-- The theme is `slides/styles/index.css` of github.com/seanyeh77/os-slides: the click components need its rules. Copy it and the other layouts from there. These rules win over older styles.
+- The theme is `styles/theme.css`: the click components need its rules. `new_deck.py` copies it and the layouts into a new deck. These rules win over older styles.
 
 <!-- shared:step-by-step -->
 ## Step by step, or complete from the start (Slidev and PowerPoint)
