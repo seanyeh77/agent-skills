@@ -27,8 +27,9 @@ dev.json. Counts come from pytest, vitest, jest, unittest, node --test and "go t
 about it, this script, the computer and what the commands in "tools" print (versions, installed packages, variables) are as
 they were when it passed --isolated, it is not run again, for a day. The passes are in .git/dev-tests-passed, for all
 worktrees; a new clone has none. Without "reads" it always runs, and so does one that reads a submodule or a linked folder.
-A copy does not show everything that "reads" leaves out (git history, files a suite looks for or ignores), so once a day, and
-after a change in dev.json, --isolated also runs the suite where it is: both have to pass, with the same number of checks.
+A copy does not show all that "reads" leaves out (git history, files a suite looks for or ignores). So once a day, and after a
+change in dev.json, --isolated also runs the suite where it is, after the copy: with the same number of checks. For files that
+passed in a copy in the last 7 days it runs only where it is, and is compared with that pass.
 "links": ignored folders a copy needs, such as web/node_modules; the copy shares them, so what a suite writes there stays.
 A suite slower than "slow_suite" seconds (30) gets a line that says where its time goes and what to do. When this is stopped,
 the suites that were running get their line too, with STOP, and the last line is the same: "...; slowest: NAME 12 s, NAME 3 s".
@@ -79,28 +80,25 @@ def reads(name, wanted):
 
 
 def content(p):
-    link = "link %s " % os.readlink(p) if os.path.islink(p) else ""
-    if os.path.isfile(p) and os.access(p, os.R_OK):
-        return link + "%o %s" % (os.stat(p).st_mode & 0o111, hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest())
+    link = ""
+    with contextlib.suppress(OSError):                     # a suite that runs beside this may remove it meanwhile
+        link = "link %s " % os.readlink(p) if os.path.islink(p) else ""
+        if os.path.isfile(p) and os.access(p, os.R_OK):
+            return link + "%o %s" % (os.stat(p).st_mode & 0o111, hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest())
     return link + (os.urandom(8).hex() if os.path.exists(p) else "")   # what git does not list (a submodule, a linked folder) never counts as unchanged
 
 
-def contents():
-    """{path: hash} of every file that is tracked, or new and not ignored."""
+def contents(wanted=(".",)):
+    """{path: hash} of every file in the folders "wanted" that is tracked, or new and not ignored."""
     names = filter(None, git("-c", "core.quotePath=false", "ls-files", "-z", "-co", "--exclude-standard").split("\0"))
-    return {n.rstrip("/"): content(os.path.join(ROOT, n)) for n in names if os.path.lexists(os.path.join(ROOT, n))}
+    return {n.rstrip("/"): content(os.path.join(ROOT, n)) for n in names if reads(n.rstrip("/"), wanted) and os.path.lexists(os.path.join(ROOT, n))}
 
 
 def lead_back(links):
     """Where links in the folders "links" lead to in this repository (npm and pnpm workspaces): a copy reads the real files there."""
-    top, found = os.path.realpath(ROOT), set()
-    for d, dirs, names in (x for n in links for x in os.walk(os.path.join(ROOT, n))):
-        for p in (os.path.join(d, x) for x in dirs + names):
-            if os.path.islink(p) and os.path.exists(p):
-                to = os.path.relpath(os.path.realpath(p), top)
-                if to.split("/")[0] != ".." and not reads(to, links):
-                    found.add(to)
-    return sorted(found)
+    paths = (os.path.join(d, x) for n in links for d, dirs, names in os.walk(os.path.join(ROOT, n)) for x in dirs + names)
+    found = {os.path.relpath(os.path.realpath(p), os.path.realpath(ROOT)) for p in paths if os.path.islink(p) and os.path.exists(p)}
+    return sorted(to for to in found if to.split("/")[0] != ".." and not reads(to, links))
 
 
 def declared(suite, conf):
@@ -120,7 +118,9 @@ def copy(suite, files, links, back, to):
     """Makes the copy. True: a file is not as it was when this began."""
     missing, moved = [n for n in back if not reads(n, suite["reads"])], False
     if missing:
-        raise OSError('a link in a folder of "links" (dev.json) leads to %s, so a copy would read it unseen: add it to "reads"' % ", ".join(missing))
+        what = ["%s (%s)" % (n, 'git ignores it: add its folder to "links"' if git("check-ignore", n) else 'add it to "reads"') for n in missing[:3]]
+        raise OSError('links in the folders of "links" (dev.json) lead to files that a copy would read unseen: %s%s'
+                      % (", ".join(what), " and %d more" % (len(missing) - 3) if len(missing) > 3 else ""))
     for n in files:
         if reads(n, suite["reads"]):
             os.makedirs(os.path.dirname(os.path.join(to, n)), exist_ok=True)
@@ -211,8 +211,7 @@ def run_in(tmp, suite, limit, logs, only=None):
                 time.sleep(0.02)
         stop(p.pid)                                        # also a server the suite left behind
         p.wait()
-    with lock:
-        running.pop(p.pid, None)
+    running.pop(p.pid, None)
     text = pathlib.Path(path).read_text(errors="replace")
     sums = summaries(text, suite.get("checks"))
     if not why and any(bad for _, bad in sums):
@@ -272,32 +271,34 @@ def main():
         tools = [t.stdout + (os.urandom(8).hex() if t.returncode else "") for t in tools]
         keys = {s["name"]: key(s, conf, files, tools) for s in suites if "reads" in s}
     os.makedirs(kept, exist_ok=True)
+    ages, passed = {}, {}
     for f in os.listdir(kept):
         with contextlib.suppress(FileNotFoundError):               # another run was faster
-            if time.time() - os.stat(os.path.join(kept, f)).st_mtime > DAY:
+            ages[f] = time.time() - os.stat(os.path.join(kept, f)).st_mtime
+            if abs(ages[f]) > 7 * DAY:
                 os.remove(os.path.join(kept, f))
-    # A record is the pass of a copy, named by key(). Next to it: declared() + ".place", it passed where it is and in a copy, with as
-    # many checks; key() + ".differ", it did not with as many, so with these files it fails.
-    passed, known = {}, {s["name"] for s in suites if s["name"] in keys and os.path.exists(os.path.join(kept, declared(s, conf) + ".place"))}
+    today = lambda f: 0 <= ages.get(f, -1) <= DAY                  # less than 0: the clock was wrong, so it counts as old
+    # A record is named by key() and has the number of checks that passed in a copy. The mark next to it, declared() + ".place", says
+    # when the suite last passed where it is with as many checks as in a copy, whatever its files were.
+    marks = {s["name"]: declared(s, conf) + ".place" for s in suites if "reads" in s}
     for n, k in keys.items():
         with contextlib.suppress(OSError, ValueError):             # none, or cut short
             passed[n] = int(pathlib.Path(kept, k).read_text())
-    same = {} if a.force else {n: passed[n] for n in keys if n in passed and n in known}
-    if not a.force:
-        for why, which in (
-                ("not run, same files as when they passed --isolated (--force runs them)", same),
-                ('run every time, no "reads" in dev.json', [s["name"] for s in suites if "reads" not in s]),
-                ("run, their files or tools changed since they passed --isolated", [n for n in keys if n in known and n not in same]),
-                ("run, as they are now in dev.json they have not passed --isolated both here and in a copy within a day", [n for n in keys if n not in known])):
-            if which:
-                print("  %s: %s" % (why, ", ".join(which)))
+    known = {n for n in marks if today(marks[n])}
+    same = {n: passed[n] for n in passed if n in known and today(keys[n]) and not a.force}
+    for why, which in (
+            ("not run, same files as when they passed --isolated (--force runs them)", same),
+            ('run every time, no "reads" in dev.json', [s["name"] for s in suites if "reads" not in s and not a.force]),
+            ("run where they are, as once a day: same files as when they passed --isolated", [n for n in passed if n not in same and not a.force]),
+            ("run, their files or tools changed since they passed --isolated", [n for n in known if n not in passed and not a.force]),
+            ("run, as they are now in dev.json they have not passed --isolated within a day", [n for n in keys if n not in passed and n not in known and not a.force]),
+            ("no pass of --isolated with these files, so nothing to compare the number of checks with", [n for n in keys if n not in passed and a.force and not a.isolated])):
+        if which:
+            print("  %s: %s" % (why, ", ".join(which)))
     if not a.only and os.path.exists(ok_file):
         os.remove(ok_file)                                         # from here on only a new pass counts
-    todo = []                                                      # (suite, in a copy?)
-    for s in (s for s in suites if s["name"] not in same):
-        n = s["name"]
-        todo += [(s, True)] * (a.isolated and n in keys and (a.force or n not in passed)) + [(s, False)] * (not a.isolated or n not in known)
-    done, planned, t0 = {}, [(s["name"], copied) for s, copied in todo], time.monotonic()
+    todo = [s for s in suites if s["name"] not in same]
+    done, t0 = {}, time.monotonic()
     only = (files, conf.get("links", []), lead_back(conf.get("links", [])) if a.isolated else [])
 
     def worker():
@@ -305,25 +306,34 @@ def main():
             with lock:
                 if not todo:
                     return
-                s, copied = todo.pop(0)
-            n = s["name"]
-            r = run(s, s.get("timeout", conf.get("suite_timeout", 600)), logs, only if copied else None)
+                s = todo.pop(0)
+            n, runs = s["name"], []
+            copied = a.isolated and n in keys and (a.force or n not in passed)
+            here = not copied or n not in known
+            for where in [only] * copied + [None] * here:          # one after the other: a suite may have a port or a database of its own
+                runs.append(run(s, s.get("timeout", conf.get("suite_timeout", 600)), logs, where))
+                if runs[-1]["why"]:
+                    break
+            r = {**runs[-1], "sec": sum(x["sec"] for x in runs), "cpu": sum(x["cpu"] for x in runs)}
+            there, cut = runs[0]["n"] if copied else passed.get(n, r["n"]), stopping.is_set() and r["why"]
+            if not r["why"] and r["n"] != there:
+                r["why"] = '%d checks here, %d in a copy with only its "reads": it skips or does not find what they leave out' % (r["n"], there)
             with lock:
-                cut, r["hint"], twin = stopping.is_set() and r["why"], copied and r["why"] and not stopping.is_set(), done.get((n, not copied))
-                if n in keys and not r["why"]:
-                    differ, other = os.path.join(kept, keys[n] + ".differ"), twin["n"] if twin and not twin["why"] else r["n"] if copied else passed.get(n, r["n"])
-                    if other != r["n"] or os.path.exists(differ):
-                        pathlib.Path(differ).touch()
-                        r["why"] = 'not as many checks here (%d) as in a copy with only its "reads" (%d): it skips or does not find what they leave out; ' \
-                                   "fails until its files or dev.json change" % ((other, r["n"]) if copied else (r["n"], other))
-                done[n, copied] = r
+                done[n] = r
                 if r["why"] and not cut:                           # passed before, and now it does not: at once, a Ctrl-C may follow
-                    for f in [ok_file] + [os.path.join(kept, k) for k in os.listdir(kept) if k.rpartition("-")[0] == n and not k.endswith(".differ")]:
+                    for f in [ok_file] + [os.path.join(kept, k) for k in os.listdir(kept) if k.rpartition("-")[0] == n]:
                         pathlib.Path(f).unlink(missing_ok=True)
                 print("  %-16s %s %4d checks %6.1f s, CPU %5.1f s%s" % (n, "STOP" if cut else "FAIL" if r["why"] else "ok  ", r["n"], r["sec"], r["cpu"],
-                                                                       "".join("  " + x for x in ("in a copy" * copied, r["why"]) if x)), flush=True)
-                if r["sec"] > s.get("slow_suite", conf.get("slow_suite", 30)):
-                    print("    slow: " + advice(s, r["sec"], r["cpu"]), flush=True)
+                                                                       "".join("  " + x for x in ("in a copy" * copied + ", then here" * (len(runs) > 1), r["why"]) if x)), flush=True)
+                if runs[-1]["why"] and copied and len(runs) == 1 and not cut:
+                    print('    it had only the files in its "reads" (dev.json): if a file is missing below, add it there', flush=True)
+                if runs[-1]["sec"] > s.get("slow_suite", conf.get("slow_suite", 30)):
+                    print("    slow: " + advice(s, runs[-1]["sec"], runs[-1]["cpu"]), flush=True)
+            # At once, so that a check that is stopped goes on from here next time. What changed under the suite while it ran does not count
+            if not r["why"] and (copied or n in passed) and not runs[0]["moved"] and key(s, conf, contents(s["reads"]), tools) == keys[n]:
+                pathlib.Path(kept, keys[n]).write_text(str(r["n"]))
+                if here:
+                    pathlib.Path(kept, marks[n]).touch()
 
     def interrupted(sig, _frame):
         for x in SIGNALS:                                          # a second Ctrl-C must not stop the cleaning up
@@ -345,24 +355,14 @@ def main():
             stop(g)
         for t in threads:
             t.join()
-        sec, total = time.monotonic() - t0, sum({**same, **{n: r["n"] for (n, _), r in done.items()}}.values())
-        bad = list(dict.fromkeys([n for (n, _), r in done.items() if r["why"]] + sorted(n for n, copied in planned if (n, copied) not in done)))
-        for (n, _), r in done.items():
+        sec, total = time.monotonic() - t0, sum(r["n"] for r in done.values()) + sum(same.values())
+        bad = [n for n in done if done[n]["why"]] + sorted({s["name"] for s in suites} - set(done) - set(same))
+        for n, r in done.items():
             if r["why"]:
                 print("\n--- %s: the end of %s" % (n, r["log"]), *r["text"].splitlines()[-25:], sep="\n")
-        if any(r["hint"] for r in done.values()):
-            print('In a copy with only the files in its "reads" (dev.json): if a file is missing above, add it there')
-        slowest = ", ".join("%s %.0f s" % (n, r["sec"]) for (n, _), r in sorted(done.items(), key=lambda x: -x[1]["sec"])[:3])
+        slowest = ", ".join("%s %.0f s" % (n, done[n]["sec"]) for n in sorted(done, key=lambda n: -done[n]["sec"])[:3])
         print("%s: %d checks in %.0f s%s%s" % ("stopped" if sys.exc_info()[0] else "FAILED" if bad else "passed", total, sec,
                                                ", problems in " + ", ".join(bad) if bad else "", "; slowest: " + slowest if slowest else ""), flush=True)
-    now = contents()                                               # what changed under a suite while it ran does not count
-    for s in (s for s in suites if s["name"] in keys and s["name"] not in bad):
-        n, copied, here = s["name"], done.get((s["name"], True)), done.get((s["name"], False))
-        if key(s, conf, now, tools) == keys[n] and not (copied and copied["moved"]):
-            if copied:
-                pathlib.Path(kept, keys[n]).write_text(str(copied["n"]))
-            if here and (copied or n in passed):
-                pathlib.Path(kept, declared(s, conf) + ".place").touch()
     if not a.only:
         if not bad and total < conf.get("min_checks", 1):
             print("FAILED: at least %d checks expected (min_checks in dev.json)%s" % (conf["min_checks"], GUIDE))
