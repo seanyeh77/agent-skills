@@ -14,11 +14,14 @@ class Lane(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.top, True)
         self.addCleanup(self.quiet, True)   # before the folder goes: a check outlives the command that started it
         self.repo = self.top + "/my app"
+        os.mkdir(self.top + "/bin")
+        self.docker("exit 1\n")   # status asks docker: never the one of this computer
+        self.env = {**ENV, "LANE_ROOT": self.top + "/lanes", "PATH": self.top + "/bin:" + os.environ["PATH"]}
         os.makedirs(self.repo + "/node_modules/x")
         self.sh("echo 1 > node_modules/x/i.js; echo node_modules/ > .gitignore; git init -q -b main && git add -A && git commit -qm base")
 
     def sh(self, cmd, want=0, cwd=None):
-        r = subprocess.run(cmd, shell=True, cwd=cwd or self.repo, env={**ENV, "LANE_ROOT": self.top + "/lanes", "LANE": LANE},
+        r = subprocess.run(cmd, shell=True, cwd=cwd or self.repo, env={**self.env, "LANE": LANE},
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, want, cmd + "\n" + r.stdout + r.stderr)
         return r.stdout + r.stderr
@@ -27,7 +30,7 @@ class Lane(unittest.TestCase):
         """lane.sh ARGS beside the test; said() is what it printed so far"""
         path = "%s/said-%d" % (self.top, len(glob.glob(self.top + "/said-*")))
         with open(path, "w") as f:
-            p = subprocess.Popen(["bash", LANE] + args.split(), cwd=cwd or self.repo, env={**ENV, "LANE_ROOT": self.top + "/lanes", **env},
+            p = subprocess.Popen(["bash", LANE] + args.split(), cwd=cwd or self.repo, env={**self.env, **env},
                                  stdout=f, stderr=subprocess.STDOUT, start_new_session=True,
                                  preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))   # ignored when these tests run in the background
         self.addCleanup(lambda: p.poll() is not None or (p.kill(), p.wait()))
@@ -289,40 +292,79 @@ class Lane(unittest.TestCase):
         self.sh('bash "$LANE" rm a')
         self.assertNotRegex(self.sh('bash "$LANE" status'), r"(?m)^a ")
 
-    def test_status_names_what_piles_up(self):
-        bin = os.path.join(self.repo, "..", "fake")
-        os.makedirs(bin)
-        def docker(cache, *tags):
-            with open(bin + "/docker", "w") as f:
-                f.write("#!/bin/sh\ncase $1 in system) printf 'Images 9GB (1%%%%)\\nBuild Cache %s\\n';; images) [ \"$2\" = app ] && printf '%s';; esac\n" % (cache, "".join("app:%s\\n" % t for t in tags)))
-            os.chmod(bin + "/docker", 0o755)
-        status = lambda: (self.sh('PATH="%s:$PATH" bash "$LANE" status' % bin).split("piled up:\n") + [""])[1]
-        docker("1.9GB")
+    def docker(self, does):
+        """a docker for this test only: DOES is its shell script"""
+        with open(self.top + "/bin/docker", "w") as f:
+            f.write("#!/bin/sh\n" + does)
+        os.chmod(self.top + "/bin/docker", 0o755)
+
+    def piled(self):
+        return (self.sh('bash "$LANE" status').split("piled up:\n") + [""])[1].split("saved to ")[0]
+
+    def commit(self, branch, start=""):
+        self.sh("git checkout -q -b '%s' %s && git commit -q --allow-empty -m '%s'" % (branch, start, branch))
+
+    def test_status_names_merged_branches(self):
         self.sh("git branch started")                                               # somebody may just have begun
-        self.sh("git checkout -q -b 'done;x' && git commit -q --allow-empty -m d && git checkout -q -b open && git commit -q --allow-empty -m o && git checkout -q main && git merge -q 'done;x'")
-        self.assertEqual(status().splitlines()[0], "  merged branches: git branch -d -- done\\;x")
-        self.assertNotIn("build cache", status())
-        self.sh("git branch -d -- done\\;x && git worktree add -q -b side ../side && git -C ../side commit -q --allow-empty -m s && git merge -q side")
-        self.assertNotIn("side", status())                                          # in use
-        self.sh("git checkout -q open")
-        self.assertNotIn("main", status())
-        self.sh("git branch team/trunk main && git checkout -q team/trunk && git commit -q --allow-empty -m t && git checkout -q -b next")
-        self.assertIn(" team/trunk", status())
-        self.sh("git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/team/trunk")
-        self.assertNotIn("trunk", status())                                         # what everybody works from
-        self.sh("git checkout -q main && rm -r ../side")
-        self.assertIn("  worktrees whose folder is gone, 1: git worktree prune\n", status())
-        self.sh("git worktree prune && git branch -d side && seq 100 > CLAUDE.md")
-        self.assertNotIn("CLAUDE.md has", status())
-        self.sh("seq 101 > CLAUDE.md")
-        self.assertIn("  CLAUDE.md has 101 lines", status())
-        docker("2.5GB", "<none>", "new", "before", "old", "older")
-        self.assertNotIn("docker rmi", status())                                    # dev.json names no image
+        self.commit("done;x")
+        self.commit("open")
+        self.sh("git checkout -q main && git merge -q 'done;x' && git tag main open")   # a tag of the same name is not the branch
+        self.assertEqual(self.piled().splitlines(), ["  branches merged into main: git branch -d -- done\\;x"])
+        self.sh("git tag -d main && git branch -d -- 'done;x' && git worktree add -q -b side ../side && git -C ../side commit -q --allow-empty -m s && git merge -q side")
+        self.assertEqual(self.piled(), "")                                          # in use
+        for stays in ("develop", "release/1", "pushed", "gone"):
+            self.commit(stays, "main")
+        self.sh("git checkout -q main && git merge -q -m m develop release/1 pushed gone && git remote add origin . && git update-ref refs/remotes/origin/pushed pushed"
+                " && for b in pushed gone; do git config branch.$b.remote origin && git config branch.$b.merge refs/heads/$b; done")
+        self.assertEqual(self.piled().splitlines(), ["  branches merged into main: git branch -d -- gone"])
+
+    def test_status_asks_the_main_branch_not_this_checkout(self):
+        self.commit("topic")
+        self.sh("git checkout -q --detach")
+        self.assertEqual(self.piled(), "")                                          # in main it is not: deleted, its commits are gone
+        self.commit("team/trunk", "main")
+        self.commit("next")
+        self.assertEqual(self.piled(), "")
+        self.sh("git checkout -q team/trunk && git merge -q next && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/team/trunk && git checkout -q main")
+        self.assertEqual(self.piled().splitlines(), ["  branches merged into team/trunk: git branch -d -- next"])
+        self.sh("git symbolic-ref -d refs/remotes/origin/HEAD && git checkout -q topic && git branch -m main other")
+        self.assertEqual(self.piled(), "")                                          # which one is the main branch? not known
+
+    def test_status_names_worktrees_and_a_long_claude_md(self):
+        self.sh("git worktree add -q --detach '../si de' && git worktree add -q --detach ../b && mv '../si de' ../moved && rm -r ../b && seq 100 > CLAUDE.md")
+        out = self.piled()
+        self.assertIn("  worktrees whose folder is gone: %s/b, %s/si de. Moved: git worktree repair NEW-PLACE. Deleted: git worktree prune" % (self.top, self.top), out)
+        self.assertNotIn("CLAUDE.md has", out)
+        self.sh("git worktree repair ../moved && git worktree prune && seq 101 > CLAUDE.md")
+        self.assertEqual(self.piled().splitlines(), ["  CLAUDE.md has 101 lines, every conversation reads them all: move details to docs/ until it has 100"])
+
+    def test_status_names_build_cache_and_images(self):
+        def docker(cache, *images):
+            self.docker("case $1 in system) printf 'Images 9GB (1%%%%)\\nBuild Cache %s\\n';; images) [ \"$2\" = app ] && printf '%s';; esac\n"
+                        % (cache, "".join("%s app:%s\\n" % tuple(i.split()) for i in images)))
+        docker("1.999GB")
+        self.assertEqual(self.piled(), "")
+        for size in ("2GB", "1.1TB"):
+            docker(size)
+            self.assertIn("  build cache that nothing uses, %s " % size, self.piled())
+        docker("900MB", "9 <none>", "3 latest", "3 v3", "2 v2", "1 v1")
+        self.assertEqual(self.piled(), "")                                          # dev.json names no image
         self.dev({"image": "app"})
-        self.assertIn("  build cache that nothing uses, 2.5GB ", status())
-        self.assertIn("  images older than this version and the one before: docker rmi app:old app:older", status())
+        self.assertEqual(self.piled().splitlines(), ["  more than two images, last built first: app:latest = app:v3, app:v2, app:v1. "
+                         "Keep the one that runs (docker ps) and the one to go back to, docker rmi the rest"])
+        docker("0B", "9 <none>", "3 latest", "3 v3", "2 v2")                       # three names, two images
+        self.assertEqual(self.piled(), "")
+        self.docker("exit 1\n")                                                     # no service: nothing to say
+        self.assertEqual(self.piled(), "")
+        self.docker("[ $1 = system ] || exec sleep 60\necho 'Build Cache 3GB'\n")
+        start = time.monotonic()
+        out = self.piled()
+        self.assertLess(time.monotonic() - start, 30)
+        self.assertIn("  build cache that nothing uses, 3GB ", out)
+        self.assertIn("  docker did not answer within 5 seconds", out)
+        self.docker("")
         self.dev({"image": 3})
-        self.assertIn("(the rest could not be looked at)", status())                # and status goes on
+        self.assertIn("(the rest could not be looked at)", self.piled())            # and status goes on
 
     def test_new_marks_the_repository(self):
         a, = self.new("main a")
@@ -605,7 +647,7 @@ class Lane(unittest.TestCase):
         self.work(a)
         self.reviewed(a)
         self.dev({"check": "true"})
-        os.makedirs(self.top + "/bin")
+        os.makedirs(self.top + "/bin", exist_ok=True)
         with open(self.top + "/bin/python3", "w") as f:                      # as a traceback ends: exit 1
             f.write("#!/bin/sh\necho 'Traceback (most recent call last):' >&2\nexit 1\n")
         os.chmod(self.top + "/bin/python3", 0o755)
@@ -1229,7 +1271,7 @@ class Lane(unittest.TestCase):
 
     def test_a_folder_that_cannot_be_removed_is_told_and_harms_nothing(self):
         a, b = self.two("true")
-        os.makedirs(self.top + "/bin")
+        os.makedirs(self.top + "/bin", exist_ok=True)
         with open(self.top + "/bin/rm", "w") as f:                               # as when a container left files of another user there
             f.write("#!/bin/sh\ncase \"$*\" in */check.*) exit 1 ;; esac\nexec /bin/rm \"$@\"\n")
         os.chmod(self.top + "/bin/rm", 0o755)

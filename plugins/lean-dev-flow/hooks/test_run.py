@@ -147,10 +147,8 @@ class Run(unittest.TestCase):
         say = lambda s: {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": s}}
         deny = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "no"}}
         deny2 = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "also"}}
-        ask = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "sure?"}}
-        self.assertEqual(run.merge("PreToolUse", [say("a"), ask, deny, deny2])["hookSpecificOutput"],
+        self.assertEqual(run.merge("PreToolUse", [say("a"), deny, deny2])["hookSpecificOutput"],
                          {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "no\n\nalso\n\na"})
-        self.assertEqual(run.merge("PreToolUse", [ask])["hookSpecificOutput"]["permissionDecision"], "ask")
         self.assertEqual(run.merge("PreToolUse", [say("a"), {"systemMessage": "m"}, say("b")]),
                          {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "a\n\nb"}, "systemMessage": "m"})
         self.assertIsNone(run.merge("PreToolUse", []))

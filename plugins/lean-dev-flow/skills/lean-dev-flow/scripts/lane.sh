@@ -5,7 +5,7 @@
 #   lane.sh review [--high] NAME...             prints the block for a reviewer's brief: the diff since the last review, the review file; after a fix it also starts the check
 #   lane.sh review --plan FILE NAME             prints the block for a review of a plan before any lane (read only), its report file
 #   lane.sh merge [--no-review WHY] [--no-check WHY] NAME...   merges them here together once each has a review that says 擋合併 0 and the check passed on exactly the merged files; it waits for that check, so run it in the background. Stopped halfway, the same command goes on where it was
-#   lane.sh status                              one line per lane with the next command, its check, files that two or more lanes change, merges without review or by hand; saved as status.md
+#   lane.sh status                              one line per lane with the next command, its check, files that two or more lanes change, merges without review or by hand, what piled up (old branches, build cache); saved as status.md
 # A lane called task-3, or x-task-3-4, does these tasks of its plan: review and merge then print which others can start beside it.
 # --plan names the plan. It must have a section 驗收題目 or Review Focus (the questions the review will ask, written before the work) with
 # at least one item: every block then tells its agent to answer them, so the implementer and the reviewer get the same.
@@ -491,17 +491,28 @@ by_hand(){ # merges of a lane branch into HEAD made since lane.sh keeps merges.l
   done
 }
 hands(){ local c; c=$(by_hand); [ -z "$c" ] || { echo "merged by hand, so neither review nor check was asked for (手動合併，沒經過檢查):"; echo "$c" | sed 's/^/  /'; }; }
-debt(){ # what piles up and nobody sees, a line each with the command that clears it (status prints them, nothing is deleted)
-  local b c image=
-  c=$(git for-each-ref --merged HEAD --format='%(if)%(worktreepath)%(then)%(else)%(refname:short)%(end)' refs/heads | while IFS= read -r b; do
-    case $b in ""|main|master|"$(git symbolic-ref -q refs/remotes/origin/HEAD | sed 's|^refs/remotes/origin/||')") ;; *) [ "$(git reflog show --format=%h "refs/heads/$b" -- | grep -c .)" = 1 ] || printf ' %q' "$b" ;; esac; done)   # 1: only made, somebody may just have started
-  [ -z "$c" ] || echo "merged branches: git branch -d --$c"
-  c=$(git worktree list --porcelain | grep -c '^prunable') || c=0; [ "$c" = 0 ] || echo "worktrees whose folder is gone, $c: git worktree prune"
+docker_(){ python3 -Ic 'import subprocess, sys
+try: sys.exit(subprocess.run(["docker"] + sys.argv[1:], stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode)
+except subprocess.TimeoutExpired: sys.exit(99)' "$@"; } # a docker that hangs must not hang status: 99
+debt(){ # what piles up and nobody sees, a line each with what clears it. status prints them, nothing is deleted; when in doubt it is left out
+  local b c rc=0 image=
+  # merged into the main branch, whatever is checked out here (git branch -d only asks HEAD). Left out: a branch in use, one that is still on a remote,
+  # the usual names of branches that stay, and one whose reflog has a single entry (only made: somebody may just have started)
+  for b in "$(git symbolic-ref -q refs/remotes/origin/HEAD | sed 's|^refs/remotes/origin/||')" main master ""; do [ -z "$b" ] || ! git show-ref -q --verify "refs/heads/$b" || break; done
+  c=$([ -z "$b" ] || git for-each-ref --merged "refs/heads/$b" --format='%(if)%(worktreepath)%(then)%(else)%(refname:lstrip=2) %(upstream:track) %(upstream)%(end)' refs/heads |
+    awk -v top="$b" '(NF == 1 || $2 == "[gone]") && $1 != top && $1 !~ /^(main|master|develop|development|dev|trunk|staging|production|release([\/-].*)?)$/ { print $1 }' |
+    while IFS= read -r b; do [ "$(git reflog show --format=%h "refs/heads/$b" -- | grep -c .)" -le 1 ] || printf ' %q' "$b"; done)
+  [ -z "$c" ] || echo "branches merged into $b: git branch -d --$c"
+  c=$(git worktree list --porcelain | awk '/^worktree / { p = substr($0, 10) } /^prunable/ { printf "%s%s", s, p; s = ", " }')
+  [ -z "$c" ] || echo "worktrees whose folder is gone: $c. Moved: git worktree repair NEW-PLACE. Deleted: git worktree prune (never before the repair, it forgets what was not committed)"
   c=$(awk 'END { print NR }' "$repo/CLAUDE.md" 2>/dev/null) || c=0; [ "$c" -le 100 ] || echo "CLAUDE.md has $c lines, every conversation reads them all: move details to docs/ until it has 100"
   type -P docker > /dev/null || return 0
-  c=$(docker system df --format '{{.Type}} {{.Reclaimable}}' 2>/dev/null | awk '/^Build Cache [0-9.]+GB/ && $3 + 0 >= 2 { print $3 }'); [ -z "$c" ] || echo "build cache that nothing uses, $c (of every project here): docker builder prune -a (the next build is slow)"
-  settings "" image; [ -z "$image" ] || c=$(docker images "$image" --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -v ':<none>$' | tail -n +3 | tr '\n' ' ')   # newest first
-  [ -z "$image" ] || [ -z "$c" ] || echo "images older than this version and the one before: docker rmi $c"
+  c=$(docker_ system df --format '{{.Type}} {{.Reclaimable}}') || rc=$?
+  c=$(awk '/^Build Cache [0-9.]+[GT]B/ && ($3 ~ /TB/ || $3 + 0 >= 2) { print $3 }' <<< "$c"); [ -z "$c" ] || echo "build cache that nothing uses, $c (of every project here): docker builder prune -a (the next build is slow)"
+  settings "" image; [ -z "$image" ] || [ "$rc" = 99 ] || c=$(docker_ images "$image" --format '{{.ID}} {{.Repository}}:{{.Tag}}') || rc=$?
+  [ "$rc" != 99 ] || { echo "docker did not answer within 5 seconds: build cache and images not looked at"; return 0; }
+  [ -z "$image" ] || awk '$2 !~ /:<none>$/ { if (!seen[$1]++) n++; list = list (id == "" ? "" : $1 == id ? " = " : ", ") $2; id = $1 }
+    END { if (n > 2) print "more than two images, last built first: " list ". Keep the one that runs (docker ps) and the one to go back to, docker rmi the rest" }' <<< "$c"
 }
 status(){
   local tree n base head ahead state ask c f log out=$root/status.md
