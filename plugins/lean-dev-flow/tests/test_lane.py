@@ -626,7 +626,7 @@ class Lane(unittest.TestCase):
         self.assertRegex(out, r"(?m)^merged a into main \(%s\)$" % self.head()[:9])
         self.assertIn("\nnext: lane.sh rm a\n", out)
         self.assertRegex(self.last(a), r"^passed: a merged into main, in 0:\d\d$")
-        self.assertRegex(self.read(self.lanes(a) + "/merges.log"), r"^\S+Z %s a %s \d+s\n$" % (self.head(), head))
+        self.assertRegex(self.read(self.lanes(a) + "/merges.log"), r"^\S+Z %s a %s \d+s -\n$" % (self.head(), head))
         self.nothing_left(a, b)
 
     def test_a_merge_that_is_stopped_finds_its_check_again(self):
@@ -830,7 +830,7 @@ class Lane(unittest.TestCase):
         self.assertTrue({"f", "g"} <= set(self.out("files").split()))          # on both together
         self.assertEqual(self.sh("git log --first-parent --format=%s -2").split("\n")[:2], ["Merge lane-b", "Merge lane-a"])
         log = self.read(self.lanes(a) + "/merges.log").splitlines()
-        self.assertEqual([re.sub(r"^\S+Z \w{40} (.*) \d+s$", r"\1", l) for l in log], ["%s %s" % (n, self.sh("git rev-parse lane-" + n)[:12]) for n in "ab"])
+        self.assertEqual([re.sub(r"^\S+Z \w{40} (.*) \d+s -$", r"\1", l) for l in log], ["%s %s" % (n, self.sh("git rev-parse lane-" + n)[:12]) for n in "ab"])
         self.assertIn("next: lane.sh rm a b\n", out)
         self.nothing_left(a, b)
         self.assertNotIn("merged by hand", self.sh('bash "$LANE" status'))
@@ -978,8 +978,8 @@ class Lane(unittest.TestCase):
             f.write("0 passed %d 61 z\n" % time.time())
         out = self.sh('LANE_TICK=0.001 bash "$LANE" merge a', 1)                 # a minute is 60 rounds
         said = re.search(r"lane\.sh: ended after 1 minutes, the most it may take \(check_minutes in dev\.json\)\. The last that passed took 1:01\. "
-                         r"What hangs, or became slow\? (\S+/faster-checks\.md)", out)
-        self.assertTrue(said and os.path.isfile(said.group(1)), out)
+                         r"What hangs, or became slow\? (\S+/faster-checks\.md), 「(.+)」\n", out)
+        self.assertTrue(said and "\n## %s\n" % said.group(2) in self.read(said.group(1)), out)
         pids = self.out("pids").split()
         self.assertEqual(len(pids), 2)
         for pid in pids:
@@ -987,6 +987,169 @@ class Lane(unittest.TestCase):
         self.assertRegex(self.read(self.lanes(a) + "/checked.log"), r"(?m)^\w{40} failed \d+ check-\w{12}\.log a$")
         self.assertNotIn("lane-a", self.sh("git branch --merged main"))
         self.nothing_left(a, b)
+
+    def test_a_check_over_its_minutes_names_its_slowest_step(self):
+        # the lines come from the real run_tests.py: two suites end, the third still runs
+        os.makedirs(self.repo + "/scripts")
+        shutil.copy(os.path.join(os.path.dirname(LANE), "..", "templates", "scripts", "run_tests.py"), self.repo + "/scripts")
+        self.sh("git add scripts && git commit -qm scripts")
+        ok = "; echo '1 passed in 0.1s'"
+        a, _ = self.two("python3 scripts/run_tests.py", check_minutes="1", tests=[
+            {"name": "quick", "run": "true" + ok}, {"name": "slow-one", "run": "sleep 0.8" + ok}, {"name": "last", "run": "sleep 0.1" + ok},
+            {"name": "hangs", "run": "sleep 60"}])
+        out = self.sh('LANE_TICK=0.05 bash "$LANE" merge a', 1)
+        self.assertRegex(out, r"lane\.sh: ended after 1 minutes, .* The slowest step that ended: slow-one, 1 s, [12]% of that time "
+                              r"\(one that still ran has no line above\)\. Make it shorter: \S+/faster-checks\.md, 「.+」\n")
+        self.assertNotIn("What hangs", out)
+
+    # what can start beside a lane that is reviewed or checked
+
+    def plan(self, *tasks, name="plan.md"):
+        """a plan of TASKS (what stands under each title); its path"""
+        with open(self.top + "/" + name, "w", encoding="utf-8") as f:
+            f.write("# Plan\n\n## 驗收題目\n\n1. q\n\n" + "".join("### Task %d: t%d\n\n**Files:**\n%s\n\n" % (n, n, t) for n, t in enumerate(tasks, 1)))
+        return f.name
+
+    def task(self, path, needs="none", kind="Create"):
+        return "- %s: `%s`\n- Needs: %s" % (kind, path, needs)
+
+    def beside(self, out):
+        """{number of the task: BASE of its command} that OUT says can start now; None when it says nothing about a plan"""
+        if "計畫裡" not in out:
+            return None
+        self.assertEqual("計畫裡沒有可以同時做的" in out, "計畫裡現在可以" not in out, out)
+        return {int(n): base for n, base in re.findall(r"(?m)^  Task (\d+): .*\n    \S+/lane\.sh new --plan \S+/plan\.md (\S+) \S+$", out)}
+
+    def review(self, *lanes):
+        return self.beside(self.sh('bash "$LANE" review ' + " ".join(lanes)))
+
+    def test_review_and_merge_name_the_tasks_that_can_start_beside_the_lane(self):
+        plan = self.plan(self.task("f.x"), self.task("g.x"), self.task("h.x", "Task 1"), self.task("i.x", "Task 2"), self.task("j.x"), self.task("j.x", kind="Test"))
+        os.makedirs(self.top + "/out")
+        self.dev({"check": "OUT='%s/out'; %s" % (self.top, self.GATE)})
+        a, = self.new("--plan %s main task-1" % plan)
+        self.work(a, "f.x")
+        out = self.sh('bash "$LANE" review task-1')
+        head = self.sh("git rev-parse --short=12 lane-task-1").strip()
+        # 3 needs what this lane does, 4 what nobody did yet; 6 waits for the file of 5
+        self.assertEqual(self.beside(out), {2: "main", 3: head, 5: "main"})
+        self.sh(re.search(r"(?m)^    (.* task-2)$", out).group(1))                  # as printed
+        self.assertEqual(self.review("task-1"), {3: head, 5: "main"})
+        self.reviewed(a, name="lane-task-1")
+        m = self.start("merge task-1")
+        self.until(lambda: "\n  running since " in m.said(), "the check")
+        self.assertEqual(self.beside(m.said()), {3: head, 5: "main"})
+        self.go()
+        self.assertEqual(self.ends(m).count("計畫裡"), 1)
+        self.assertRegex(self.read(self.lanes(a) + "/merges.log"), r"(?m)s %s$" % re.escape(plan))
+        self.sh('bash "$LANE" rm task-1')
+        b = {"worktree": self.lanes(a) + "/task-2/tree"}
+        self.work(b, "g.x")
+        self.assertEqual(self.review("task-2"), {3: "main", 4: self.sh("git rev-parse --short=12 lane-task-2").strip(), 5: "main"})   # 1 is done, its lane is gone
+        self.new("--plan %s main task-3-4 x-task-5" % plan)
+        out = self.sh('bash "$LANE" review task-2')
+        self.assertIn("\n計畫裡沒有可以同時做的\n", out)
+
+    def test_a_task_is_only_named_when_its_files_are_certain(self):
+        self.sh("mkdir -p src v1.2 && touch old.x Makefile src/a.ts v1.2/x && git add -A && git commit -qm files")
+        sure = [self.task("new.x"), self.task("./new.x"), self.task("old.x", kind="Modify"), self.task("old.x", kind="Test"), self.task("src/", kind="Modify"), self.task("src/a.ts:1-9", kind="Modify")]
+        unsure = [self.task("old.x"), self.task("nosuch.x", kind="Modify"), self.task("src/*.ts"), self.task("/abs/x"), self.task("../x"), self.task("Makefile"),
+                  "- Create: the script\n- Needs: none", "- Create:\n  - `new.x`\n- Needs: none", "- Needs: none", "- Create: `new.x`",
+                  self.task("new.x") + "\n- Delete: `old.x`", self.task("new.x") + "\n- Test: `./Makefile`", "```\n%s\n```" % self.task("new.x"),
+                  self.task("new.x") + "\n- Consumes: Task 1 `x`"]
+        for texts, want in ((sure, True), (unsure, False)):
+            for text in texts:
+                plan = self.plan(self.task("f.x"), text)
+                a, = self.new("--plan %s main task-1" % plan)
+                self.work(a, "f.x")
+                self.assertEqual(self.review("task-1"), {2: "main"} if want else {}, text)
+                self.sh("git worktree remove --force '%s' && git branch -qD lane-task-1 && rm -r '%s'" % (a["worktree"], os.path.dirname(a["temp"])))
+
+    def test_a_file_that_a_lane_at_work_changes_is_left_alone(self):
+        self.sh("mkdir -p v1.2 pkg/src && touch v1.2/x pkg/src/s.ts 圖.md moved.md && git add -A && git commit -qm files")
+        tasks = [self.task(p, kind=k) for p, k in (("f.x", "Create"), ("圖.md", "Modify"), ("v1.2/", "Modify"), ("src/s.ts", "Test"), ("moved.md", "Modify"), ("free.md", "Create"))]
+        a, b = self.new("--plan %s main task-1 other" % self.plan(*tasks))
+        self.work(a, "f.x")
+        self.sh("rm '%s/other/plan'" % self.lanes(a))                                # as new --no-plan makes it
+        every = {n: "main" for n in range(2, 7)}
+        out = self.sh('bash "$LANE" review task-1')
+        self.assertIn("計畫裡沒有可以同時做的（看不出這些 lane 在做什麼：other。", out)   # nothing changed yet: it can be about to change any file
+        for n, do in ((2, "echo x > 圖.md"), (3, "echo x > v1.2/new"), (4, "echo x > pkg/src/s.ts && git add -A && git commit -qm s"), (5, "git mv moved.md to.md && git commit -qm m")):
+            self.sh("git reset -q --hard main && git clean -qfd && " + do, cwd=b["worktree"])
+            self.assertEqual(self.review("task-1"), {k: v for k, v in every.items() if k != n}, do)
+
+    def test_a_lane_whose_name_says_no_task_is_known_by_its_files_once_reviewed(self):
+        plan = self.plan(self.task("f.x"), self.task("g.x"), self.task("h.x", "Task 2"))
+        a, b = self.new("--plan %s main task-1 other" % plan)
+        self.work(a, "f.x")
+        self.work(b, "g.x")
+        self.assertEqual(self.review("task-1"), {})                                  # it can go on to Task 3
+        self.assertEqual(self.review("other"), {})
+        self.reviewed(b, name="lane-other")
+        self.dev({"check": "true"})
+        self.sh('bash "$LANE" merge other && bash "$LANE" rm other')
+        self.assertEqual(self.review("task-1"), {})                                  # 2 was perhaps done; so 3 is not certain
+        c, = self.new("--plan %s main task-9" % plan)                                # no such task
+        self.assertIn("task-9", self.sh('bash "$LANE" review task-1'))
+
+    def test_a_task_that_was_done_another_way_is_not_named(self):
+        self.sh("touch b.x c.x && git add -A && git commit -qm files")
+        plan = self.plan(self.task("a.x"), self.task("b.x", kind="Modify"), self.task("c.x", kind="Modify"), self.task("d.x", "Task 3"), self.task("e.x"))
+        a, b, c = self.new("--plan %s main task-1 task-2 task-3" % plan)
+        self.work(a, "a.x")
+        self.work(b, "b.x")
+        self.sh("git merge -q --no-ff lane-task-2 && bash \"$LANE\" rm task-2")      # by hand: in no log
+        self.sh("git commit -q --allow-empty -m empty", cwd=c["worktree"])
+        self.assertEqual(self.review("task-1"), {5: "main"})
+        self.dev({"check": "true"})
+        self.reviewed(c, name="lane-task-3")
+        self.sh('bash "$LANE" merge task-3 && bash "$LANE" rm task-3')
+        self.assertEqual(self.review("task-1"), {5: "main"})                         # Task 3 is in, but it changed none of its files: 4 cannot count on it
+        self.plan(*[self.task("z%d.x" % n) for n in range(5)])
+        shutil.copy(plan, self.top + "/keep")
+        os.makedirs(self.top + "/else")
+        shutil.move(plan, self.top + "/else/plan.md")
+        with open(self.lanes(a) + "/task-1/plan", "w") as f:
+            f.write(self.top + "/else/plan.md\n")
+        self.assertEqual(self.review("task-1"), {2: "main", 4: "main", 5: "main"})   # the plan of the same name in another checkout: 3 is done there
+
+    def test_a_lane_that_collects_hides_nothing(self):
+        plan = self.plan(self.task("f.x"), self.task("g.x"), self.task("h.x", "Task 1"), self.task("i.x"))
+        self.dev({"check": "true"})
+        a, b, i = self.new("--plan %s main task-1 task-2 int" % plan)
+        self.work(a, "f.x")
+        self.work(b, "g.x")
+        self.reviewed(a, name="lane-task-1")
+        self.sh('bash "$LANE" merge task-1', cwd=i["worktree"])
+        self.sh('bash "$LANE" rm task-1')
+        self.assertEqual(self.review("task-2"), {4: "main"})                         # 1 is taken, but not in main yet
+        self.assertEqual(self.beside(self.sh('bash "$LANE" review task-2', cwd=i["worktree"])), {3: "lane-int", 4: "lane-int"})
+        self.quiet()
+        self.sh('bash "$LANE" merge int')
+        self.assertEqual(self.review("task-2"), {3: "main", 4: "main"})
+
+    def test_what_can_start_is_a_hint_that_stops_nothing(self):
+        self.dev({"check": "true"})
+        good = self.plan(self.task("f.x"), self.task("g.x"))
+        for n, spoil in enumerate(("rm plan.md", "echo hello > plan.md", "printf '### Task 1: a\\n### Task 1: b\\n' > plan.md", "printf '\\377\\n' > plan.md",
+                                   "sed -i.bak 's/Needs: none/Needs: the api/' plan.md", "echo 'x y %s z 0s %s' > $(echo lanes/*/)merges.log" % ("0" * 40, good),
+                                   "rm lanes/*/task-1/plan", "echo > $(echo lanes/*/task-1/plan)", "echo 0 > $(echo lanes/*/broken/base)")):
+            self.plan(self.task("f.x"), self.task("g.x"))
+            a, = self.new("--plan %s main task-1" % good)
+            self.new("main broken")
+            self.work(a, "f%d" % n)
+            self.sh(spoil, cwd=self.top)
+            out = self.sh('bash "$LANE" review task-1')
+            self.assertRegex(out, r"(?s)^review lane task-1 .*\nSend the review now", spoil)
+            self.reviewed(a, name="lane-task-1")
+            out += self.sh('bash "$LANE" merge task-1')
+            self.assertIn("\nmerged task-1 into main ", out, spoil)
+            self.assertNotRegex(out, r"計畫裡|Traceback|rror|fatal", spoil)
+            self.sh("rm lanes/*/merges.log", cwd=self.top)
+            self.sh('bash "$LANE" rm task-1; git worktree remove --force "$(echo "%s"/lanes/*/broken/tree)"; git branch -qD lane-broken; rm -r "%s"/lanes/*/broken' % (self.top, self.top))
+        a, = self.new("main c")                                                      # --no-plan
+        self.work(a, "c")
+        self.assertIsNone(self.review("c"))
 
     def test_the_check_has_its_own_folder_and_process_group_and_none_of_our_locks(self):
         a, b = self.two("{ pwd; echo $TMPDIR; echo $LANE_MAIN; echo $CI ${BG_DIR:-none}; cat; ps -o pgid= -p $$; echo $PPID; "
