@@ -27,6 +27,12 @@ DONE = re.compile(r"\s*<task-notification>.*?<tool-use-id>([^<]+)", re.S)
 NO_COMMAND = {"Agent", "Task", "Workflow", "AskUserQuestion"}      # waiting for a model or the user
 # In the label of a command: the folder it starts in, how long it sleeps, the folders of paths.
 NOISE = re.compile(r"^((cd|export) \S+?(;| &&) ?)+|(?<=\bsleep) \d+\w*|[^\s'\"=;|]*/(?=\w)")
+# The program a command runs, or the script it gives to python or a shell, after cd, export and KEY=value. It goes into a
+# file under version control: what is not understood (quotes, a subshell) gives no match, never a part of the command.
+VALUE = r"""(?:"(?:[^"`\\$]|\$(?!\())*"|'[^']*'|[^\s"'`\\();&|<>])"""
+PROGRAM = re.compile(r"\s*(?:(?:cd|export)(?:[ \t]+%s+)+[ \t]*(?:;|&&|\n)\s*|\w+=%s*(?:[ \t]*(?:;|&&)|\s)\s*)*"
+                     r"(?:(?:python3?|bash|sh|node)[ \t]+(?:-[IuBxe]+[ \t]+)*(?:[\w.~/-]*/)?(?P<script>[\w.-]+\.(?:py|sh|js|mjs|ts))"
+                     r"|(?:[\w.~/-]*/)?(?P<program>[\w.-]+))(?=[\s;&|]|$)" % (VALUE, VALUE))
 KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 
 
@@ -35,7 +41,8 @@ def when(s):
 
 
 def note(d, t, calls):
-    """Adds to calls what a row says about a tool call, id: (start, end, name, label). The end is None until it is seen."""
+    """Adds to calls what a row says about a tool call, id: (start, end, tool, label, name for the log).
+    The end is None until it is seen."""
     content = (d.get("message") or {}).get("content")
     if d.get("type") == "attachment":             # a notification that came while the model was at work
         content = (d.get("attachment") or {}).get("prompt")
@@ -44,7 +51,9 @@ def note(d, t, calls):
             i = b.get("input") or {}
             label = (i.get("description") or i.get("skill") or i.get("file_path")
                      or NOISE.sub("", " ".join((i.get("command") or "")[:500].split())) or b["name"])
-            calls[b["id"]] = (t, None, b["name"], " ".join(str(label).split())[:80])
+            program = PROGRAM.match(i.get("command") or "")
+            name = i.get("description") or program and (program["script"] or program["program"]) or b["name"]
+            calls[b["id"]] = (t, None, b["name"], *(" ".join(str(x).split())[:80] for x in (label, name)))
             continue
         result = d.get("toolUseResult")
         if b.get("type") == "tool_result" and not (isinstance(result, dict) and result.get("backgroundTaskId")):
@@ -88,7 +97,7 @@ def union(spans, start=float("-inf"), stop=float("inf")):
 
 
 def shares(busy, commands, start, stop):
-    """(seconds, label) of what ran between start and stop outside the busy spans, the largest first."""
+    """(seconds, label, name for the log) of what ran between start and stop outside the busy spans, the largest first."""
     spans = sorted([(a, 0, -b, 0) for a, b in busy] + [(c[0], 1, -c[1], n) for n, c in enumerate(commands)], reverse=True)
     cuts = sorted({start, stop, *(x for a, _, b, _ in spans for x in (a, -b) if start < x < stop)})
     running, got = [], collections.Counter()      # on top of running: a busy span, else the command that ends last
@@ -101,10 +110,12 @@ def shares(busy, commands, start, stop):
             got[None] += b - a
         elif running[0][0]:
             got[running[0][2]] += b - a
-    same = collections.defaultdict(list)          # the seconds of every run of a command
+    same = collections.defaultdict(list)          # the seconds and the name of every run of a command
     for n, seconds in got.items():
-        same["nothing ran" if n is None else commands[n][3]].append(seconds)
-    return sorted(((sum(x), "%dx %s" % (len(x), label) if len(x) > 1 else label) for label, x in same.items()), reverse=True)
+        label, name = ("nothing ran", "nothing ran") if n is None else commands[n][3:]
+        same[label].append((seconds, name))
+    times = lambda runs: "%dx " % len(runs) if len(runs) > 1 else ""
+    return sorted(((sum(s for s, _ in runs), times(runs) + label, times(runs) + runs[0][1]) for label, runs in same.items()), reverse=True)
 
 
 def mins(s):
@@ -207,7 +218,7 @@ def main():
         for b in results:
             if b.get("tool_use_id") not in calls or calls[b["tool_use_id"]][0] < a.since:
                 continue
-            t0, _, name, _ = calls[b["tool_use_id"]]
+            t0, _, name, *_ = calls[b["tool_use_id"]]
             if name == "AskUserQuestion":         # the user is answering: not a tool at work
                 wait["question"] += t - t0
                 user.append((t0, t))
@@ -244,7 +255,7 @@ def main():
     commands = [c for c in calls.values() if c[2] not in NO_COMMAND]
     busy = user + writing + [x for g in agents for x in g["writing"]]
     items = shares(busy, [c for c in commands if c[1] is not None], first, last)
-    nobody = sum(x for x, _ in items)
+    nobody = sum(x for x, *_ in items)
     if without_user >= 1:                         # less is a rounding error
         share = "%d%%" % round(100 * nobody / without_user)
         print("nobody wrote %s (%s of the time without the user)" % (mins(nobody), share))
@@ -256,8 +267,8 @@ def main():
     less = (nobody - GOAL * without_user) / (1 - GOAL)       # a command that gets shorter shortens the whole time too
     if less >= 1:
         print("  above %d%%: commands have to take %s less, or something has to be written while they run" % (100 * GOAL, mins(less)))
-    rest = [(sum(x for x, _ in items[5:]), "%d others" % len(items[5:]))] if items[5:] else []
-    for x, label in items[:5] + rest:
+    rest = [(sum(x for x, *_ in items[5:]), "%d others" % len(items[5:]), "")] if items[5:] else []
+    for x, label, _ in items[:5] + rest:
         print("  %6s  %3d%%  %s" % (mins(x), round(100 * x / max(1, without_user)), label))
     endless = sum(c[1] is None and first <= c[0] < last for c in commands)
     if endless:
@@ -282,7 +293,7 @@ def main():
     read = sum(cached.values()) + sum(g["cached"] for g in agents)
     print("dev-flow-log: wall %s = model %s + tools %s + background %s + user %s; agents %d, paid again %.2fM; cache read %.2fM; "
           "nobody wrote %s (%s)" % (*map(mins, (total, model, in_tools, wait["background"], wait["question"] + wait["report"])), len(agents), sum(g["again_tokens"] for g in agents) / 1e6, read / 1e6, mins(nobody), share)
-          + (", most: %s %s" % (mins(items[0][0]), items[0][1]) if items else "")
+          + (", most: %s %s" % (mins(items[0][0]), items[0][2]) if items else "")
           + ("; agents not read: %d" % len(unread) if unread else ""))
 
 

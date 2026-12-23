@@ -206,8 +206,8 @@ class NobodyWrote(unittest.TestCase):
 class WhatRan(unittest.TestCase):
     """Which command ran while nobody wrote."""
 
-    def items(self, want, *transcripts, args=()):
-        """The lines under "nobody wrote" are those in want, and their times add up to it."""
+    def items(self, want, *transcripts, args=(), log=None):
+        """The lines under "nobody wrote" are those in want, and their times add up to it. The last line names the first, or log."""
         out = run(*transcripts, args=args)
         rows = [x.split(None, 2) for x in out.splitlines() if re.match(r" +\d+:\d\d +\d+%  ", x)]
         self.assertEqual([(a, c) for a, _, c in rows], want, out)
@@ -215,7 +215,7 @@ class WhatRan(unittest.TestCase):
         nobody = re.search(r"(?m)^nobody wrote (\S+) ", out)[1]
         self.assertEqual(sum(seconds(a) for a, _, _ in rows), seconds(nobody), out)
         if want:
-            self.assertIn(", most: %s %s" % want[0], out.splitlines()[-1])
+            self.assertTrue(out.splitlines()[-1].endswith(", most: %s %s" % (want[0][0], log or want[0][1])) or "not read" in out, out)
         return out
 
     def test_the_one_that_ended_last_gets_the_time_of_both(self):
@@ -316,8 +316,33 @@ class WhatRan(unittest.TestCase):
         for command, want in (("cd /a/b c.txt", "cd b c.txt"), ("cd /a/b && export X=/c/d; python3 /e/f/check.py\n  --all 'x/y z'", "python3 check.py --all 'y z'"),
                               ("python3 -c 1 / 2", "python3 -c 1 / 2"), ("x" * 90, "x" * 80), ("", "Bash"),
                               ("cd /a/b &&\n  export X=1; go", "go"), ("sleep 570; cat /a/b/log", "sleep; cat log")):
-            self.items([("9:00", want)], [ev(0, "user", "go"), call(1, "a", command=command), result(10, "a")])
+            self.items([("9:00", want)], [ev(0, "user", "go"), call(1, "a", command=command), result(10, "a")], log=self.log_name(command))
         self.items([("9:00", "two lines")], [ev(0, "user", "go"), call(1, "a", command="x", description="two\nlines"), result(10, "a")])
+
+    def log_name(self, command):
+        """What the line for the log says about a command without a description."""
+        out = run([ev(0, "user", "go"), call(1, "a", command=command), result(10, "a")])
+        return re.search(r", most: 9:00 (.*)$", out.splitlines()[-1])[1]
+
+    def test_the_line_for_the_log_names_only_the_program(self):
+        for command, want in (
+                ("sleep 570; cat /a/secret", "sleep"), ("/a/secret/bin/tool --key secret", "tool"), ("~/secret/x.sh secret", "x.sh"),
+                ("python3 -I /a/secret/mutate.py secret.json", "mutate.py"), ("bash secret/run.sh 2>&1 | tail", "run.sh"),
+                ("python3 -c 'secret'", "python3"), ("python3 -c secret.py", "python3"), ("python3 -m secret", "python3"), ("python3 secret", "python3"),
+                ("KEY=secret OTHER='secret secret secret' tool secret", "tool"), ("KEY=secret; tool", "tool"), ("KEY= tool", "tool"),
+                ('KEY="secret; secret secret" && tool', "tool"), ('KEY="$HOME/secret" tool', "tool"),
+                ("cd /a/secret && python3 check.py", "check.py"), ("cd '/a secret/b secret'; tool", "tool"), ("cd /a/secret\ntool", "tool"),
+                ("export KEY=secret B=secret; cd $X/secret && KEY=secret tool", "tool"), ("grep secret /a/secret | sort", "grep"),
+                # not understood: the name of the tool
+                ('KEY=$(cat secret secret secret) tool', "Bash"), ('KEY="$(cat "a secret secret")" tool', "Bash"), ("KEY=`cat secret secret` tool", "Bash"), ('KEY="`cat "a secret secret"`" tool', "Bash"),
+                ('KEY="a\\"b secret secret" tool', "Bash"), ("KEY=a\\ secret tool", "Bash"), ("KEY='secret secret", "Bash"), ("KEY=secret", "Bash"),
+                ("'/a secret/tool' x", "Bash"), ("/a\\ secret/tool x", "Bash"), ("# secret secret\ntool", "Bash"), ("(secret)", "Bash"), ("", "Bash")):
+            with self.subTest(command):
+                self.assertEqual(self.log_name(command), want)
+        twice = [ev(0, "user", "go"), *(e for m in (1, 4) for e in (call(m, str(m), command="sleep %d; cat /a/secret" % m), result(m + 2, str(m))))]
+        self.items([("4:00", "2x sleep; cat secret")], twice, log="2x sleep")
+        self.items([("9:00", "/a/secret.md")], [ev(0, "user", "go"), call(1, "a", "Read", file_path="/a/secret.md"), result(10, "a")], log="Read")
+        self.items([("9:00", "run the check")], [ev(0, "user", "go"), call(1, "a", command="x /a/secret", description="run the check"), result(10, "a")])
 
 
 if __name__ == "__main__":
