@@ -154,22 +154,23 @@ def advice(suite, sec, cpu):
 
 
 def free_port():
-    while True:                                            # each at most once in a run
+    while PORTS:                                           # each at most once in a run
+        port = PORTS.pop()
         with socket.socket() as s, contextlib.suppress(OSError):
-            port = PORTS.pop()
             s.bind(("127.0.0.1", port))
             return port
+    raise OSError("no free port from 20000 to 32767")
 
 
 def there(group, sig=0):
-    """Somebody in the group runs. Not one that has ended and stays (Z): in a container perhaps nobody ever asks about it."""
+    """Somebody in the group runs. Not one that has ended and stays (Z): in a container perhaps nobody ever asks about it. Nobody to be seen there: they run."""
     states = []
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(group, sig)
         for p in glob.glob("/proc/[0-9]*/stat"):           # none on a Mac
             with contextlib.suppress(OSError):
                 states.append(pathlib.Path(p).read_text(errors="replace").rsplit(")", 1)[1].split()[:3:2])
-        return not states or any(s != "Z" and int(g) == group for s, g in states)
+        return {s == "Z" for s, g in states if int(g) == group} != {True}
 
 
 def stop(groups, seconds, reap=lambda: None):

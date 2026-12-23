@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """python3 test_templates.py: the project templates in a small repository, with mistakes planted on purpose."""
-import json, os, pathlib, re, shutil, signal, socket, subprocess, tempfile, time, unittest
+import importlib.util, io, json, os, pathlib, re, shutil, signal, socket, subprocess, tempfile, time, unittest, unittest.mock
 os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(HERE, "..", "skills", "lean-dev-flow", "templates")
 ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+OWN = "47.%07d" % os.getpid()      # what the sleeps of these tests are found by, 47.11.. in their text: not those of another run beside this one
 
 
 class Project(unittest.TestCase):
@@ -29,7 +30,7 @@ class Project(unittest.TestCase):
         with open(p) as f:
             c = {**json.load(f), **kw}
         with open(p, "w") as f:
-            json.dump(c, f)
+            f.write(json.dumps(c).replace("47.11", OWN))
         if commit:
             self.commit()
 
@@ -127,7 +128,7 @@ class Project(unittest.TestCase):
         self.sh("scripts/run_tests.py")
 
     def alive(self, mark):      # anchored: a shell whose command line contains the text matches as well
-        return subprocess.run(["pgrep", "-f", mark], capture_output=True).returncode == 0
+        return subprocess.run(["pgrep", "-f", mark.replace("47.11", OWN)], capture_output=True).returncode == 0
 
     def test_nothing_keeps_running(self):
         self.suites("sleep 47.1101 & echo 1 passed in 0.1s")
@@ -214,6 +215,27 @@ class Project(unittest.TestCase):
         out = self.suites("trap '' TERM; echo 1 passed in 0.1s; while :; do sleep 0.1; done # %s" % self.top, want=1, suite_timeout=1, stop_seconds=1)
         self.assertIn("still running after 1 s, then killed after 1 s more: what it had to remove may be left", out)
         self.assertFalse(self.alive("^bash -e -o pipefail -c .*" + self.top))
+
+    def test_no_port_left_is_a_failure(self):
+        p = pathlib.Path(self.dir, "scripts/run_tests.py")
+        text = p.read_text().replace("random.sample(range(20000, 32768), 12768)", "[]")
+        self.assertNotEqual(text, p.read_text())
+        p.write_text(text)
+        self.assertIn("could not be started: no free port", self.suites("echo 1 passed in 0.1s", want=1))
+
+    def test_who_is_there(self):
+        """What /proc shows of a group: only when all of it has ended is nobody there."""
+        spec = importlib.util.spec_from_file_location("run_tests", os.path.join(TEMPLATES, "scripts", "run_tests.py"))
+        m = importlib.util.module_from_spec(spec)
+        with unittest.mock.patch("sys.stdout", io.TextIOWrapper(io.BytesIO())), unittest.mock.patch.dict(os.environ):
+            spec.loader.exec_module(m)
+        for shown, want in (([], True), (["1 (a) S 1 8 8"], True), (["1 (a) Z 1 7 7", "2 (b) S 1 8 8"], False), (["1 (a) Z 1 7 7", "2 (x) y) R 1 7 7"], True)):
+            with tempfile.TemporaryDirectory() as d, self.subTest(shown), unittest.mock.patch.object(m.os, "killpg"):
+                files = [os.path.join(d, str(i)) for i in range(len(shown))]
+                for f, s in zip(files, shown):
+                    pathlib.Path(f).write_text(s)
+                with unittest.mock.patch.object(m.glob, "glob", lambda _: files):
+                    self.assertIs(m.there(7), want)
 
     def test_a_server_left_behind_does_not_hold_up_a_pass(self):
         t0 = time.time()
