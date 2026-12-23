@@ -289,9 +289,9 @@ def main():
     for why, which in (
             ("not run, same files as when they passed --isolated (--force runs them)", same),
             ('run every time, no "reads" in dev.json', [s["name"] for s in suites if "reads" not in s and not a.force]),
-            ("run where they are, as once a day: same files as when they passed --isolated", [n for n in passed if n not in same and not a.force]),
-            ("run, their files or tools changed since they passed --isolated", [n for n in known if n not in passed and not a.force]),
-            ("run, as they are now in dev.json they have not passed --isolated within a day", [n for n in keys if n not in passed and n not in known and not a.force]),
+            ("run where they are, as once a day: same files as when they passed --isolated", [n for n in passed if n not in same and passed[n] > 0 and not a.force]),
+            ("run, their files or tools changed since they passed --isolated", [n for n in known if passed.get(n, 0) <= 0 and not a.force]),
+            ("run, as they are now in dev.json they have not passed --isolated within a day", [n for n in keys if passed.get(n, 0) <= 0 and n not in known and not a.force]),
             ("no pass of --isolated with these files, so nothing to compare the number of checks with", [n for n in keys if n not in passed and a.force and not a.isolated])):
         if which:
             print("  %s: %s" % (why, ", ".join(which)))
@@ -308,8 +308,8 @@ def main():
                     return
                 s = todo.pop(0)
             n, runs = s["name"], []
-            copied = a.isolated and n in keys and (a.force or n not in passed)
-            here = not copied or n not in known
+            copied = a.isolated and n in keys and (a.force or passed.get(n, 0) <= 0)
+            here = not copied or n not in known or n in passed      # in passed: --force, or not as many last time
             for where in [only] * copied + [None] * here:          # one after the other: a suite may have a port or a database of its own
                 runs.append(run(s, s.get("timeout", conf.get("suite_timeout", 600)), logs, where))
                 if runs[-1]["why"]:
@@ -318,7 +318,7 @@ def main():
             there, cut = runs[0]["n"] if copied else abs(passed.get(n, r["n"])), stopping.is_set() and r["why"]
             differ = not r["why"] and r["n"] != there
             if differ:
-                r["why"] = '%d checks here, %d in a copy with only its "reads": it skips or does not find what they leave out' % (r["n"], there)
+                r["why"] = '%d checks here, %d in a copy with only its "reads": it skips or does not find what they leave out (--isolated runs both again)' % (r["n"], there)
             with lock:
                 done[n] = r
                 if r["why"] and not cut:                           # passed before, and now it does not: at once, a Ctrl-C may follow
@@ -326,7 +326,7 @@ def main():
                         pathlib.Path(f).unlink(missing_ok=True)
                 print("  %-16s %s %4d checks %6.1f s, CPU %5.1f s%s" % (n, "STOP" if cut else "FAIL" if r["why"] else "ok  ", r["n"], r["sec"], r["cpu"],
                                                                        "".join("  " + x for x in ("in a copy" * copied + ", then here" * (len(runs) > 1), r["why"]) if x)), flush=True)
-                if runs[-1]["why"] and copied and len(runs) == 1 and not cut:
+                if runs[-1]["why"] and copied and len(runs) == 1 and not cut and r["log"] != "nothing":
                     print('    it had only the files in its "reads" (dev.json): if a file is missing below, add it there', flush=True)
                 if runs[-1]["sec"] > s.get("slow_suite", conf.get("slow_suite", 30)):
                     print("    slow: " + advice(s, runs[-1]["sec"], runs[-1]["cpu"]), flush=True)

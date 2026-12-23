@@ -467,7 +467,7 @@ class Project(unittest.TestCase):
             self.aged("*.place")
             self.assertEqual(self.where(want=1)[0], ["here"], run)
             self.assertEqual(len(os.listdir(self.dir + "/.git/dev-tests-passed")), int(run == self.COUNT), run)     # the count in the copy, to compare with
-            self.assertEqual(self.where(want=1)[0], ["here"] if run == self.COUNT else ["copy", "here"], run)       # and it stays like that
+            self.assertEqual(self.where(want=1)[0], ["copy", "here"], run)       # and it stays like that
             self.sh(mends)
 
     def test_never_two_of_the_same_at_once_but_others_beside_it(self):
@@ -493,21 +493,22 @@ class Project(unittest.TestCase):
     def test_not_as_many_checks(self):
         self.sh("mkdir tests more; touch tests/a tests/b more/c ../tool")
         self.reading(self.COUNT, "tests")
-        for args, ran in (("--isolated", ["copy", "here"]), ("--force", ["here"]), ("--force", ["here"]), ("--isolated", ["here"]), ("--isolated", ["here"]), ("", ["here"])):
+        for args, ran in (("--isolated", ["copy", "here"]), ("--force", ["here"]), ("--force", ["here"]), ("--isolated", ["copy", "here"]), ("--isolated", ["copy", "here"]), ("", ["here"])):
             runs, out = self.where(args, want=1)
             self.assertEqual(runs, ran, args)                                       # as long as it is true
             self.assertIn('3 checks here, 2 in a copy with only its "reads"', out)
         self.sh("mv more/c c")
-        self.assertEqual([self.where()[0], self.where()[0]], [["here"], []])
+        self.assertEqual([self.where()[0], self.where()[0]], [["copy", "here"], []])
+        self.assertEqual([self.where("--isolated --force")[0], self.where()[0]], [["copy", "here"], []])        # also when both passed today
         for args in ("--force", ""):
             self.where()
             self.sh("touch more/c")
             self.aged("*.place")
             self.assertIn('3 checks here, 2 in a copy', self.where(args, want=1)[1])            # every run in place compares
-            self.assertEqual(self.where(want=1)[0], ["here"])
+            self.assertEqual(self.where(want=1)[0], ["copy", "here"])
             self.write("tests/d", args)                                             # another branch passes, and what dev.json says is fine again:
             self.sh("mv more/c c"); self.where(); self.sh("mv c more/c; rm tests/d")
-            self.assertEqual(self.where(want=1)[0], ["here"])                       # not for these files
+            self.assertEqual(self.where(want=1)[0], ["copy", "here"])               # not for these files
             self.sh("rm more/c")
         self.where()
         self.sh("touch tests/e"); self.where(); self.sh("touch more/c")
@@ -523,6 +524,15 @@ class Project(unittest.TestCase):
         self.write("in", "1"); self.write("../tool", "")
         self.reading("[ $(basename $PWD) = copy ] && echo 3 passed in 0.1s || echo 2 passed in 0.1s")
         self.assertIn("2 checks here, 3 in a copy", self.where(want=1)[1])
+
+    def test_not_as_many_only_once(self):
+        """What gave another number that one time, and is in no key: the next --isolated compares two new numbers."""
+        self.write("in", "1"); self.write("../tool", ""); self.write("../once", "")
+        self.reading("[ $(basename $PWD) = copy ] && [ -e %s/once ] && echo 2 passed in 0.1s || echo 3 passed in 0.1s" % self.top)
+        self.where(want=1)
+        self.sh("rm ../once")
+        self.assertIn("(--isolated runs both again)", self.where("", want=1)[1])
+        self.assertEqual([self.where()[0], self.where()[0]], [["copy", "here"], []])
 
     def test_stopped_after_one_suite_passed(self):
         self.write("in", "1"); self.write("../tool", "")
