@@ -128,10 +128,14 @@ def session(path, skills, since):
 
 def hooks(since):
     """{(hook, kind): count} from the log the lean-dev-flow hooks write; None when there is no log."""
-    try:
-        with open(HOOK_LOG, encoding="utf-8", errors="replace") as f:
-            found = [l.split() for l in f]
-    except OSError:
+    found = None
+    for path in (HOOK_LOG + ".old", HOOK_LOG):   # .old: the log before it was full
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                found = (found or []) + [l.split() for l in f]
+        except OSError:
+            pass
+    if found is None:
         return None
     return collections.Counter((l[1], l[2]) for l in found if len(l) >= 3 and l[0][:10] >= since)
 

@@ -6,7 +6,7 @@ changed or added hook works in open sessions without a restart. Only a new event
     run.py EVENT < the call as Claude Code sends it
 
 Each hook runs in this process with the same input, as if it were started alone; their answers are merged into one:
-a refusal (deny before ask) carries every refusing hook's reason and the others' reminders, otherwise every
+a refusal (deny) carries every refusing hook's reason and the others' reminders, otherwise every
 reminder is kept. Anything unexpected means it says nothing; it never fails."""
 import contextlib, io, json, os, re, runpy, sys
 
@@ -47,18 +47,13 @@ def one(hook, data):
 def merge(event, answers):
     said = [s for a in answers for s in [(a.get("hookSpecificOutput") or {}).get("additionalContext")] if s]
     shown = [a["systemMessage"] for a in answers if a.get("systemMessage")]
+    why = [h.get("permissionDecisionReason") or "" for a in answers for h in [a.get("hookSpecificOutput") or {}]
+           if h.get("permissionDecision") == "deny"]
     out = {}
-    for kind in ("deny", "ask"):
-        why = [h.get("permissionDecisionReason") or "" for a in answers for h in [a.get("hookSpecificOutput") or {}]
-               if h.get("permissionDecision") == kind]
-        if why and not out:
-            out = {"hookSpecificOutput": {"hookEventName": event, "permissionDecision": kind,
-                                          "permissionDecisionReason": "\n\n".join(why + said)}}
-    if out:
-        if shown:
-            out["systemMessage"] = "\n".join(shown)
-        return out
-    if said:
+    if why:
+        out["hookSpecificOutput"] = {"hookEventName": event, "permissionDecision": "deny",
+                                     "permissionDecisionReason": "\n\n".join(why + said)}
+    elif said:
         out["hookSpecificOutput"] = {"hookEventName": event, "additionalContext": "\n\n".join(said)}
     if shown:
         out["systemMessage"] = "\n".join(shown)

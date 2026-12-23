@@ -17,11 +17,12 @@ def use(name, **i):
 
 
 class Usage(unittest.TestCase):
-    def run_on(self, events, side=(), *args, log=None):
+    def run_on(self, events, side=(), *args, log=None, old=None):
         with tempfile.TemporaryDirectory() as root:
-            if log is not None:
-                with open(root + "/lean-dev-flow-hooks.log", "w") as f:
-                    f.write(log)
+            for name, text in (("", log), (".old", old)):
+                if text is not None:
+                    with open(root + "/lean-dev-flow-hooks.log" + name, "w") as f:
+                        f.write(text)
             os.makedirs(root + "/p/s/subagents")
             for path, evs in (("/p/s.jsonl", events), ("/p/s/subagents/agent-1.jsonl", side)):
                 with open(root + path, "w") as f:
@@ -82,6 +83,7 @@ class Usage(unittest.TestCase):
                "2026-01-03T00:00:01Z plain_ask block s2\nbroken\n")
         self.assertIn("lean-dev-flow hooks: plain_ask block 1, wait_guard deny 2", self.run_on(evs, log=log))
         self.assertIn("plain_ask block 1, wait_guard deny 1", self.run_on(evs, (), "--since", "2026-01-02", log=log))
+        self.assertIn("plain_ask block 2, wait_guard deny 3", self.run_on(evs, log="2026-01-04T00:00:00Z plain_ask block s3\n2026-01-04T00:00:00Z wait_guard deny s3\n", old=log))
 
 
 if __name__ == "__main__":

@@ -4,9 +4,9 @@ count how often each hook refused or reminded (scripts/skill_usage.py in the rep
 A line is: time (UTC), hook, what it did (deny or say), session id. Never what was said or what the call held.
 The log is ${CLAUDE_CONFIG_DIR:-~/.claude}/lean-dev-flow-hooks.log; LEAN_DEV_FLOW_LOG=off turns it off, LEAN_DEV_FLOW_LOG=PATH
 writes elsewhere. Anything unexpected means no line; the hook's own answer always goes out, and it never fails."""
-import contextlib, datetime, io, json, os, re, sys, tempfile
+import contextlib, datetime, io, json, os, re, sys
 
-MAX = 1_000_000   # bytes; past this the oldest half is dropped
+MAX = 1_000_000   # bytes; past this it becomes NAME.old, and the .old before it is gone
 
 
 def path():
@@ -18,10 +18,7 @@ def path():
 
 
 def kind(out):
-    try:
-        d = json.loads(out)
-    except ValueError:
-        return None
+    d = json.loads(out)
     h = d.get("hookSpecificOutput") or {}
     if h.get("permissionDecision") == "deny":
         return "deny"
@@ -36,20 +33,9 @@ def note(hook, what, session):
         return
     session = re.sub(r"[^\w-]", "", str(session or ""))[:64] or "-"
     line = "%s %s %s %s\n" % (datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), hook, what, session)
-    try:
+    with contextlib.suppress(OSError):   # no log yet
         if os.path.getsize(p) > MAX and not os.path.islink(p):
-            with open(p, encoding="utf-8", errors="replace") as f:
-                keep = f.readlines()
-            fd, new = tempfile.mkstemp(dir=os.path.dirname(p), prefix=".lean-dev-flow-hooks.")   # 0600, a new name
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.writelines(keep[len(keep) // 2:])
-                os.replace(new, p)   # a line another session adds meanwhile can be lost; it is a count, not a record
-            finally:
-                if os.path.exists(new):
-                    os.unlink(new)
-    except OSError:
-        pass
+            os.replace(p, p + ".old")
     fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0), 0o600)
     with os.fdopen(fd, "a", encoding="utf-8") as f:
         f.write(line)
@@ -68,12 +54,6 @@ def run(hook, main):
     text = out.getvalue()
     sys.stdout.write(text)
     sys.stdout.flush()
-    try:
-        session = (json.loads(data) or {}).get("session_id")
-    except Exception:
-        session = None
-    try:
-        note(hook, kind(text.strip()), session)
-    except Exception:
-        pass
+    with contextlib.suppress(Exception):   # also when it said nothing, which is no JSON
+        note(hook, kind(text), json.loads(data).get("session_id"))
     sys.exit(0)
