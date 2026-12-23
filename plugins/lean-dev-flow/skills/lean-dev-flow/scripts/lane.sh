@@ -495,11 +495,11 @@ docker_(){ python3 -Ic 'import subprocess, sys
 try: sys.exit(subprocess.run(["docker"] + sys.argv[1:], stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode)
 except subprocess.TimeoutExpired: sys.exit(99)' "$@"; } # a docker that hangs must not hang status: 99
 left(){ # programs that still run in a folder of the lanes an hour or more after what started them is gone: they make every check slower. Linux only (/proc)
-  local p age c all; all=$(cd "$root" && pwd -P)
+  local p age name c all; all=$(cd "$root" && pwd -P)
   ps -A -o pid=,ppid=,etime=,comm= | awk '{ up[$1] = $2; age[$1] = $3; name[$1] = $4 }
-    END { for (p in up) if (age[p] ~ /-|:.*:/ && (up[p] == 1 || name[up[p]] == "systemd")) print p, age[p] }' | sort -n | while read -r p age; do
+    END { for (p in up) if (age[p] ~ /-|:.*:/ && (up[p] == 1 || name[up[p]] == "systemd") && name[p] !~ /^(tmux|screen|SCREEN)/) print p, age[p], name[p] }' | sort -n | while read -r p age name; do
     c=$(readlink "/proc/$p/cwd" 2>/dev/null) && [[ $c == "$all"/* ]] || continue
-    echo "runs since $age and what started it is gone: $(ps -o args= -p "$p" | cut -c1-80), in ${c#"$all"/}. When nobody needs it: kill $p"
+    echo "runs since $age and what started it is gone: $name, process $p, in ${c#"$all"/}. Look what it is and whether somebody needs it before you end it"   # no arguments: a secret can be among them
   done
 }
 debt(){ # what piles up and nobody sees, a line each with what clears it. status prints them, nothing is deleted; when in doubt it is left out

@@ -345,16 +345,16 @@ class Lane(unittest.TestCase):
             pid = int(self.sh("cd '%s' && { setsid sleep 300 > /dev/null 2>&1 & echo $!; }" % folder))
             self.addCleanup(os.kill, pid, signal.SIGKILL)
             return pid
-        old, young, child, elsewhere = orphan(a["temp"]), orphan(a["temp"]), orphan(a["temp"]), orphan(self.repo)
+        old, young, child, tmux, elsewhere = [orphan(a["temp"]) for _ in range(4)] + [orphan(self.repo)]
         self.assertEqual(self.piled(), "")                                          # the real ps: all of them are young
         with open(self.top + "/bin/ps", "w") as f:                                  # nobody waits an hour here
-            f.write("#!/bin/sh\n[ \"$1\" = -A ] || PATH=${PATH#*:} exec ps \"$@\"\nprintf '%%7d %%7d %%11s %%s\\n' %d 1 01:00:00 sleep %d 1 59:59 sleep %d %d 2-01:00:00 sleep %d 1 01:00:00 sleep %d 1 01:00:00 sh\n"
-                    % (old, young, child, os.getpid(), elsewhere, os.getpid()))
+            f.write("#!/bin/sh\n[ \"$1\" = -A ] || PATH=${PATH#*:} exec ps \"$@\"\nprintf '%%7d %%7d %%11s %%s\\n' %d 1 01:00:00 sleep %d 1 59:59 sleep %d %d 2-01:00:00 sleep %d 1 01:00:00 tmux: %d 1 01:00:00 sleep %d 1 01:00:00 sh\n"
+                    % (old, young, child, os.getpid(), tmux, elsewhere, os.getpid()))
         os.chmod(self.top + "/bin/ps", 0o755)
         shutil.rmtree(a["temp"])                                                    # as after a test: the folder is gone, the program is not
         out = self.piled().splitlines()
         self.assertEqual(len(out), 1, out)
-        self.assertRegex(out[0], r"^  runs since 01:00:00 and what started it is gone: sleep 300, in a/tmp.*\. When nobody needs it: kill %d$" % old)
+        self.assertRegex(out[0], r"^  runs since 01:00:00 and what started it is gone: sleep, process %d, in a/tmp" % old)
 
     def test_status_names_build_cache_and_images(self):
         def docker(cache, *images):
