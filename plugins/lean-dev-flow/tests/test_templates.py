@@ -370,11 +370,14 @@ class Project(unittest.TestCase):
         self.assertTrue(os.path.isdir(os.path.join(self.dir, "web/node_modules/x")))
 
     def test_only_a_pass_in_a_copy_is_kept(self):
-        self.write("in", "1"); self.write("secret", "1"); self.write("../tool", "1")
-        self.reading()
+        self.write("../tool", "1")
+        self.write("in", "echo 3 passed in 0.1s")
+        self.reading("echo x >> ../runs; bash in")
         self.assertEqual([self.ran("")[0], self.ran("")[0], self.ran()[0], self.ran("")[0]], [1, 1, 1, 0])
-        self.write("in", "2")                                               # as when a test begins to read one more file:
-        self.assertEqual([self.ran("")[0], self.ran("")[0]], [1, 1])        # what was declared is as it was, and proves nothing about it
+        self.write("in", "cat secret && echo 3 passed in 0.1s")             # the test begins to read a file that dev.json does not name:
+        self.write("secret", "1\n")                                         # dev.json is as it was when it passed, and proves nothing about it
+        self.assertEqual([self.ran("")[0], self.ran("")[0]], [1, 1])
+        self.assertIn("secret: No such file", self.ran(want=1)[1])
 
     def test_what_dev_json_says_changed_so_it_runs_and_says_why(self):
         self.sh("mkdir l m; touch in more ../tool l/x m/x; echo '[lm]' > .gitignore")
@@ -462,7 +465,7 @@ class Project(unittest.TestCase):
 
     def test_a_stop_does_not_take_the_pass_back(self):
         self.write("in", "1"); self.write("../tool", "")
-        self.reading("echo x >> ../runs; test ! -e ../wait || sleep 47.1106; echo 3 passed in 0.1s")
+        self.reading("echo x >> ../runs; test ! -e ../wait || sleep 47.1106; echo 3 passed in 0.1s"); self.commit()
         self.ran()
         self.write("../wait", "")
         p = subprocess.Popen(["scripts/run_tests.py", "--force"], cwd=self.dir, env=ENV, stdout=subprocess.DEVNULL)
@@ -470,7 +473,8 @@ class Project(unittest.TestCase):
             time.sleep(0.05)
         p.send_signal(signal.SIGTERM)
         self.assertEqual(p.wait(10), 143)
-        self.assertEqual(self.ran("")[0], 0)
+        n, out = self.ran("--if-needed")
+        self.assertEqual((n, "already" in out), (0, False))                 # that of the suite; the whole has to pass again
 
     def test_a_slow_suite_says_why(self):
         busy = "timeout 1.2 sh -c 'while :; do :; done' || true; echo 1 passed in 0.1s"
