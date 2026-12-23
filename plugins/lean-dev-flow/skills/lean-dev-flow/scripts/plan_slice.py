@@ -2,7 +2,6 @@
 """Cuts plans into waves of tasks for agents by what each task needs and the files it changes, not by feel.
 
     plan_slice.py PLAN.md... [--max 3] [--out DIR]
-    plan_slice.py PLAN.md --next LANES BRANCH LANE...   (lane.sh runs it: what can start beside these lanes, see beside())
 
 Reads every "### Task N" section, the backticked paths on its Create:, Modify: and Test: lines (under **Files:**), and its
 line "- Needs: Task 3, api#18" (or 需要：): the tasks whose result it cannot do without, api#18 being Task 18 of the one
@@ -22,7 +21,7 @@ wave is cut into groups of at most --max tasks of one plan, one per agent, with 
 Exit code 1 when a plan has no tasks, a Needs line cannot be read, names no task or goes round in a circle, a task
 uses a task it does not wait for, or the first wave has no real run.
 """
-import argparse, glob, os, re, shlex, subprocess, sys
+import argparse, glob, os, re, shlex, sys
 
 TASK = re.compile(r"(?m)^###\s+Task\s+([0-9A-Za-z_]+(?:\.\d+)*|\S).*$")   # 11a or "one" is read too: tasks() stops at it
 FILES = re.compile(r"(?m)^\s*[-*]\s*(Create|Modify|Test)\s*:(.*)$")
@@ -69,17 +68,13 @@ def bare(line):
     return line
 
 
-def plain(raw):
-    """`./src/x.ts:10-40` -> src/x.ts"""
-    return re.sub(r"^\./|:[\d,-]+$", "", raw.strip())
-
-
 def files_of(body):
     """{path: "create" or "modify"}; a file both created and changed in one task counts as created."""
     found, full = {}, None
     for kind, line in FILES.findall(body):
         for raw in re.findall(r"`([^`]+)`", bare(line)):
-            raw = plain(raw)
+            raw = re.sub(r":[\d,-]+$", "", raw.strip())
+            raw = raw[2:] if raw.startswith("./") else raw
             if not pathlike(raw):
                 continue
             for p in braces(raw):
@@ -109,9 +104,10 @@ def tasks(text):
 
 
 def overlap(xs, ys):
-    """Two tasks touch the same file, or one names a folder the other has a file in."""
+    """Two tasks touch the same file, or one names a folder (no extension) the other has a file in."""
     def under(p, q):
-        return p == q or p.startswith(q.rstrip("/") + "/")
+        d = q.rstrip("/")
+        return p == q or ("." not in d.rsplit("/", 1)[-1] and p.startswith(d + "/"))
     return any(under(x, y) or under(y, x) for x in xs for y in ys)
 
 
@@ -175,115 +171,29 @@ def order(items, needs):
     return waits
 
 
-def load(texts):
-    """(what comes before the tasks, tasks, needs, uses, said) of the plans {label: text}; needs, uses and said by name of task."""
-    heads, items, needs, uses, said, labels = {}, [], {}, {}, {}, list(texts)
-    for label in labels:
-        heads[label], found = tasks(texts[label])
-        for name, body, files, has in found:
-            name = label + name.split()[1]
-            items.append({"name": name, "plan": label, "body": body, "files": files if has else {}, "run": bool(RUN.search(FENCE.sub("", body)))})
-            needs[name] = needs_of(body, label, labels)
-            lines = LINE.findall(body)
-            uses[name] = named(" ".join(l for _, k, l in lines if k == "Consumes"), label, labels) - {name}
-            said[name] = named(" ".join(l for _, k, l in lines if k != "Consumes"), label, labels)
-    return heads, items, needs, uses, said
-
-
-def git(*a, **how):
-    return subprocess.run(["git", "-c", "core.quotePath=false", *a], stdout=subprocess.PIPE, text=True, check=True, **how).stdout.splitlines()
-
-
-def true(*a):
-    return subprocess.run(["git", *a], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
-
-
-def certain(body, files):
-    """Does the task say every file it writes, each as one path? Not a name like `Makefile`, which files_of() leaves out, or `src/*.ts`."""
-    lines = [re.findall(r"`([^`]+)`", bare(line)) for _, line in FILES.findall(body)]
-    return bool(lines) and all(ps and all(pathlike(plain(p)) for p in ps) for ps in lines) \
-        and not any(re.search(r"[*?\[\]{}]|^[/~]|\.\.", p) for p in files) and not re.search(r"(?im)^\s*[-*]\s*(Delete|Remove|Rename|Move)\s*:", body)
-
-
-def near(xs, ys):
-    """overlap(), and a short path is taken as any file that ends in it."""
-    return overlap(xs, ys) or any(("/" + x).endswith("/" + y) or ("/" + y).endswith("/" + x) for x in xs for y in ys)
-
-
-def beside(path, root, branch, waiting, changed):
-    """Prints the tasks of plan PATH that can start now, while the lanes WAITING are reviewed or checked for BRANCH.
-    A lane says in its name what it does: task-3, or x-task-3-4 for two. Of a lane without that only its files are known, and only once
-    it is reviewed or merged. What is not certain is not printed. ROOT is the folder of the lanes, CHANGED {lane: the files it changed}."""
+def beside(path, root, branch, waiting, touched):
+    """For lane.sh: a hint which tasks of plan PATH can start now, beside the lanes WAITING (NAME=COMMIT) for BRANCH. ROOT is the folder of the
+    lanes, TOUCHED the files they changed. The name of a lane says which tasks it does: task-3, or x-task-3-4 for two."""
+    numbers = lambda lane: set(re.findall(r"\d+", (re.search(r"(?:^|-)task-\d+(-\d+)*$", lane) or [""])[0]))
     with open(path, encoding="utf-8") as f:
-        _, items, needs, uses, said = load({"Task ": FENCE.sub("", f.read())})
-    if not items:
-        return
-    waits, files, base = order(items, {n: needs[n] or set() for n in needs}), {t["name"]: t["files"] for t in items}, "refs/heads/" + branch
-    mine = lambda plan: os.path.basename(plan) == os.path.basename(path)   # the same plan can be in another checkout
-    inside = lambda commit, tip: true("merge-base", "--is-ancestor", commit, tip)
-
-    def told(lane):
-        m = re.search(r"(?:^|-)task-(\d+(?:-\d+)*)$", lane)
-        names = {"Task %d" % int(n) for n in m[1].split("-")} if m else set()
-        return names if names <= set(files) else set()
-
-    def read(name, none):
-        if not os.path.exists(os.path.join(root, name)):
-            return none
-        with open(os.path.join(root, name), encoding="utf-8") as f:
-            return f.read().rstrip("\n")
-
-    log = [line.split(" ", 5) for line in read("merges.log", "").splitlines()]   # the sixth, the plan, since 1.28.0
-    made = {m[1] for m in log}
-    collects = lambda own: bool(own) and made.issuperset(own)   # a lane of lanes: each of them is in the log
-    taken, away, ended, unclear, starts = set(), set(), [], [], [base]   # away: files of work that is under way, or perhaps a task
-    for _, commit, lane, _, _, plan in (m for m in log if len(m) == 6 and mine(m[5])):
-        starts += [commit + "^1", commit + "^2"]
-        touched = git("diff", "--name-only", "--no-renames", commit + "^1", commit)
-        taken |= told(lane)
-        ended += [(commit, n) for n in told(lane) if plan == path and near(files[n], touched)]
-        if not told(lane) and not collects(git("rev-list", "--first-parent", commit + "^1.." + commit + "^2")):
-            away.update(touched)
-    for folder in map(os.path.dirname, glob.glob(glob.escape(root) + "/*/base")):
-        lane = os.path.basename(folder)
-        head, start, plan = "refs/heads/lane-" + lane, read(lane + "/base", ""), read(lane + "/plan", "-")
-        own = git("rev-list", "--first-parent", start + ".." + head) if true("rev-parse", "-q", "--verify", head) else None
-        if own is None or head == base or collects(own):
-            continue
-        does, now = told(lane) if mine(plan) else set(), changed.get(lane, [])
-        merged = own and inside(head, base) and not git("-C", folder + "/tree", "status", "--porcelain")
-        starts += [start] * mine(plan)
-        if not does and not merged and (not now or mine(plan) and lane not in waiting and not glob.glob(glob.escape(folder) + "/review-*.md")):
-            unclear.append(lane)
-        if not merged:
-            away.update(now, *(files[n] for n in does))
-    since = git("merge-base", "--octopus", *starts)[0] + ".." + base
-    here = set(git("rev-list", since))
-    byhand = set(git("rev-list", "--no-merges", since)).difference(*(git("rev-list", m[1] + "^1.." + m[1]) for m in log if len(m) == 6 and m[1] in here))
-    away.update(git("diff-tree", "--stdin", "--no-commit-id", "--name-only", "--no-renames", "-r", input="".join(c + "\n" for c in byhand)))
-
-    bases = [(branch, base, set())]
-    for lane in (w for w in waiting if read(w + "/plan", "") == path):
-        head = git("rev-parse", "--short=12", "refs/heads/lane-" + lane)[0]
-        bases.append((head, head, {n for n in told(lane) if near(files[n], changed.get(lane, []))}))
-    found = []
-    for t in items if not unclear else []:
-        n, body = t["name"], t["body"]
-        if n in taken or needs[n] is None or any(not way(waits, n, u) for u in uses[n] - said[n]) or not certain(body, t["files"]) or near(t["files"], away):
-            continue
-        new = [p for p, kind in files_of(re.sub(r"(?m)^(\s*[-*]\s*)Test(\s*:)", r"\1Modify\2", body)).items() if kind == "create"]   # a test may be there already
-        old = [p for p, kind in t["files"].items() if kind == "modify"]
-        for word, tip, does in bases:
-            there = lambda p: true("cat-file", "-e", "%s:%s" % (tip, p.rstrip("/")))
-            if waits[n] <= does | {e for commit, e in ended if inside(commit, tip)} and all(map(there, old)) and not any(map(there, new)):
-                name = "task-" + n.split()[1]
-                while os.path.exists(os.path.join(root, name)) or true("rev-parse", "-q", "--verify", "refs/heads/lane-" + name):
-                    name = "again-" + name   # a lane of another plan has it
-                command = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "lane.sh"), "new", "--plan", path, word, name]
-                found.append("  %s\n    %s" % (body.splitlines()[0].lstrip("# "), " ".join(map(shlex.quote, command))))
-                break
-    print("\n".join(["計畫裡現在可以同時做的，各開一條 lane："] + found) if found else "計畫裡沒有可以同時做的" + (
-        "（看不出這些 lane 在做什麼：%s。名稱寫成 task-3 或 task-3-4 就看得出來）" % "、".join(sorted(unclear)) if unclear else ""))
+        found = tasks(f.read())[1]
+    lanes, merged, log = [p.split("/")[-2] for p in glob.glob(glob.escape(root) + "/*/base")], set(), root + "/merges.log"
+    for line in open(log, encoding="utf-8") if os.path.exists(log) else []:
+        if line.rstrip("\n").split(" ", 5)[5:] == [path]:
+            merged |= numbers(line.split()[2])
+    bases = [(branch, merged)] + [(w.split("=")[1][:12], merged | numbers(w.split("=")[0])) for w in waiting]
+    taken, can = merged.union(*map(numbers, lanes)), []
+    for name, body, files, _ in found:
+        n, needs = name.split()[1], {x.split()[1] for x in needs_of(body, "Task ", ["Task "]) or ()}
+        base = next((b for b, done in bases if needs <= done), None)
+        if base and files and n not in taken and not overlap(files, touched):
+            command = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "lane.sh"), "new", "--plan", path, base, "task-" + n]
+            can.append("  %s\n    %s" % (body.splitlines()[0].lstrip("# "), " ".join(map(shlex.quote, command))))
+    if found:
+        print("\n".join(["計畫裡可能現在就能同時做的（看編號、Needs 和檔案；派出前確認沒有人在做）："] + can if can else ["計畫裡沒有可以同時做的"]))
+        blind = [l for l in sorted(lanes) if not numbers(l) and os.path.exists("%s/%s/plan" % (root, l)) and open("%s/%s/plan" % (root, l)).read().strip() == path]
+        if blind:
+            print("  看不出在做哪個 task 的 lane：%s（名稱寫成 task-3 就看得出來）" % "、".join(blind))
 
 
 def main():
@@ -291,28 +201,31 @@ def main():
     ap.add_argument("plans", nargs="+", metavar="PLAN")
     ap.add_argument("--max", type=int, default=3, choices=range(1, 100), metavar="N")
     ap.add_argument("--out")
-    ap.add_argument("--next", nargs="+", help=argparse.SUPPRESS)
+    ap.add_argument("--next", nargs="+", help=argparse.SUPPRESS)   # lane.sh: ROOT BRANCH NAME=COMMIT..., the touched files on stdin
     a = ap.parse_args()
     if a.next:
-        changed = {}
-        for line in sys.stdin:
-            p, _, lane = line.rstrip("\n").rpartition("\t")
-            changed.setdefault(lane, []).append(p)
-        return beside(a.plans[0], a.next[0], a.next[1], a.next[2:], changed)
+        return beside(a.plans[0], *a.next[:2], a.next[2:], [line.split("\t")[0] for line in sys.stdin])
     stems = [os.path.splitext(os.path.basename(p))[0] for p in a.plans]
     same = next((i for i, c in enumerate(zip(*stems)) if len(set(c)) > 1), 0)   # 2026-01-01-app-06-api, ...-07-web: 06-api, 07-web
     cut = len(re.sub(r"[^-_.]*$", "", stems[0][:same]))
     labels = ["Task "] if len(stems) == 1 else [s[cut:] + "#" for s in stems]
     if len(set(labels)) < len(labels):
         ap.error("two plans with the same file name")
-    texts = {}
+    heads, items, needs, uses, said = {}, [], {}, {}, {}
     for path, label in zip(a.plans, labels):
         with open(path, encoding="utf-8") as f:
-            texts[label] = f.read()
-        if not TASK.search(texts[label]):
+            heads[label], found = tasks(f.read())
+        if not found:
             print("%s: no \"### Task N\" sections" % path)
             return 1
-    heads, items, needs, uses, said = load(texts)
+        for name, body, files, has in found:
+            name = label + name.split()[1]
+            items.append({"name": name, "plan": label, "body": body, "files": files if has else {}})
+            needs[name] = needs_of(body, label, labels)
+            lines = LINE.findall(body)
+            uses[name] = named(" ".join(l for _, k, l in lines if k == "Consumes"), label, labels) - {name}
+            said[name] = named(" ".join(l for _, k, l in lines if k != "Consumes"), label, labels)
+            items[-1].update(run=bool(RUN.search(FENCE.sub("", body))))
 
     users = {}
     for t in items:
