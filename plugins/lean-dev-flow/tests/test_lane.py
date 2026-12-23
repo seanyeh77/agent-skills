@@ -1030,6 +1030,8 @@ class Lane(unittest.TestCase):
         self.sh(re.search(r"(?m)^    (.* task-2)$", out).group(1))                  # as printed
         b, = self.new("main other")
         self.work(b, "圖.x")
+        with open(os.path.dirname(b["report"]) + "/plan", "w") as f:
+            f.write("/other/plan.md\n")                                             # so nobody asks which task of this plan it does
         self.reviewed(a, name="lane-task-1")
         m = self.start("merge task-1")
         self.until(lambda: "\n  running since " in m.said(), "the check")
