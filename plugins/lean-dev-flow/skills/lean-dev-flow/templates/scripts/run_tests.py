@@ -10,7 +10,7 @@
 
 Fails when a suite fails, checks nothing, or when there are fewer checks in total than "min_checks". Says so when it
 takes longer than "max_seconds". Change those limits on purpose, in a commit: slower or fewer is otherwise something
-nobody notices. The output of each suite is in .git/dev-tests/NAME.log.
+nobody notices. The output of each suite is in .git/dev-tests/NAME.log, that of a run in a copy in NAME.copy.log.
 
 One run at a time in a worktree, and one run of everything at a time in the repository (memory). --only does not wait for a
 run in another worktree: that is somebody in the middle of a change.
@@ -27,11 +27,13 @@ dev.json. Counts come from pytest, vitest, jest, unittest, node --test and "go t
 about it, this script, the computer and what the commands in "tools" print (versions, installed packages, variables) are as
 they were when it passed --isolated, it is not run again, for a day. The passes are in .git/dev-tests-passed, for all
 worktrees; a new clone has none. Without "reads" it always runs, and so does one that reads a submodule or a linked folder.
+A copy does not show everything that "reads" leaves out (git history, files a suite looks for or ignores), so once a day, and
+after a change in dev.json, --isolated also runs the suite where it is: both have to pass, with the same number of checks.
 "links": ignored folders a copy needs, such as web/node_modules; the copy shares them, so what a suite writes there stays.
 A suite slower than "slow_suite" seconds (30) gets a line that says where its time goes and what to do. When this is stopped,
 the suites that were running get their line too, with STOP, and the last line is the same: "...; slowest: NAME 12 s, NAME 3 s".
 """
-import argparse, contextlib, fcntl, hashlib, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+import argparse, contextlib, fcntl, hashlib, json, os, pathlib, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUIDE = "; what to do: references/faster-checks.md and new-project.md (開始變慢或變亂時) of the lean-dev-flow skill"
@@ -76,18 +78,29 @@ def reads(name, wanted):
     return any(w == "." or (name + "/").startswith(w + "/") for w in map(os.path.normpath, wanted))
 
 
+def content(p):
+    link = "link %s " % os.readlink(p) if os.path.islink(p) else ""
+    if os.path.isfile(p) and os.access(p, os.R_OK):
+        return link + "%o %s" % (os.stat(p).st_mode & 0o111, hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest())
+    return link + (os.urandom(8).hex() if os.path.exists(p) else "")   # what git does not list (a submodule, a linked folder) never counts as unchanged
+
+
 def contents():
     """{path: hash} of every file that is tracked, or new and not ignored."""
-    found = {}
-    for n in filter(None, git("-c", "core.quotePath=false", "ls-files", "-z", "-co", "--exclude-standard").split("\0")):
-        p, n = os.path.join(ROOT, n), n.rstrip("/")
-        link = "link %s " % os.readlink(p) if os.path.islink(p) else ""
-        if os.path.isfile(p) and os.access(p, os.R_OK):
-            with open(p, "rb") as f:
-                found[n] = link + "%o %s" % (os.stat(p).st_mode & 0o111, hashlib.sha256(f.read()).hexdigest())
-        elif link or os.path.exists(p):                    # a submodule, a link to a folder: git does not list what is in it,
-            found[n] = link + (os.urandom(8).hex() if os.path.exists(p) else "")     # so it never counts as unchanged
-    return found
+    names = filter(None, git("-c", "core.quotePath=false", "ls-files", "-z", "-co", "--exclude-standard").split("\0"))
+    return {n.rstrip("/"): content(os.path.join(ROOT, n)) for n in names if os.path.lexists(os.path.join(ROOT, n))}
+
+
+def lead_back(links):
+    """Where links in the folders "links" lead to in this repository (npm and pnpm workspaces): a copy reads the real files there."""
+    top, found = os.path.realpath(ROOT), set()
+    for d, dirs, names in (x for n in links for x in os.walk(os.path.join(ROOT, n))):
+        for p in (os.path.join(d, x) for x in dirs + names):
+            if os.path.islink(p) and os.path.exists(p):
+                to = os.path.relpath(os.path.realpath(p), top)
+                if to.split("/")[0] != ".." and not reads(to, links):
+                    found.add(to)
+    return sorted(found)
 
 
 def declared(suite, conf):
@@ -96,15 +109,18 @@ def declared(suite, conf):
 
 
 def key(suite, conf, files, tools):
-    with open(__file__, "rb") as f:
-        h = hashlib.sha256(json.dumps([os.uname(), tools]).encode() + f.read())
+    h = hashlib.sha256(json.dumps([os.uname(), tools]).encode() + pathlib.Path(__file__).read_bytes())
     for n in sorted(files):
         if reads(n, suite["reads"]):
             h.update(("%s\0%s\0" % (n, files[n])).encode(errors="surrogateescape"))
     return declared(suite, conf) + h.hexdigest()
 
 
-def copy(suite, files, links, to):
+def copy(suite, files, links, back, to):
+    """Makes the copy. True: a file is not as it was when this began."""
+    missing, moved = [n for n in back if not reads(n, suite["reads"])], False
+    if missing:
+        raise OSError('a link in a folder of "links" (dev.json) leads to %s, so a copy would read it unseen: add it to "reads"' % ", ".join(missing))
     for n in files:
         if reads(n, suite["reads"]):
             os.makedirs(os.path.dirname(os.path.join(to, n)), exist_ok=True)
@@ -114,11 +130,13 @@ def copy(suite, files, links, to):
                 os.symlink(to + old[len(ROOT):] if old.startswith(ROOT + "/") else old, q)
             else:
                 shutil.copytree(p, q, symlinks=True) if os.path.isdir(p) else shutil.copy2(p, q)
+                moved |= content(q) != files[n]
     for n in links:
         if os.path.isdir(os.path.join(ROOT, n)):
             os.makedirs(os.path.dirname(os.path.join(to, n)), exist_ok=True)
             os.symlink(os.path.join(ROOT, n), os.path.join(to, n))
-    subprocess.run("git init -q && git add -A && git -c user.name=x -c user.email=x@x -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m x", shell=True, cwd=to, check=True)
+    subprocess.run("git init -q && git add -A && git -c user.name=x -c user.email=x@x -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m x", shell=True, cwd=to, check=True, start_new_session=True)   # a TERM for all of us must not look like a copy that failed
+    return moved
 
 
 def advice(suite, sec, cpu):
@@ -164,21 +182,21 @@ def run(suite, *how):
     try:
         return run_in(tmp, suite, *how)
     except (OSError, shutil.Error, subprocess.CalledProcessError) as e:
-        return {"name": suite["name"], "sec": 0, "cpu": 0, "n": 0, "why": "could not be started: %s" % e, "text": "", "log": "nothing"}
+        return {"name": suite["name"], "sec": 0, "cpu": 0, "n": 0, "why": "could not be started: %s" % e, "text": "", "log": "nothing", "moved": True}
     finally:
         remove(tmp)
 
 
 def run_in(tmp, suite, limit, logs, only=None):
-    path, where, t0, why, cpu = os.path.join(logs, suite["name"] + ".log"), ROOT, time.monotonic(), "", 0
+    path, where, t0, why, cpu, moved = os.path.join(logs, suite["name"] + (".copy.log" if only else ".log")), ROOT, time.monotonic(), "", 0, False
     if only:
         where = os.path.join(tmp, "copy")
         os.mkdir(where)
-        copy(suite, *only, where)
+        moved = copy(suite, *only, where)
     with open(path, "wb") as out:
         with lock:
             if stopping.is_set():
-                return {"name": suite["name"], "sec": time.monotonic() - t0, "cpu": 0, "n": 0, "why": "not started yet", "text": "", "log": path}
+                return {"name": suite["name"], "sec": time.monotonic() - t0, "cpu": 0, "n": 0, "why": "not started yet", "text": "", "log": path, "moved": moved}
             p = subprocess.Popen(["bash", "-e", "-o", "pipefail", "-c", suite["run"]], cwd=where, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True,
                                  env={**os.environ, "TEST_TMP": tmp, "TMPDIR": tmp, "TEST_PORT": str(free_port())})
             running[p.pid] = p
@@ -195,14 +213,13 @@ def run_in(tmp, suite, limit, logs, only=None):
         p.wait()
     with lock:
         running.pop(p.pid, None)
-    with open(path, errors="replace") as f:
-        text = f.read()
+    text = pathlib.Path(path).read_text(errors="replace")
     sums = summaries(text, suite.get("checks"))
     if not why and any(bad for _, bad in sums):
         why = "reports failures, but ended as if all was well"
     if not why and (not sums or min(n for n, _ in sums) < 1):
         why = "checked nothing" + (" in one of its %d parts" % len(sums) if len(sums) > 1 else "" if sums else ' that can be counted: if it did, give it "checks" in dev.json (see the top of this file)')
-    return {"name": suite["name"], "sec": time.monotonic() - t0, "cpu": cpu, "n": sum(n for n, _ in sums), "why": why, "text": text, "log": path}
+    return {"name": suite["name"], "sec": time.monotonic() - t0, "cpu": cpu, "n": sum(n for n, _ in sums), "why": why, "text": text, "log": path, "moved": moved}
 
 
 def main():
@@ -212,8 +229,7 @@ def main():
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--isolated", action="store_true")
     a = ap.parse_args()
-    with open(os.path.join(ROOT, "dev.json")) as f:
-        conf = json.load(f)
+    conf = json.loads(pathlib.Path(ROOT, "dev.json").read_text())
     names = [s["name"] for s in conf["tests"]]
     if len(set(names)) != len(names) or not all(re.fullmatch(r"[\w-]+", n) for n in names):
         sys.exit("dev.json: every suite needs its own name, of letters, digits, - and _")
@@ -260,44 +276,52 @@ def main():
         with contextlib.suppress(FileNotFoundError):               # another run was faster
             if time.time() - os.stat(os.path.join(kept, f)).st_mtime > DAY:
                 os.remove(os.path.join(kept, f))
-    passed = {}
+    # A record is the pass of a copy, named by key(). Next to it: declared() + ".place", it passed where it is and in a copy, with as
+    # many checks; key() + ".differ", it did not with as many, so with these files it fails.
+    passed, known = {}, {s["name"] for s in suites if s["name"] in keys and os.path.exists(os.path.join(kept, declared(s, conf) + ".place"))}
     for n, k in keys.items():
         with contextlib.suppress(OSError, ValueError):             # none, or cut short
-            with open(os.path.join(kept, k)) as f:
-                passed[n] = int(f.read())
-    same = {} if a.force else passed
+            passed[n] = int(pathlib.Path(kept, k).read_text())
+    same = {} if a.force else {n: passed[n] for n in keys if n in passed and n in known}
     if not a.force:
-        known = [s["name"] for s in suites if "reads" in s and any(k.startswith(declared(s, conf)) for k in os.listdir(kept))]
         for why, which in (
                 ("not run, same files as when they passed --isolated (--force runs them)", same),
                 ('run every time, no "reads" in dev.json', [s["name"] for s in suites if "reads" not in s]),
-                ("run, their files or tools changed since they passed --isolated", [n for n in known if n not in same]),
-                ("run, as they are now in dev.json they have not passed --isolated within a day (one that reads a submodule or a linked folder never counts)",
-                 [n for n in keys if n not in known])):
+                ("run, their files or tools changed since they passed --isolated", [n for n in keys if n in known and n not in same]),
+                ("run, as they are now in dev.json they have not passed --isolated both here and in a copy within a day", [n for n in keys if n not in known])):
             if which:
                 print("  %s: %s" % (why, ", ".join(which)))
     if not a.only and os.path.exists(ok_file):
         os.remove(ok_file)                                         # from here on only a new pass counts
-    done, todo, t0 = [], [s for s in suites if s["name"] not in same], time.monotonic()
+    todo = []                                                      # (suite, in a copy?)
+    for s in (s for s in suites if s["name"] not in same):
+        n = s["name"]
+        todo += [(s, True)] * (a.isolated and n in keys and (a.force or n not in passed)) + [(s, False)] * (not a.isolated or n not in known)
+    done, planned, t0 = {}, [(s["name"], copied) for s, copied in todo], time.monotonic()
+    only = (files, conf.get("links", []), lead_back(conf.get("links", [])) if a.isolated else [])
 
     def worker():
         while not stopping.is_set():
             with lock:
                 if not todo:
                     return
-                s = todo.pop(0)
-            r = run(s, s.get("timeout", conf.get("suite_timeout", 600)), logs, (files, conf.get("links", [])) if a.isolated and s["name"] in keys else None)
+                s, copied = todo.pop(0)
+            n = s["name"]
+            r = run(s, s.get("timeout", conf.get("suite_timeout", 600)), logs, only if copied else None)
             with lock:
-                n, cut = passed.get(s["name"], r["n"]), stopping.is_set() and r["why"]
-                if not r["why"] and not a.isolated and n != r["n"]:
-                    r["why"] = 'it passed %d checks in a copy with only its "reads": it skips or does not find what they leave out' % n
-                done.append(r)
-                for f in [ok_file] + [os.path.join(kept, k) for k in os.listdir(kept) if k.rpartition("-")[0] == r["name"]]:
-                    with contextlib.suppress(FileNotFoundError):
-                        if r["why"] and not cut:                   # passed before, and now it does not: at once, a Ctrl-C may follow
-                            os.remove(f)
-                print("  %-16s %s %4d checks %6.1f s, CPU %5.1f s%s" % (r["name"], "STOP" if cut else "FAIL" if r["why"] else "ok  ", r["n"], r["sec"], r["cpu"],
-                                                                       "  " + r["why"] if r["why"] else ""), flush=True)
+                cut, r["hint"], twin = stopping.is_set() and r["why"], copied and r["why"] and not stopping.is_set(), done.get((n, not copied))
+                if n in keys and not r["why"]:
+                    differ, other = os.path.join(kept, keys[n] + ".differ"), twin["n"] if twin and not twin["why"] else r["n"] if copied else passed.get(n, r["n"])
+                    if other != r["n"] or os.path.exists(differ):
+                        pathlib.Path(differ).touch()
+                        r["why"] = 'not as many checks here (%d) as in a copy with only its "reads" (%d): it skips or does not find what they leave out; ' \
+                                   "fails until its files or dev.json change" % ((other, r["n"]) if copied else (r["n"], other))
+                done[n, copied] = r
+                if r["why"] and not cut:                           # passed before, and now it does not: at once, a Ctrl-C may follow
+                    for f in [ok_file] + [os.path.join(kept, k) for k in os.listdir(kept) if k.rpartition("-")[0] == n and not k.endswith(".differ")]:
+                        pathlib.Path(f).unlink(missing_ok=True)
+                print("  %-16s %s %4d checks %6.1f s, CPU %5.1f s%s" % (n, "STOP" if cut else "FAIL" if r["why"] else "ok  ", r["n"], r["sec"], r["cpu"],
+                                                                       "".join("  " + x for x in ("in a copy" * copied, r["why"]) if x)), flush=True)
                 if r["sec"] > s.get("slow_suite", conf.get("slow_suite", 30)):
                     print("    slow: " + advice(s, r["sec"], r["cpu"]), flush=True)
 
@@ -321,23 +345,24 @@ def main():
             stop(g)
         for t in threads:
             t.join()
-        sec, total = time.monotonic() - t0, sum(r["n"] for r in done) + sum(same.values())
-        bad = [r["name"] for r in done if r["why"]] + sorted({s["name"] for s in suites} - {r["name"] for r in done} - set(same))
-        for r in done:
+        sec, total = time.monotonic() - t0, sum({**same, **{n: r["n"] for (n, _), r in done.items()}}.values())
+        bad = list(dict.fromkeys([n for (n, _), r in done.items() if r["why"]] + sorted(n for n, copied in planned if (n, copied) not in done)))
+        for (n, _), r in done.items():
             if r["why"]:
-                print("\n--- %s: the end of %s" % (r["name"], r["log"]))
-                print("\n".join(r["text"].splitlines()[-25:]))
-        if bad and a.isolated:
+                print("\n--- %s: the end of %s" % (n, r["log"]), *r["text"].splitlines()[-25:], sep="\n")
+        if any(r["hint"] for r in done.values()):
             print('In a copy with only the files in its "reads" (dev.json): if a file is missing above, add it there')
-        slowest = ", ".join("%s %.0f s" % (r["name"], r["sec"]) for r in sorted(done, key=lambda r: -r["sec"])[:3])
+        slowest = ", ".join("%s %.0f s" % (n, r["sec"]) for (n, _), r in sorted(done.items(), key=lambda x: -x[1]["sec"])[:3])
         print("%s: %d checks in %.0f s%s%s" % ("stopped" if sys.exc_info()[0] else "FAILED" if bad else "passed", total, sec,
                                                ", problems in " + ", ".join(bad) if bad else "", "; slowest: " + slowest if slowest else ""), flush=True)
     now = contents()                                               # what changed under a suite while it ran does not count
-    for r in done:
-        s = next(s for s in suites if s["name"] == r["name"])
-        if a.isolated and r["name"] in keys and not r["why"] and key(s, conf, now, tools) == keys[r["name"]]:
-            with open(os.path.join(kept, keys[r["name"]]), "w") as f:
-                f.write(str(r["n"]))
+    for s in (s for s in suites if s["name"] in keys and s["name"] not in bad):
+        n, copied, here = s["name"], done.get((s["name"], True)), done.get((s["name"], False))
+        if key(s, conf, now, tools) == keys[n] and not (copied and copied["moved"]):
+            if copied:
+                pathlib.Path(kept, keys[n]).write_text(str(copied["n"]))
+            if here and (copied or n in passed):
+                pathlib.Path(kept, declared(s, conf) + ".place").touch()
     if not a.only:
         if not bad and total < conf.get("min_checks", 1):
             print("FAILED: at least %d checks expected (min_checks in dev.json)%s" % (conf["min_checks"], GUIDE))
@@ -345,8 +370,7 @@ def main():
         if sec > conf.get("max_seconds", 1e9):
             print("slower than the limit of %d s (max_seconds in dev.json)%s" % (conf["max_seconds"], GUIDE))
     if not bad and not a.only and before and before == state():      # not if something changed meanwhile
-        with open(ok_file, "w") as f:
-            f.write(before)
+        pathlib.Path(ok_file).write_text(before)
     return 1 if bad else 0
 
 
