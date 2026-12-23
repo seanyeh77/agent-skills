@@ -9,7 +9,7 @@ nobody wrote: the time without the user in which neither this conversation nor a
 an answer to that answer). Each second goes to the command that ran then, a background one until its notification; to the one
 that ended last if there were several. Waiting for an agent is no command.
 """
-import argparse, collections, datetime as D, glob, json, os, re, sys
+import argparse, collections, contextlib, datetime as D, glob, json, os, re, sys
 
 ASKED = re.compile(r"[?？][\s*_）)」]*$")
 BIG = 150_000          # tokens; answers with a context above it are counted
@@ -130,11 +130,9 @@ def agent(path, since, until):
 
 def version():
     """The version of the plugin this script belongs to: an old copy explains rules that the review finds missing."""
-    try:
-        with open(os.path.abspath(__file__ + "/../../../../.claude-plugin/plugin.json"), encoding="utf-8") as f:
-            return json.load(f)["version"]
-    except (OSError, ValueError, KeyError, TypeError):
-        return "unknown (no plugin.json next to this script)"
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError), open(os.path.abspath(__file__ + "/../../../../.claude-plugin/plugin.json"), encoding="utf-8") as f:
+        return json.load(f)["version"]
+    return "unknown (no plugin.json next to this script)"
 
 
 def main():

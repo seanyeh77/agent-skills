@@ -109,11 +109,9 @@ def main():
     bad, report = problems(kind.split(":", 1)[1], text)
     mark = os.path.join(tempfile.gettempdir(), "lean-dev-flow-handback-%d-%s" % (
         os.getuid() if hasattr(os, "getuid") else 0, re.sub(r"[^\w-]", "", str(call.get("agent_id")))))
-    try:
-        with open(mark) as f:
-            tried = int(f.read() or 0)
-    except (OSError, ValueError):
-        tried = 0
+    tried = 0
+    with contextlib.suppress(OSError, ValueError), open(mark) as f:
+        tried = int(f.read() or 0)
     if bad and tried < TRIES:
         fd = os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "w") as f:

@@ -37,10 +37,9 @@ def one(hook, data):
         if os.environ != env:
             os.environ.clear()
             os.environ.update(env)
-    try:
+    answer = None
+    with contextlib.suppress(ValueError):
         answer = json.loads(out.getvalue() or "null")
-    except ValueError:
-        return None
     return answer if isinstance(answer, dict) else None
 
 
@@ -74,8 +73,6 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
+    with contextlib.suppress(Exception):
         main()
-    except Exception:
-        pass
     sys.exit(0)

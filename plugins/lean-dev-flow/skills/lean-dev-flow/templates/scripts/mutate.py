@@ -49,12 +49,10 @@ def check(items, top, timeout):
     tally, wrong = collections.defaultdict(list), 0
     for i in items:
         path = os.path.join(top, i["file"])
-        try:
-            with open(path, encoding="utf-8", newline="") as f:
-                before = f.read()
+        n = -1
+        with contextlib.suppress(OSError), open(path, encoding="utf-8", newline="") as f:
+            before = f.read()
             n = before.count(i["old"])
-        except OSError:
-            n = -1
         if n != 1 or i["old"] == i["new"]:
             why = "no such file" if n < 0 else "old and new are the same" if n == 1 else '"old" occurs %d times, not once' % n
             result, wrong = "LIST ERROR, %s" % why, wrong + 1

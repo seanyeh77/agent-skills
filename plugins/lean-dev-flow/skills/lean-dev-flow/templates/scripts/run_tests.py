@@ -17,7 +17,8 @@ run in another worktree: that is somebody in the middle of a change.
 
 Each suite gets its own TEST_TMP (and TMPDIR) and TEST_PORT, so that suites do not get in each other's way: use them
 instead of fixed paths and ports. Everything a suite started is stopped when it ends or when this is interrupted;
-docker containers and programs started with setsid are not, so remove those in a trap.
+docker containers and programs started with setsid are not, so remove those in a trap: a suite that is stopped gets one TERM
+and "stop_seconds" (100, which is also the most: lane.sh gives this script 120) to do so, then KILL.
 
 A suite's command runs in "bash -e -o pipefail", so a failure in the middle counts. Put the slowest suite first in
 dev.json. Counts come from pytest, vitest, jest, unittest, node --test and "go test -v"; for anything else give the suite
@@ -34,7 +35,7 @@ passed in a copy in the last 7 days it runs only where it is, and is compared wi
 A suite slower than "slow_suite" seconds (30) gets a line that says where its time goes and what to do. When this is stopped,
 the suites that were running get their line too, with STOP, and the last line is the same: "...; slowest: NAME 12 s, NAME 3 s".
 """
-import argparse, contextlib, fcntl, hashlib, json, os, pathlib, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+import argparse, contextlib, fcntl, glob, hashlib, json, os, pathlib, random, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUIDE = "; what to do: references/faster-checks.md and new-project.md (開始變慢或變亂時) of the lean-dev-flow skill"
@@ -47,7 +48,8 @@ SUMMARIES = (
 )
 SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM)
 DAY = 24 * 3600                                            # some tests look at the clock
-lock, running, stopping = threading.Lock(), {}, threading.Event()
+lock, running, stopping, stopped = threading.Lock(), {}, threading.Event(), threading.Event()
+PORTS = random.sample(range(20000, 32768), 12768)          # below those the kernel gives to any connection, which could take one before its suite does
 sys.stdout.reconfigure(errors="replace")                   # a file name need not be UTF-8
 for v in subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True).stdout.split():
     os.environ.pop(v, None)                                # GIT_DIR in a hook or "rebase -x": git in a copy would write to the real repository
@@ -152,23 +154,34 @@ def advice(suite, sec, cpu):
 
 
 def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    while True:                                            # each at most once in a run
+        with socket.socket() as s, contextlib.suppress(OSError):
+            port = PORTS.pop()
+            s.bind(("127.0.0.1", port))
+            return port
 
 
-def stop(group):
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        try:
-            os.killpg(group, sig)
-        except (ProcessLookupError, PermissionError):
-            return
-        for _ in range(20):
+def there(group, sig=0):
+    """Somebody in the group runs. Not one that has ended and stays (Z): in a container perhaps nobody ever asks about it."""
+    states = []
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(group, sig)
+        for p in glob.glob("/proc/[0-9]*/stat"):           # none on a Mac
+            with contextlib.suppress(OSError):
+                states.append(pathlib.Path(p).read_text(errors="replace").rsplit(")", 1)[1].split()[:3:2])
+        return not states or any(s != "Z" and int(g) == group for s, g in states)
+
+
+def stop(groups, seconds, reap=lambda: None):
+    """TERM, and KILL for those that are not gone after so many seconds. True: there were such."""
+    for sig, wait in ((signal.SIGTERM, seconds), (signal.SIGKILL, 1)):
+        late, end = groups, time.monotonic() + wait
+        groups = [g for g in groups if there(g, sig)]
+        while groups and time.monotonic() < end:
             time.sleep(0.05)
-            try:
-                os.killpg(group, 0)
-            except (ProcessLookupError, PermissionError):
-                return
+            reap()
+            groups = [g for g in groups if there(g)]
+    return bool(late)
 
 
 def remove(tmp):
@@ -187,7 +200,7 @@ def run(suite, *how):
         remove(tmp)
 
 
-def run_in(tmp, suite, limit, logs, only=None):
+def run_in(tmp, suite, limit, grace, logs, only=None):
     path, where, t0, why, cpu, moved = os.path.join(logs, suite["name"] + (".copy.log" if only else ".log")), ROOT, time.monotonic(), "", 0, False
     if only:
         where = os.path.join(tmp, "copy")
@@ -209,9 +222,14 @@ def run_in(tmp, suite, limit, logs, only=None):
                 why = "still running after %d s" % limit
             else:
                 time.sleep(0.02)
-        stop(p.pid)                                        # also a server the suite left behind
+        with lock:                                         # one of the two stops it: a second TERM could end a trap that is removing things
+            mine = not stopping.is_set() and running.pop(p.pid)
+        if not mine:
+            p.wait()
+            stopped.wait(grace + 5)
+        elif stop([p.pid], grace if p.returncode is None else 1, p.poll) and why.startswith("still"):   # 1: a server the suite left behind
+            why += ", then killed after %d s more: what it had to remove may be left" % grace
         p.wait()
-    running.pop(p.pid, None)
     text = pathlib.Path(path).read_text(errors="replace")
     sums = summaries(text, suite.get("checks"))
     if not why and any(bad for _, bad in sums):
@@ -298,7 +316,7 @@ def main():
     if not a.only and os.path.exists(ok_file):
         os.remove(ok_file)                                         # from here on only a new pass counts
     todo = [s for s in suites if s["name"] not in same]
-    done, t0 = {}, time.monotonic()
+    done, t0, grace = {}, time.monotonic(), min(100, float(conf.get("stop_seconds", 100)))
     only = (files, conf.get("links", []), lead_back(conf.get("links", [])) if a.isolated else [])
 
     def worker():
@@ -311,7 +329,7 @@ def main():
             copied = a.isolated and n in keys and (a.force or passed.get(n, 0) <= 0)
             here = not copied or n not in known or n in passed      # in passed: --force, or not as many last time
             for where in [only] * copied + [None] * here:          # one after the other: a suite may have a port or a database of its own
-                runs.append(run(s, s.get("timeout", conf.get("suite_timeout", 600)), logs, where))
+                runs.append(run(s, s.get("timeout", conf.get("suite_timeout", 600)), grace, logs, where))
                 if runs[-1]["why"]:
                     break
             r = {**runs[-1], "sec": sum(x["sec"] for x in runs), "cpu": sum(x["cpu"] for x in runs)}
@@ -352,8 +370,11 @@ def main():
         stopping.set()
         with lock:
             groups = list(running)
-        for g in groups:
-            stop(g)
+        with contextlib.suppress(OSError):                         # the terminal may be gone: they must be stopped all the same
+            if groups:
+                print("stopping: what runs gets up to %d s to remove what it made" % grace, flush=True)
+        stop(groups, grace)
+        stopped.set()
         for t in threads:
             t.join()
         sec, total = time.monotonic() - t0, sum(r["n"] for r in done.values()) + sum(same.values())
