@@ -322,7 +322,7 @@ def main():
             with lock:
                 done[n] = r
                 if r["why"] and not cut:                           # passed before, and now it does not: at once, a Ctrl-C may follow
-                    for f in [ok_file] + [os.path.join(kept, k) for k in os.listdir(kept) if (k == marks[n] if differ else k.rpartition("-")[0] == n)]:
+                    for f in [ok_file] + [os.path.join(kept, k) for k in os.listdir(kept) if k.rpartition("-")[0] == n]:
                         pathlib.Path(f).unlink(missing_ok=True)
                 print("  %-16s %s %4d checks %6.1f s, CPU %5.1f s%s" % (n, "STOP" if cut else "FAIL" if r["why"] else "ok  ", r["n"], r["sec"], r["cpu"],
                                                                        "".join("  " + x for x in ("in a copy" * copied + ", then here" * (len(runs) > 1), r["why"]) if x)), flush=True)

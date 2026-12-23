@@ -509,6 +509,12 @@ class Project(unittest.TestCase):
             self.sh("mv more/c c"); self.where(); self.sh("mv c more/c; rm tests/d")
             self.assertEqual(self.where(want=1)[0], ["here"])                       # not for these files
             self.sh("rm more/c")
+        self.where()
+        self.sh("touch tests/e"); self.where(); self.sh("touch more/c")
+        self.where("--force", want=1)                                               # what dev.json says is wrong, so files that passed today
+        self.sh("rm tests/e")                                                       # run again as well, also where they are
+        self.assertEqual(self.where(want=1)[0], ["copy", "here"])
+        self.sh("rm more/c")
         self.sh("touch more/c")
         self.reading(self.COUNT, "tests", "more")
         self.assertEqual([self.where()[0], self.where("--force")[0], self.where()[0]], [["copy", "here"], ["here"], []])
