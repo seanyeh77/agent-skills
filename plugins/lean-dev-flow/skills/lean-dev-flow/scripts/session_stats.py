@@ -14,6 +14,7 @@ import argparse, collections, datetime as D, glob, json, os, re, sys
 ASKED = re.compile(r"[?？][\s*_）)」]*$")
 BIG = 150_000          # tokens; answers with a context above it are counted
 AUTO = re.compile(r"<task-notification>|\[SYSTEM NOTIFICATION|Another Claude session sent|<agent-message")
+AWAY = 20 * 60         # seconds; no answer takes that long (13 min seen): the computer slept, or the row of the user is missing
 GOAL = 0.25            # the part of the time without the user in which nobody writes should not be above it
 DONE = re.compile(r"\s*<task-notification>.*?<tool-use-id>([^<]+)", re.S)
 NO_COMMAND = {"Agent", "Task", "Workflow", "AskUserQuestion"}      # waiting for a model or the user
@@ -64,7 +65,7 @@ def load(path, since, until, writing, calls, sidechain=True):
             note(d, t, calls, jobs)
             if not since <= t <= until:
                 continue
-            if d.get("type") == "assistant" and before is not None:
+            if d.get("type") == "assistant" and before is not None and t - before <= AWAY:
                 writing.append((before, t))
             before = t if before is None else max(before, t)
             yield t, d
@@ -171,7 +172,8 @@ def main():
         auto = AUTO.search(text[:300])
         if d.get("isMeta") and not auto and not results:  # the text of a skill, a note before a local command: ends no wait
             continue
-        if d["type"] == "user" and not results and last is not None:
+        away = d["type"] == "assistant" and last is not None and t - last > AWAY
+        if away or d["type"] == "user" and not results and last is not None:
             wait["background" if auto else "question" if ASKED.search(said) else "report"] += max(0.0, t - last)
             user += [] if auto else [(last, t)]
         first, last = t if first is None else first, t if last is None else max(last, t)
