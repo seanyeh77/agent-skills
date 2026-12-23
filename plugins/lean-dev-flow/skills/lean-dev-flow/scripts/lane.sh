@@ -5,7 +5,7 @@
 #   lane.sh review [--high] NAME...             prints the block for a reviewer's brief: the diff since the last review, the review file; after a fix it also starts the check
 #   lane.sh review --plan FILE NAME             prints the block for a review of a plan before any lane (read only), its report file
 #   lane.sh merge [--no-review WHY] [--no-check WHY] NAME...   merges them here together once each has a review that says 擋合併 0 and the check passed on exactly the merged files; it waits for that check, so run it in the background. Stopped halfway, the same command goes on where it was
-#   lane.sh status                              one line per lane with the next command, its check, files that two or more lanes change, merges without review or by hand, what piled up (old branches, build cache); saved as status.md
+#   lane.sh status                              one line per lane with the next command, its check, files that two or more lanes change, merges without review or by hand, what piled up (old branches, build cache, programs left running); saved as status.md
 # A lane called task-3, or x-task-3-4, does these tasks of its plan: review and merge then print which others can start beside it.
 # --plan names the plan. It must have a section 驗收題目 or Review Focus (the questions the review will ask, written before the work) with
 # at least one item: every block then tells its agent to answer them, so the implementer and the reviewer get the same.
@@ -494,6 +494,14 @@ hands(){ local c; c=$(by_hand); [ -z "$c" ] || { echo "merged by hand, so neithe
 docker_(){ python3 -Ic 'import subprocess, sys
 try: sys.exit(subprocess.run(["docker"] + sys.argv[1:], stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode)
 except subprocess.TimeoutExpired: sys.exit(99)' "$@"; } # a docker that hangs must not hang status: 99
+left(){ # programs that still run in a folder of the lanes an hour or more after what started them is gone: they make every check slower. Linux only (/proc)
+  local p age name c all; all=$(cd "$root" && pwd -P)
+  ps -A -o pid=,ppid=,etime=,comm= | awk '{ up[$1] = $2; age[$1] = $3; name[$1] = $4 }
+    END { for (p in up) if (age[p] ~ /-|:.*:/ && (up[p] == 1 || name[up[p]] == "systemd") && name[p] !~ /^(tmux|screen|SCREEN)/) print p, age[p], name[p] }' | sort -n | while read -r p age name; do
+    c=$(readlink "/proc/$p/cwd" 2>/dev/null) && [[ $c == "$all"/* ]] || continue
+    echo "runs since $age and what started it is gone: $name, process $p, in ${c#"$all"/}. Look what it is and whether somebody needs it before you end it"   # no arguments: a secret can be among them
+  done
+}
 debt(){ # what piles up and nobody sees, a line each with what clears it. status prints them, nothing is deleted; when in doubt it is left out
   local b c rc=0 image=
   # merged into the main branch, whatever is checked out here (git branch -d only asks HEAD). Left out: a branch in use, one that is still on a remote,
@@ -506,7 +514,7 @@ debt(){ # what piles up and nobody sees, a line each with what clears it. status
   c=$(git worktree list --porcelain | awk '/^worktree / { p = substr($0, 10) } /^prunable/ { printf "%s%s", s, p; s = ", " }')
   [ -z "$c" ] || echo "worktrees whose folder is gone: $c. Moved: git worktree repair NEW-PLACE. Deleted: git worktree prune (never before the repair, it forgets what was not committed)"
   c=$(awk 'END { print NR }' "$repo/CLAUDE.md" 2>/dev/null) || c=0; [ "$c" -le 100 ] || echo "CLAUDE.md has $c lines, every conversation reads them all: move details to docs/ until it has 100"
-  type -P docker > /dev/null || return 0
+  left; type -P docker > /dev/null || return 0
   c=$(docker_ system df --format '{{.Type}} {{.Reclaimable}}') || rc=$?
   c=$(awk '/^Build Cache [0-9.]+[GT]B/ && ($3 ~ /TB/ || $3 + 0 >= 2) { print $3 }' <<< "$c"); [ -z "$c" ] || echo "build cache that nothing uses, $c (of every project here): docker builder prune -a (the next build is slow)"
   settings "" image; [ -z "$image" ] || [ "$rc" = 99 ] || c=$(docker_ images "$image" --format '{{.ID}} {{.Repository}}:{{.Tag}}') || rc=$?

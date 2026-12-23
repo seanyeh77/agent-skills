@@ -56,6 +56,7 @@ class Bg(unittest.TestCase):
             self.assertTrue(least <= time.monotonic() - t <= most, args)
         with open(self.dir.name + "/c.pid") as f:
             subprocess.run(["pkill", "-P", f.read().strip()])
+        self.assertIn("ended rc=", self.sh("wait", "c", "20")[1])   # its status is written: nothing writes here while the folder is removed
 
     def test_wrong_input(self):
         for args in ((), ("wait", "nosuch"), ("run", "../x", "true"), ("run", "a")):

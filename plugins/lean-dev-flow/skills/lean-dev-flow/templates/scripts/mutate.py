@@ -9,7 +9,7 @@ Works in a temporary git worktree of HEAD (commit first), never in your checkout
 --at COMMIT plants them in a copy of that commit instead of HEAD: for a reviewer, while the author goes on in this checkout.
 Exit code: 0 all caught, 1 some missed, 2 the list or the unchanged tests are wrong, so the result says nothing.
 """
-import argparse, collections, json, os, shutil, signal, subprocess, sys, tempfile
+import argparse, collections, contextlib, json, os, shutil, signal, subprocess, sys, tempfile
 
 
 # A change of the same length within one second looks unchanged to Python, which would then run the old .pyc.
@@ -29,10 +29,8 @@ def run(cmd, top, timeout):
         except subprocess.TimeoutExpired:
             code = None
         finally:
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 os.killpg(p.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
             p.wait()
         out.seek(0)
         return code, out.read()

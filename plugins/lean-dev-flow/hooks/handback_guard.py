@@ -13,7 +13,7 @@ a link, since the path comes from the agent.
 
 LEAN_DEV_FLOW_HANDBACK=off turns it off. Anything unexpected means it lets the hand-back through; it never fails.
 SubagentHandback only exists in auto mode; in other modes agents answer in text and this hook does not run."""
-import json, os, re, subprocess, sys, tempfile
+import contextlib, json, os, re, subprocess, sys, tempfile
 
 CHARS, TRIES = 1500, 2
 ASKED = ("implementer", "reviewer")   # the agents that carry the fixed questions
@@ -25,12 +25,8 @@ QUESTIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "shar
 
 def question_count():
     """How many fixed questions the agents carry; None when the list cannot be read (then answers are not checked)."""
-    try:
-        with open(QUESTIONS, encoding="utf-8") as f:
-            numbers = [int(m[1]) for m in (re.match(r"(\d+)\.\s", l) for l in f) if m]
-    except OSError:
-        return None
-    return max(numbers) if numbers else None
+    with contextlib.suppress(OSError), open(QUESTIONS, encoding="utf-8") as f:
+        return max((int(m[1]) for m in (re.match(r"(\d+)\.\s", l) for l in f) if m), default=None)
 
 
 def in_temp(path):
@@ -70,11 +66,9 @@ def keep(report, text, cwd):
 
 def decisions(report):
     """File names of the decision files listed in decisions next to the report; [] when there is no such file."""
-    try:
-        with open(os.path.join(os.path.dirname(report), "decisions"), encoding="utf-8", errors="replace") as f:
-            return [os.path.basename(l.strip()) for l in f if l.strip()]
-    except OSError:                      # none, or unreadable: the other checks still run
-        return []
+    with contextlib.suppress(OSError), open(os.path.join(os.path.dirname(report), "decisions"), encoding="utf-8", errors="replace") as f:
+        return [os.path.basename(l.strip()) for l in f if l.strip()]
+    return []                            # none, or unreadable: the other checks still run
 
 
 def problems(role, text):
