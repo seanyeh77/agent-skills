@@ -421,6 +421,8 @@ class Lane(unittest.TestCase):
         self.assertIn("each one the tests did not catch is an item 應修 (a test is missing)", out)
         head = self.sh("git rev-parse lane-a")[:12]
         self.assertIn("mutate.py LIST.json --at %s, run in the worktree" % head, out)
+        start, wait = re.search(r"\((BG_DIR=.*?), run in the worktree", out)[1], re.search(r"then (BG_DIR=.*?);", out)[1]
+        self.assertIn("LIST.json: ", self.sh("cd %s && %s > /dev/null; %s; true" % (a["worktree"], start, wait)))      # in the background; there is no list
         self.dev({"lane_setup": "pnpm install --offline"})
         self.assertIn("--at %s --setup pnpm\\ install\\ --offline, run" % head, self.sh('bash "$LANE" review a'))
         self.sh("git rm -q dev.json && git commit -qm none")
