@@ -289,6 +289,41 @@ class Lane(unittest.TestCase):
         self.sh('bash "$LANE" rm a')
         self.assertNotRegex(self.sh('bash "$LANE" status'), r"(?m)^a ")
 
+    def test_status_names_what_piles_up(self):
+        bin = os.path.join(self.repo, "..", "fake")
+        os.makedirs(bin)
+        def docker(cache, *tags):
+            with open(bin + "/docker", "w") as f:
+                f.write("#!/bin/sh\ncase $1 in system) printf 'Images 9GB (1%%%%)\\nBuild Cache %s\\n';; images) [ \"$2\" = app ] && printf '%s';; esac\n" % (cache, "".join("app:%s\\n" % t for t in tags)))
+            os.chmod(bin + "/docker", 0o755)
+        status = lambda: (self.sh('PATH="%s:$PATH" bash "$LANE" status' % bin).split("piled up:\n") + [""])[1]
+        docker("1.9GB")
+        self.sh("git branch started")                                               # somebody may just have begun
+        self.sh("git checkout -q -b 'done;x' && git commit -q --allow-empty -m d && git checkout -q -b open && git commit -q --allow-empty -m o && git checkout -q main && git merge -q 'done;x'")
+        self.assertEqual(status().splitlines()[0], "  merged branches: git branch -d -- done\\;x")
+        self.assertNotIn("build cache", status())
+        self.sh("git branch -d -- done\\;x && git worktree add -q -b side ../side && git -C ../side commit -q --allow-empty -m s && git merge -q side")
+        self.assertNotIn("side", status())                                          # in use
+        self.sh("git checkout -q open")
+        self.assertNotIn("main", status())
+        self.sh("git branch team/trunk main && git checkout -q team/trunk && git commit -q --allow-empty -m t && git checkout -q -b next")
+        self.assertIn(" team/trunk", status())
+        self.sh("git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/team/trunk")
+        self.assertNotIn("trunk", status())                                         # what everybody works from
+        self.sh("git checkout -q main && rm -r ../side")
+        self.assertIn("  worktrees whose folder is gone, 1: git worktree prune\n", status())
+        self.sh("git worktree prune && git branch -d side && seq 100 > CLAUDE.md")
+        self.assertNotIn("CLAUDE.md has", status())
+        self.sh("seq 101 > CLAUDE.md")
+        self.assertIn("  CLAUDE.md has 101 lines", status())
+        docker("2.5GB", "<none>", "new", "before", "old", "older")
+        self.assertNotIn("docker rmi", status())                                    # dev.json names no image
+        self.dev({"image": "app"})
+        self.assertIn("  build cache that nothing uses, 2.5GB ", status())
+        self.assertIn("  images older than this version and the one before: docker rmi app:old app:older", status())
+        self.dev({"image": 3})
+        self.assertIn("(the rest could not be looked at)", status())                # and status goes on
+
     def test_new_marks_the_repository(self):
         a, = self.new("main a")
         with open(os.path.join(self.repo, ".git", "lean-dev-flow-lanes")) as f:
@@ -511,7 +546,7 @@ class Lane(unittest.TestCase):
         self.assertIn("Merge branch 'lane-a'", hand)
         self.assertIn("quick fix", hand)
         self.assertNotIn("Merge lane-b", hand)
-        self.assertNotIn("other", hand)
+        self.assertNotIn("other", hand.split("piled up:")[0])
         self.assertNotIn("fast-forward", hand)                               # a merge commit is named once
         with open(self.lanes(a) + "/merges.log") as f:
             self.assertIn(self.sh("git rev-parse HEAD~2").strip(), f.read())  # lane.sh's own merge is kept

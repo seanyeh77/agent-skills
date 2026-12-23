@@ -491,6 +491,18 @@ by_hand(){ # merges of a lane branch into HEAD made since lane.sh keeps merges.l
   done
 }
 hands(){ local c; c=$(by_hand); [ -z "$c" ] || { echo "merged by hand, so neither review nor check was asked for (手動合併，沒經過檢查):"; echo "$c" | sed 's/^/  /'; }; }
+debt(){ # what piles up and nobody sees, a line each with the command that clears it (status prints them, nothing is deleted)
+  local b c image=
+  c=$(git for-each-ref --merged HEAD --format='%(if)%(worktreepath)%(then)%(else)%(refname:short)%(end)' refs/heads | while IFS= read -r b; do
+    case $b in ""|main|master|"$(git symbolic-ref -q refs/remotes/origin/HEAD | sed 's|^refs/remotes/origin/||')") ;; *) [ "$(git reflog show --format=%h "refs/heads/$b" -- | grep -c .)" = 1 ] || printf ' %q' "$b" ;; esac; done)   # 1: only made, somebody may just have started
+  [ -z "$c" ] || echo "merged branches: git branch -d --$c"
+  c=$(git worktree list --porcelain | grep -c '^prunable') || c=0; [ "$c" = 0 ] || echo "worktrees whose folder is gone, $c: git worktree prune"
+  c=$(awk 'END { print NR }' "$repo/CLAUDE.md" 2>/dev/null) || c=0; [ "$c" -le 100 ] || echo "CLAUDE.md has $c lines, every conversation reads them all: move details to docs/ until it has 100"
+  type -P docker > /dev/null || return 0
+  c=$(docker system df --format '{{.Type}} {{.Reclaimable}}' 2>/dev/null | awk '/^Build Cache [0-9.]+GB/ && $3 + 0 >= 2 { print $3 }'); [ -z "$c" ] || echo "build cache that nothing uses, $c (of every project here): docker builder prune -a (the next build is slow)"
+  settings "" image; [ -z "$image" ] || c=$(docker images "$image" --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -v ':<none>$' | tail -n +3 | tr '\n' ' ')   # newest first
+  [ -z "$image" ] || [ -z "$c" ] || echo "images older than this version and the one before: docker rmi $c"
+}
 status(){
   local tree n base head ahead state ask c f log out=$root/status.md
   [ $# = 0 ] || usage; folder
@@ -516,6 +528,7 @@ status(){
     c=$(overlap) || { echo "changed by two or more lanes:"; printf '%s\n' "$c" | sed 's/^/  /'; }
     [ ! -s "$root/unreviewed.log" ] || { echo "merged without review:"; sed 's/^/  /' "$root/unreviewed.log"; }
     hands
+    c=$(debt) || c="$c (the rest could not be looked at)"; [ -z "$c" ] || { echo "piled up:"; printf '%s\n' "$c" | sed 's/^/  /'; }
     c=$(git status --porcelain --untracked-files=no); [ -z "$c" ] || { echo "uncommitted changes to tracked files in this checkout (lane.sh merge refuses until they are committed):"; printf '%s\n' "$c" | sed 's/^/  /'; }
   } | tee "$out"
   echo "saved to $out: a new conversation continues from this file"

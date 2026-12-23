@@ -54,13 +54,15 @@ class HookLog(unittest.TestCase):
         self.assertIn("deny", r.stdout)
         self.assertEqual(os.listdir(self.dir.name), [])
 
-    def test_big_log_keeps_the_newer_half(self):
+    def test_big_log_makes_room_and_is_kept_once(self):
         with open(self.log, "w") as f:
             f.write("".join("2026-01-01T00:00:00Z old deny %07d\n" % i for i in range(40000)))
         self.run_hook("wait_guard.py", {"tool_name": "Bash", "session_id": "new", "tool_input": {"command": "sleep 9 &"}})
         rows = self.lines()
-        self.assertEqual((len(rows), rows[0][3], rows[-1][3]), (20001, "0020000", "new"))
-        self.assertEqual(sorted(os.listdir(self.dir.name)), ["hooks.log"])
+        self.assertEqual((len(rows), rows[0][3]), (1, "new"))
+        with open(self.log + ".old") as f:
+            self.assertEqual(len(f.readlines()), 40000)
+        self.assertEqual(sorted(os.listdir(self.dir.name)), ["hooks.log", "hooks.log.old"])
 
     def test_a_linked_log_is_left_alone(self):
         target = os.path.join(self.dir.name, "elsewhere")
