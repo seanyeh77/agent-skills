@@ -187,27 +187,28 @@ class Project(unittest.TestCase):
         self.assertNotIn("already", self.sh("scripts/run_tests.py --if-needed", 1))
 
     def reading(self, run="echo x >> ../runs; echo 3 passed in 0.1s", *files, **kw):
-        """How often the suite ran in one call; it names `files` in "reads"."""
-        self.conf(commit=False, tests=[{"name": "a", "run": run, "reads": list(files or ["in"])}], **{"tools": ["cat ../tool"], **kw})
+        """A suite that names `files` in "reads". It may run in a copy, where ".." is another folder."""
+        self.conf(commit=False, tests=[{"name": "a", "run": run.replace("../", self.top + "/"), "reads": list(files or ["in"])}], **{"tools": ["cat ../tool"], **kw})
 
-    def ran(self, args="", want=0, **env):
+    def ran(self, args="--isolated", want=0, **env):
+        """1 if the suite ran in the call (where() tells where), and what was printed."""
         runs = os.path.join(self.top, "runs")
         n = os.path.getsize(runs) if os.path.exists(runs) else 0
         out = self.sh("scripts/run_tests.py " + args, want, **env)
-        return ((os.path.getsize(runs) if os.path.exists(runs) else 0) - n) // 2, out
+        return int((os.path.getsize(runs) if os.path.exists(runs) else 0) > n), out
 
     def test_a_suite_runs_again_when_what_it_reads_changed(self):
         self.write("in", "1"); self.write("other", "1"); self.write("../tool", "1")
         self.reading()
         self.assertEqual([self.ran()[0], self.ran()[0]], [1, 0])
         self.assertIn("passed: 3 checks", self.ran()[1])                    # still counted
-        self.assertIn("not run (--force", self.ran()[1])
+        self.assertIn("not run, same files as when they passed --isolated (--force runs them): a\n", self.ran()[1])
         self.write("other", "2")
         self.assertEqual(self.ran()[0], 0)
         for f, text in (("in", "2"), ("../tool", "2")):
             self.write(f, text)
             self.assertEqual([self.ran()[0], self.ran()[0]], [1, 0], f)
-        self.assertEqual(self.ran("--force")[0], 1)
+        self.assertEqual(self.ran("--isolated --force")[0], 1)
         self.sh("chmod +x in")
         self.assertEqual(self.ran()[0], 1)
         self.sh("echo '# x' >> scripts/run_tests.py")
@@ -275,7 +276,7 @@ class Project(unittest.TestCase):
 
     def test_git_of_a_hook_does_not_lead_out_of_the_copy(self):
         self.write("in", "1"); self.write("../tool", "")
-        self.reading("git add -A; git commit -q --allow-empty -m y; echo 3 passed in 0.1s"); self.commit()
+        self.reading("case $PWD in */copy) git add -A; git commit -q --allow-empty -m y;; esac; echo 3 passed in 0.1s"); self.commit()
         before = self.sh("git rev-parse HEAD; git status --porcelain")
         self.assertIn("ok ", self.ran("--isolated", GIT_DIR=self.dir + "/.git", GIT_INDEX_FILE=self.dir + "/.git/index")[1])
         self.assertEqual(self.sh("git rev-parse HEAD; git status --porcelain"), before)
@@ -283,7 +284,7 @@ class Project(unittest.TestCase):
     def test_a_link_with_a_full_path_stays_in_the_copy(self):
         self.write("in", "1"); self.write("real", "1"); self.write("../tool", "")
         self.sh('ln -s "$PWD/real" l')
-        self.reading("echo 2 > l; echo 3 passed in 0.1s", "l", "real")
+        self.reading("case $PWD in */copy) echo 2 > l;; esac; echo 3 passed in 0.1s", "l", "real")
         self.assertIn("ok ", self.ran("--isolated")[1])
         with open(os.path.join(self.dir, "real")) as f:
             self.assertEqual(f.read(), "1")
@@ -301,17 +302,17 @@ class Project(unittest.TestCase):
 
     def test_odd_names_and_a_record_cut_short(self):
         self.sh("mkdir src; touch ../tool")
-        with open(os.path.join(self.dir, "src").encode() + b"/\xff_test.py", "w") as f:
-            f.write("sleep(1__0)\nsleep(2)\n")
-        self.reading("echo x >> ../runs; sleep 0.3; echo 3 passed in 0.1s", "src", slow_suite=0.1)
-        self.assertIn("slow: it mostly waits", self.ran()[1])       # the words "slow:" are in a traceback too
+        with open(os.path.join(self.dir, "src").encode() + b"/\xff_test.py", "w"):
+            pass
+        self.reading("echo x >> ../runs; echo 3 passed in 0.1s", "src")
+        self.ran()
         self.sh("for f in .git/dev-tests-passed/*; do : > $f; done")
         self.assertEqual([self.ran()[0], self.ran()[0]], [1, 0])
 
     def test_a_failure_takes_the_pass_back_at_once(self):
         self.write("in", "1"); self.write("../tool", "")
-        slow = {"name": "b", "run": "test ! -e ../broken || sleep 47.1104; echo 1 passed in 0.1s", "reads": ["in"]}
-        self.conf(jobs=1, tools=["cat ../tool"], tests=[{"name": "a", "run": "echo 3 passed in 0.1s; test ! -e ../broken", "reads": ["in"]}, slow])
+        slow = {"name": "b", "run": "test ! -e %s/broken || sleep 47.1104; echo 1 passed in 0.1s" % self.top, "reads": ["in"]}
+        self.conf(jobs=1, tools=["cat ../tool"], tests=[{"name": "a", "run": "echo 3 passed in 0.1s; test ! -e %s/broken" % self.top, "reads": ["in"]}, slow])
         self.ran()
         self.write("../broken", "")
         p = subprocess.Popen(["scripts/run_tests.py", "--force"], cwd=self.dir, env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -319,12 +320,12 @@ class Project(unittest.TestCase):
             time.sleep(0.05)
         p.send_signal(signal.SIGINT)
         self.assertEqual(p.wait(10), 130)
-        self.assertNotIn("not run", self.ran("--only a", want=1)[1])
+        self.assertNotIn("not run", self.ran("--only a --isolated", want=1)[1])
 
     def test_a_failure_in_the_copy_takes_the_pass_back(self):
         self.write("in", "1"); self.write("secret", "1"); self.write("../tool", "")
         self.reading("echo x >> ../runs; cat secret; echo 3 passed in 0.1s"); self.commit()
-        self.ran()
+        self.ran("")
         self.assertIn("already", self.ran("--if-needed")[1])
         self.ran("--isolated", want=1)
         self.assertEqual(self.ran("--if-needed")[0], 1)
@@ -333,7 +334,7 @@ class Project(unittest.TestCase):
         self.write("in", "1"); self.write("../tool", "1")
         self.reading("echo x >> ../runs; echo 3 passed in 0.1s; exit 1")
         self.assertEqual([self.ran(want=1)[0], self.ran(want=1)[0]], [1, 1])
-        self.reading("echo x >> ../runs; echo more >> in; echo 3 passed in 0.1s")   # its files change while it runs
+        self.reading("echo x >> ../runs; echo more >> ../app/in; echo 3 passed in 0.1s")   # its files change while it runs
         for _ in range(2):
             self.write("in", "1")                                           # back to what it was at the start
             self.assertEqual(self.ran()[0], 1)
@@ -362,14 +363,320 @@ class Project(unittest.TestCase):
         self.reading(one, "src", links=["web/node_modules"])
         self.assertIn("ok ", self.ran("--isolated")[1])
         self.reading(one + "; cat secret", "src", links=["web/node_modules"])
-        self.ran()                                                          # passes here, and is kept
+        self.assertIn("ok ", self.ran("")[1])                               # passes here, and that is not kept
         out = self.ran("--isolated", want=1)[1]
         self.assertIn("secret: No such file", out)
         self.assertIn('"reads"', out)
         self.assertTrue(os.path.isdir(os.path.join(self.dir, "web/node_modules/x")))
 
+    def test_only_a_pass_in_a_copy_is_kept(self):
+        self.write("../tool", "1")
+        self.write("in", "echo 3 passed in 0.1s")
+        self.reading("echo x >> ../runs; bash in")
+        self.assertEqual([self.ran("")[0], self.ran("")[0], self.ran()[0], self.ran("")[0]], [1, 1, 1, 0])
+        self.write("in", "cat secret && echo 3 passed in 0.1s")             # the test begins to read a file that dev.json does not name:
+        self.write("secret", "1\n")                                         # dev.json is as it was when it passed, and proves nothing about it
+        self.assertEqual([self.ran("")[0], self.ran("")[0]], [1, 1])
+        self.assertIn("secret: No such file", self.ran(want=1)[1])
+
+    def test_what_dev_json_says_changed_so_it_runs_and_says_why(self):
+        self.sh("mkdir l m; touch in more ../tool l/x m/x; echo '[lm]' > .gitignore")
+        run, never, changed = "echo x >> ../runs; echo 3 passed in 0.1s", "  run, as they are now in dev.json they have not passed --isolated", "  run, their files or tools changed since"
+        self.reading(links=["l"])
+        self.assertIn(never, self.ran()[1])
+        for what, args, kw in (("reads", (run, "in", "more"), {"links": ["l"]}), ("command", (run + " ", "in"), {"links": ["l"]}), ("links", (run, "in"), {"links": ["m"]}),
+                               ("tools", (run, "in"), {"links": ["l"], "tools": ["cat  ../tool"]})):
+            self.reading(*args, **kw)
+            for flags in ("", "--isolated"):
+                n, out = self.ran(flags)
+                self.assertEqual((n, never in out, changed in out), (1, True, False), what + flags)
+            n, out = self.ran("")
+            self.assertEqual((n, "  run, " in out), (0, False), what)
+        for f in ("in", "../tool"):
+            self.write(f, "new")
+            n, out = self.ran()
+            self.assertEqual((n, never in out, changed in out), (1, False, True), f)
+
+    def test_isolated_runs_everything_and_has_the_limits(self):
+        self.write("in", "1"); self.write("secret", "1")
+        tests = [{"name": "a", "run": "echo 3 passed in 0.1s", "reads": ["in"]}, {"name": "b", "run": "test -e secret; echo 4 passed in 0.1s"}]
+        self.conf(tests=tests, tools=["true"])
+        for total in (7, 7):
+            out = self.ran()[1]
+            self.assertIn("passed: %d checks" % total, out)                 # the one without "reads" too, where it is
+            self.assertIn('  run every time, no "reads" in dev.json: b\n', out)
+        self.assertIn("already", self.ran("--if-needed")[1])
+        self.conf(tests=tests, min_checks=8)
+        self.assertIn("at least 8 checks", self.ran(want=1)[1])
+
+    COUNT = "echo x >> ../runs; echo $(ls tests more 2>/dev/null | grep -c '^.$') passed in 0.1s"
+
+    def where(self, args="--isolated", want=0):
+        """Where the suite of reading() ran in one call, in order, and what was printed."""
+        out = self.sh("scripts/run_tests.py " + args, want)
+        ran = re.findall(r"(?m)^  a +(?:ok|FAIL|STOP) .*?CPU +[\d.]+ s(  in a copy)?(, then here)?", out)
+        return [w for copy, here in ran for w in ["copy"] * bool(copy) + ["here"] * bool(here or not copy)], out
+
+    def test_when_it_runs_and_where(self):
+        self.write("../tool", "")
+        self.reading()
+        def two(*args):
+            return [self.where(*args)[0], self.where()[0]]
+        for i, (record, mark, runs) in enumerate(((None, None, ["copy", "here"]), (23, 23, []), (25, 23, ["here"]), (23, 25, ["here"]), (25, 25, ["here"]), (24 * 6, 24 * 6, ["here"]),
+                                                  (24 * 8, 23, ["copy"]), (24 * 8, 24 * 8, ["copy", "here"]), (-2, 23, ["here"]), (23, -2, ["here"]), (-24 * 30, -24 * 30, ["copy", "here"]))):
+            self.write("in", str(i))
+            self.sh("rm -f .git/dev-tests-passed/*")
+            if record:
+                self.where()
+                self.aged("*", record)
+                self.aged("*.place", mark)
+            self.assertEqual(two(), [runs, []], (record, mark))                     # and everything is as new after it
+        self.write("in", "new")
+        self.aged("*.place", 23)
+        self.assertEqual(two(), [["copy"], []])                                     # other files, within the day
+        self.write("in", "new again")
+        self.aged("*.place", 25)
+        self.assertEqual(two(), [["copy", "here"], []])
+        self.write("in", "and again")
+        self.aged("*.place", 23)
+        self.where()
+        mark = [f for f in os.listdir(self.dir + "/.git/dev-tests-passed") if f.endswith(".place")]
+        self.assertGreater(time.time() - os.path.getmtime(self.dir + "/.git/dev-tests-passed/" + mark[0]), 22 * 3600)       # a copy alone does not put off the run in place
+        self.write("in", "newer")
+        self.where("")                                                              # in place, with nothing to compare it with: proves nothing
+        self.aged("*.place")
+        self.assertEqual(two(), [["copy", "here"], []])
+        self.aged("*")
+        self.assertEqual(two(""), [["here"], []])                                   # compared with the record, by whatever run
+        self.assertEqual(two("--force"), [["here"], []])
+
+    def aged(self, what, hours=25):
+        self.sh("touch -d @%d .git/dev-tests-passed/%s" % (time.time() - hours * 3600, what))
+
+    def test_what_a_copy_does_not_show_comes_out_within_a_day(self):
+        self.sh("mkdir tests more; touch tests/a tests/b in ../tool; echo ignored > .gitignore")
+        history = "test -z \"$(git log --format=%s | grep WIP)\"; echo 3 passed in 0.1s"
+        for run, breaks, mends in ((history, "git commit -q --allow-empty -m WIP", "git reset -q --hard HEAD~1"),
+                                   ("test ! -e ignored; echo 3 passed in 0.1s", "touch ignored", "rm ignored"),
+                                   ("if grep -rqs bad more; then exit 1; fi; echo 3 passed in 0.1s", "echo bad > more/x", "rm more/x"),
+                                   (self.COUNT, "touch more/c", "rm more/c")):
+            self.reading(run, "tests"); self.commit()
+            self.where()
+            self.sh(breaks)
+            self.assertEqual(self.where()[0], [], run)                              # what it costs: not seen yet
+            self.aged("*.place")
+            self.assertEqual(self.where(want=1)[0], ["here"], run)
+            self.assertEqual(len(os.listdir(self.dir + "/.git/dev-tests-passed")), int(run == self.COUNT), run)     # the count in the copy, to compare with
+            self.assertEqual(self.where(want=1)[0], ["copy", "here"], run)       # and it stays like that
+            self.sh(mends)
+
+    def test_never_two_of_the_same_at_once_but_others_beside_it(self):
+        self.write("in", "1"); self.write("../tool", "")
+        self.conf(commit=False, jobs=2, tools=["cat ../tool"], tests=[
+            {"name": "a", "run": "mkdir %s/port; sleep 0.6; rmdir %s/port; echo 3 passed in 0.1s" % (self.top, self.top), "reads": ["in"]},     # as with a fixed port
+            {"name": "b", "run": "for i in $(seq 100); do [ -e %s/port ] && break; sleep 0.02; done; test -e %s/port; echo 4 passed in 0.1s" % (self.top, self.top)}])
+        out = self.where()[1]
+        self.assertRegex(out, r"(?m)^  a +ok +3 checks +1\.\d s, .*  in a copy, then here$")              # the time of both
+        self.assertRegex(out, r"(?m)^passed: 7 checks in 1 s; slowest: a 1 s, b 0 s$")
+
+    def test_one_of_the_two_fails(self):
+        self.write("in", "1"); self.write("../tool", "")
+        for bad in ("copy", "app"):
+            self.reading("test $(basename $PWD) != %s || test -e ../mended; echo 3 passed in 0.1s" % bad)
+            for _ in range(2):
+                runs, out = self.where(want=1)
+                self.assertEqual((runs, "problems in a;" in out, 'only the files in its "reads"' in out), (["copy", "here"][:2 - (bad == "copy")], True, bad == "copy"), bad)
+            self.write("../mended", "")
+            self.assertEqual([self.where()[0], self.where()[0]], [["copy", "here"], []])        # a failure that went away leaves nothing behind
+            self.sh("rm ../mended")
+
+    def test_not_as_many_checks(self):
+        self.sh("mkdir tests more; touch tests/a tests/b more/c ../tool")
+        self.reading(self.COUNT, "tests")
+        for args, ran in (("--isolated", ["copy", "here"]), ("--force", ["here"]), ("--force", ["here"]), ("--isolated", ["copy", "here"]), ("--isolated", ["copy", "here"]), ("", ["here"])):
+            runs, out = self.where(args, want=1)
+            self.assertEqual(runs, ran, args)                                       # as long as it is true
+            self.assertIn('3 checks here, 2 in a copy with only its "reads"', out)
+        self.sh("mv more/c c")
+        self.assertEqual([self.where()[0], self.where()[0]], [["copy", "here"], []])
+        self.assertEqual([self.where("--isolated --force")[0], self.where()[0]], [["copy", "here"], []])        # also when both passed today
+        for args in ("--force", ""):
+            self.where()
+            self.sh("touch more/c")
+            self.aged("*.place")
+            self.assertIn('3 checks here, 2 in a copy', self.where(args, want=1)[1])            # every run in place compares
+            self.assertEqual(self.where(want=1)[0], ["copy", "here"])
+            self.write("tests/d", args)                                             # another branch passes, and what dev.json says is fine again:
+            self.sh("mv more/c c"); self.where(); self.sh("mv c more/c; rm tests/d")
+            self.assertEqual(self.where(want=1)[0], ["copy", "here"])               # not for these files
+            self.sh("rm more/c")
+        self.where()
+        self.sh("touch tests/e"); self.where(); self.sh("touch more/c")
+        self.where("--force", want=1)                                               # what dev.json says is wrong, so files that passed today
+        self.sh("rm tests/e")                                                       # run again as well, also where they are
+        self.assertEqual(self.where(want=1)[0], ["copy", "here"])
+        self.sh("rm more/c")
+        self.sh("touch more/c")
+        self.reading(self.COUNT, "tests", "more")
+        self.assertEqual([self.where()[0], self.where("--force")[0], self.where()[0]], [["copy", "here"], ["here"], []])
+
+    def test_fewer_checks_where_it_is(self):
+        self.write("in", "1"); self.write("../tool", "")
+        self.reading("[ $(basename $PWD) = copy ] && echo 3 passed in 0.1s || echo 2 passed in 0.1s")
+        self.assertIn("2 checks here, 3 in a copy", self.where(want=1)[1])
+
+    def test_not_as_many_only_once(self):
+        """What gave another number that one time, and is in no key: the next --isolated compares two new numbers."""
+        self.write("in", "1"); self.write("../tool", ""); self.write("../once", "")
+        self.reading("[ $(basename $PWD) = copy ] && [ -e %s/once ] && echo 2 passed in 0.1s || echo 3 passed in 0.1s" % self.top)
+        self.where(want=1)
+        self.sh("rm ../once")
+        out = self.where("", want=1)[1]
+        self.assertIn("(--isolated runs both again)", out)
+        self.assertNotIn("same files as when they passed", out)                     # they did not
+        self.assertEqual([self.where()[0], self.where()[0]], [["copy", "here"], []])
+
+    def test_stopped_after_one_suite_passed(self):
+        self.write("in", "1"); self.write("../tool", "")
+        slow = "[ $(basename $PWD) = copy ] || [ -e ../go ] || { echo > ../started; sleep 47.1107; }; echo 2 passed in 0.1s".replace("../", self.top + "/")
+        self.conf(jobs=1, tools=["cat ../tool"], tests=[{"name": "a", "run": "echo 3 passed in 0.1s", "reads": ["in"]}, {"name": "b", "run": slow, "reads": ["in"]}])
+        with subprocess.Popen(["scripts/run_tests.py", "--isolated"], cwd=self.dir, env=ENV, stdout=subprocess.PIPE, text=True) as p:
+            while not os.path.exists(self.top + "/started"):
+                time.sleep(0.02)
+            p.send_signal(signal.SIGTERM)
+            out = p.communicate(timeout=20)[0]
+        self.assertRegex(out, r"(?m)^  b +STOP .*  in a copy, then here  ")          # its copy had passed
+        self.assertIn(", problems in b; slowest: ", out.splitlines()[-1])
+        self.assertEqual({f[0] for f in os.listdir(self.dir + "/.git/dev-tests-passed")}, {"a"})
+        self.write("../go", "")
+        out = self.where()[1]
+        self.assertRegex(out, r"(?m)^  not run, .*: a$")
+        self.assertRegex(out, r"(?m)^  b +ok .*  in a copy, then here$")
+
+    def test_a_link_that_leads_back_into_the_repository(self):
+        self.sh("mkdir -p web/node_modules/x pkg ../far; echo good > pkg/v; touch web/a ../tool ../far/f web/node_modules/x/f; mkdir -p dist/x; ln -s x dist/y; printf 'node_modules\\ndist\\n' > .gitignore; "
+                "cd web/node_modules; ln -s ../../pkg pkg; ln -s x y; ln -s ../../../far far; ln -s nowhere broken")
+        self.reading("grep good web/node_modules/pkg/v; echo 3 passed in 0.1s", "web", links=["web/node_modules", "dist"])
+        out = self.where(want=1)[1]
+        self.assertIn('lead to files that a copy would read unseen: pkg (add it to "reads")\n', out)
+        self.reading("grep good web/node_modules/pkg/v; echo 3 passed in 0.1s", "web", "pkg", links=["web/node_modules", "dist"])
+        self.assertEqual([self.where()[0], self.where()[0]], [["copy", "here"], []])
+        self.sh("echo bad > pkg/v")
+        self.where(want=1)
+
+    def test_many_links_into_a_folder_that_git_ignores(self):
+        self.sh("mkdir -p web web/node_modules; touch web/a ../tool; echo node_modules > .gitignore; for i in $(seq 9); do mkdir -p node_modules/.pnpm/p$i; ln -s ../../node_modules/.pnpm/p$i web/node_modules/p$i; done")
+        self.reading("echo 3 passed in 0.1s", "web", links=["web/node_modules"])
+        out = self.where(want=1)[1]
+        self.assertIn(', node_modules/.pnpm/p3 (git ignores it: add its folder to "links") and 6 more\n', out)
+        self.assertNotIn("p4", out)
+        self.assertNotIn("it had only the files", out)                              # there was no copy
+        self.reading("echo 3 passed in 0.1s", "web", links=["web/node_modules", "node_modules"])
+        self.where()
+
+    def test_a_file_that_changes_and_changes_back(self):
+        self.write("in", "good"); self.write("../tool", "")
+        self.conf(commit=False, jobs=1, tools=["cat ../tool"], tests=[
+            {"name": "first", "run": "test ! -e ../go || echo good > in; echo 1 passed in 0.1s"},
+            {"name": "a", "run": "grep good in; test ! -e %s/go || printf bad > %s/app/in; echo 3 passed in 0.1s" % (self.top, self.top), "reads": ["in"]}])
+        self.where()
+        self.write("in", "bad"); self.write("../go", "")
+        for _ in range(2):                                                          # it passed, but not with the files it began with: not kept
+            self.assertEqual(self.where()[0], ["copy"])
+
+    def test_a_failure_counts_for_what_dev_json_said_before(self):
+        self.write("in", "1"); self.write("more", "1"); self.write("../tool", "")
+        run = "test ! -e ../broken; echo 3 passed in 0.1s".replace("../", self.top + "/")
+        self.reading(run); self.where()
+        self.write("../broken", "")
+        self.reading(run, "in", "more"); self.where(want=1)
+        self.reading(run)
+        self.assertEqual(self.where(want=1)[0], ["copy"])
+
+    def test_a_project_whose_check_is_force_runs_everything_where_it_is(self):
+        self.write("in", "1"); self.write("secret", "1"); self.write("../tool", "")
+        self.reading("echo x >> ../runs; test -e secret; echo 3 passed in 0.1s"); self.commit()     # "secret" is not named: no copy is made
+        for _ in range(2):
+            n, out = self.ran("--force")
+            self.assertEqual((n, "passed: 3 checks" in out, "  run" in out, "in a copy" in out), (1, True, False, False))
+            self.assertIn("  no pass of --isolated with these files, so nothing to compare the number of checks with: a\n", out)
+        self.assertEqual(os.listdir(self.dir + "/.git/dev-tests-passed"), [])
+
+    def test_where_the_passes_are_seen(self):
+        self.write("in", "1"); self.write("../tool", "")
+        self.reading(); self.commit()
+        self.ran()
+        for where, runs in (("git worktree add -q -b w ../w", 0), ("git clone -q . ../w", 1)):
+            out = self.sh("%s && cd ../w && scripts/run_tests.py" % where)
+            self.assertEqual("  run, as they are now" in out, bool(runs), where)
+            self.assertEqual("  not run, " in out, not runs, where)
+            self.sh("rm -rf ../w; git worktree prune; git branch -D w 2>/dev/null || true")
+        if shutil.which("setarch"):                                         # .git copied to another computer: uname says something else
+            self.assertIn("  run, their files or tools changed", self.sh("setarch linux32 scripts/run_tests.py"))
+
+    def test_stopped_it_says_how_long_each_suite_ran(self):
+        """TERM, as lane.sh sends at the limit: in the first suite, and in the second of three."""
+        slow = {"name": "slow", "run": "echo at step 7; echo > %s/started; sleep 47.1105" % self.top}
+        quick = {"name": "quick", "run": "echo 3 passed in 0.1s"}
+        for tests, checks, first in (([slow, quick], 0, None), ([quick, slow, {**quick, "name": "last"}], 3, "quick")):
+            self.conf(tests=tests, jobs=1)
+            with subprocess.Popen(["scripts/run_tests.py"], cwd=self.dir, env=ENV, stdout=subprocess.PIPE, text=True) as p:
+                while not os.path.exists(self.top + "/started"):
+                    time.sleep(0.02)
+                time.sleep(1.1)
+                p.send_signal(signal.SIGTERM)
+                out = p.communicate(timeout=20)[0]
+            self.assertEqual(p.returncode, 143)
+            self.assertRegex(out, r"(?m)^  slow +STOP +0 checks +[1-9]\.\d s, CPU +\d\.\d s  ")
+            self.assertEqual(re.findall(r"(?m)^  (\w+) +ok  ", out), [first] if first else [])
+            self.assertIn("at step 7", out)
+            self.assertRegex(out.splitlines()[-1], r"^stopped: %d checks in \d+ s, problems in slow, %s; slowest: slow [1-9] s%s$"
+                             % (checks, "last" if first else "quick", ", quick 0 s" if first else ""))
+            os.remove(self.top + "/started")
+
+    def test_stopped_while_the_copy_is_made(self):
+        self.write("in", "1"); self.write("../tool", "")
+        self.sh("mkdir ../bin; printf '#!/bin/sh\\n[ \"$1\" != init ] || { echo > %s/started; sleep 1.2; }\\nexec /usr/bin/git \"$@\"\\n' > ../bin/git; chmod +x ../bin/git" % self.top)
+        self.reading()
+        self.ran()
+        self.write("in", "2")                                               # so that it only runs in a copy
+        with subprocess.Popen(["scripts/run_tests.py", "--isolated"], cwd=self.dir, env={**ENV, "PATH": self.top + "/bin:" + ENV["PATH"]}, stdout=subprocess.PIPE, text=True, start_new_session=True) as p:
+            while not os.path.exists(self.top + "/started"):
+                time.sleep(0.02)
+            os.killpg(p.pid, signal.SIGTERM)                                # as lane.sh does: git gets it too
+            out = p.communicate(timeout=20)[0]
+        self.assertEqual(p.returncode, 143)
+        self.assertRegex(out, r"(?m)^  a +STOP .*  in a copy  not started yet$")
+        self.assertRegex(out.splitlines()[-1], r"^stopped: 0 checks .*; slowest: a [1-9] s$")
+        self.assertNotIn("only the files in", out)
+
+    def test_a_suite_that_ends_well_when_it_is_stopped(self):
+        self.conf(tests=[{"name": "a", "run": "trap 'echo 1 passed in 0.1s; exit 0' TERM; echo > %s/started; while :; do sleep 0.05; done" % self.top}])
+        with subprocess.Popen(["scripts/run_tests.py"], cwd=self.dir, env=ENV, stdout=subprocess.PIPE, text=True) as p:
+            while not os.path.exists(self.top + "/started"):
+                time.sleep(0.02)
+            p.send_signal(signal.SIGTERM)
+            out = p.communicate(timeout=20)[0]
+        self.assertRegex(out, r"(?m)^  a +ok +1 checks")
+        self.assertRegex(out.splitlines()[-1], "^stopped: 1 checks")
+        self.assertEqual(p.returncode, 143)
+
+    def test_a_stop_does_not_take_the_pass_back(self):
+        self.write("in", "1"); self.write("../tool", "")
+        self.reading("echo x >> ../runs; test ! -e ../wait || sleep 47.1106; echo 3 passed in 0.1s"); self.commit()
+        for args in (["--force"], ["--isolated", "--force"]):
+            self.ran()
+            self.write("../wait", "")
+            p = subprocess.Popen(["scripts/run_tests.py", *args], cwd=self.dir, env=ENV, stdout=subprocess.DEVNULL)
+            while not self.alive("^sleep 47.1106"):
+                time.sleep(0.05)
+            p.send_signal(signal.SIGTERM)
+            self.assertEqual(p.wait(10), 143)
+            self.sh("rm ../wait")
+            n, out = self.ran("--if-needed")
+            self.assertEqual((n, "already" in out), (0, False), args)       # that of the suite; the whole has to pass again
+
     def test_a_slow_suite_says_why(self):
-        self.sh("mkdir tests; printf 'import time\\ntime.sleep(0.01)\\ntime.sleep(2)\\n' > tests/test_a.py; printf 'await page.waitForTimeout(700)\\n' > tests/b.spec.ts")
         busy = "timeout 1.2 sh -c 'while :; do :; done' || true; echo 1 passed in 0.1s"
         for run, says in (("sleep 1.2; echo 1 passed in 0.1s", "mostly waits, or the computer was busy (--only s0 --force"), (busy, "uses one core"),
                           (busy.replace(" ||", " & timeout 1.2 sh -c 'while :; do :; done' & timeout 1.2 sh -c 'while :; do :; done' & wait ||"), "computes")):
@@ -377,10 +684,8 @@ class Project(unittest.TestCase):
             if says.startswith("mostly") or (os.cpu_count() or 1) > 3 and os.getloadavg()[0] < 2:
                 self.assertIn(says, out)
         out = self.suites("sleep 1.2; echo 1 passed in 0.1s", slow_suite=1)
-        self.assertIn("tests/b.spec.ts:1, tests/test_a.py:3", out)
-        self.assertNotIn("test_a.py:2", out)
         self.assertIn('no "reads"', out)
-        self.assertNotIn("slow", self.suites("echo 1 passed in 0.1s", slow_suite=1))
+        self.assertNotIn("slow:", self.suites("echo 1 passed in 0.1s", slow_suite=1))
 
     # --- push.py
     def pushed(self):
@@ -502,6 +807,15 @@ class DevJson(unittest.TestCase):
         for key in ("lane_setup", "lane_probe", "check", "check_minutes"):
             self.assertIsInstance(c.get(key), str, key)
             self.assertTrue(c[key].strip(), key)
+
+    def test_template_check_reuses_only_what_passed_in_a_copy(self):
+        with open(os.path.join(TEMPLATES, "dev.json")) as f:
+            c = json.load(f)
+        self.assertEqual(c["check"], "python3 scripts/run_tests.py --isolated")
+        lint = next(s for s in c["tests"] if s["name"] == "lint")
+        self.assertIn("check . ", lint["run"])                              # it goes through everything, so it names everything
+        self.assertEqual(lint["reads"], ["."])
+        self.assertEqual(re.findall(lint["checks"], "lint: 1 ok"), ["1"])
 
 
 class Named(unittest.TestCase):
