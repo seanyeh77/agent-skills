@@ -174,7 +174,6 @@ def main():
             continue
         away = d["type"] == "assistant" and last is not None and t - last > AWAY
         if away or d["type"] == "user" and not results and last is not None:
-            auto = auto and not away
             wait["background" if auto else "question" if ASKED.search(said) else "report"] += max(0.0, t - last)
             user += [] if auto else [(last, t)]
         first, last = t if first is None else first, t if last is None else max(last, t)

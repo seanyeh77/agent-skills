@@ -103,7 +103,7 @@ class Agents(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             os.makedirs(d + "/t/subagents")
             rows = {"t.jsonl": [ev(0, "user", "go"), said(1, "m1", 5, 1000), said(1, "m1", 9, 1000), ev(2, "user", review),
-                                ev(3, "user", review.replace(", b.py", "")), said(30, "m2", 1, 200000)],
+                                ev(3, "user", review.replace(", b.py", "")), said(16, "m1", 9, 1000), said(30, "m2", 1, 200000)],
                     "t/subagents/agent-1.jsonl": [said(4, "a", 100, 50), said(14, "b", 200, 70)],
                     "t/subagents/agent-2.jsonl": [said(5, "a", 7, 50), said(6, "b", 7, 70)],
                     "t/subagents/agent-3.jsonl": [said(25, "a", 7, 50)]}
@@ -336,7 +336,7 @@ class WhatRan(unittest.TestCase):
 
     def test_the_goal_of_a_quarter(self):
         def main(minutes):      # of 40 minutes without the user
-            return [ev(0, "user", "go"), call(1, "a", description="check"), result(1 + minutes, "a"), ev(40, "assistant", text("ok"))]
+            return [ev(0, "user", "go"), call(1, "a", description="check"), result(1 + minutes, "a"), ev(26, "assistant", text("so far")), ev(40, "assistant", text("ok"))]
         above = "\n  above 25%%, %s less would reach it: commands ran in %s (make them shorter, or write while they run), nothing in %s\n"
         self.assertIn(above % ("13:20", "20:00", "0:00"), run(main(20)))      # then 6:40 of 26:40
         self.assertIn(above % ("1:20", "11:00", "0:00"), run(main(11)))
