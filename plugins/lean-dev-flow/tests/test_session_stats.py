@@ -63,6 +63,13 @@ class Split(unittest.TestCase):
             ev(13, "user", "<local-command-caveat>The command below", isMeta=True), ev(13, "user", "<command-name>/model</command-name>"),
             ev(14, "assistant", [{"type": "text", "text": "ok"}])))
 
+    def test_what_ends_a_wait_for_the_user_and_of_which_kind(self):
+        out = run([ev(0, "user", "why?"), ev(4, "user", "go on"), ev(5, "assistant", text("Which one?")), ev(9, "user", "the first"), ev(10, "assistant", text("ok"))])
+        self.assertIn("\nuser = after a question 4:00 + after a report 4:00\n", out)
+        self.assertIn("total 9:00 = model 9:00 ", run([ev(0, "user", "go"), ev(2, "user", "A summary", isCompactSummary=True), ev(9, "assistant", text("ok"))]))
+        asked = [ev(0, "user", "go"), call(1, "q", "AskUserQuestion"), result(11, "q"), ev(12, "assistant", text("ok"))]
+        self.assertIn(" + user 0:00 ", run(asked, args=("--since", "2026-01-02T00:05:00+00:00")))
+
 
 class Version(unittest.TestCase):
     def test_first_line_names_the_plugin_version(self):
@@ -103,8 +110,6 @@ class Agents(unittest.TestCase):
             for name, events in rows.items():
                 with open(d + "/" + name, "w") as f:
                     f.write("".join(json.dumps(e) + "\n" for e in events))
-            with open(d + "/t/subagents/agent-1.meta.json", "w") as f:
-                json.dump({"description": "the long one"}, f)
             with open(d + "/t/subagents/agent-4.jsonl", "w") as f:       # what it wrote before the row that cannot be read is left out too
                 for row in (ev(1, "user", "x"), said(3, "a", 9, 9), {"timestamp": "2026-01-02T00:05:00Z", "message": "another format"}):
                     f.write(json.dumps(row) + "\n")
@@ -112,8 +117,7 @@ class Agents(unittest.TestCase):
                 return subprocess.run([sys.executable, SCRIPT, d + "/t.jsonl", *args], cwd=d, capture_output=True, text=True, check=True).stdout
             out = stats()
             self.assertIn("agents: 3, 11:00 of work", out)
-            self.assertRegex(out, r"10:00 +0k to +0k +300 +0 x = +0  the long one")
-            self.assertIn("tokens: 10 written, context median 200011", out)     # the last row of a message counts, not the sum of its rows
+            self.assertIn("\nread from the cache: 0.20M by this conversation, 0.00M by its agents\n", out)
             self.assertIn("context at the first answer: 1011", out)
             self.assertIn("1 of 2 answers above 150k", out)
             self.assertRegex(out, r"(?m)^nobody wrote 2:00 .*\nnot read: agent-4.jsonl .*; what it wrote counts as time in which nobody wrote$")
@@ -122,6 +126,12 @@ class Agents(unittest.TestCase):
             for part in ("agents 3", "cache read 0.20M", "nobody wrote 2:00 (7%), most: 2:00 nothing ran; agents not read: 1"):
                 self.assertIn(part, last)
             self.assertNotIn("per task", last)
+
+    def test_what_an_agent_paid_for_again(self):
+        def said(minute, id, read, new):
+            return ev(minute, "assistant", text("x"), message={"id": id, "content": text("x"), "usage": {"cache_read_input_tokens": read, "cache_creation_input_tokens": new}})
+        rows = [said(1, "a", 0, 200_000), said(2, "b", 200_000, 30_000), said(3, "c", 10_000, 220_000), said(3, "c", 10_000, 220_000), said(4, "d", 1_000, 19_000)]
+        self.assertIn("; agents 1, paid again 0.22M; cache read 0.21M; ", run([ev(0, "user", "go"), ev(9, "assistant", text("ok"))], rows))
 
 
 class NobodyWrote(unittest.TestCase):
@@ -135,8 +145,8 @@ class NobodyWrote(unittest.TestCase):
         out = run(main, *agents, args=args)
         lines = out.splitlines()
         minutes, share = want.split()
-        self.assertEqual(lines[next(i for i, x in enumerate(lines) if x.startswith("user = ")) + 1],
-                         "nobody wrote %s (%s of the time without the user)" % (minutes, share), out)
+        self.assertRegex(lines[next(i for i, x in enumerate(lines) if x.startswith("user = ")) + 1],
+                         r"^nobody wrote %s of \d+:\d\d without the user \(%s\)$" % (minutes, share), out)
         self.assertTrue(lines[-1].startswith("dev-flow-log: ") and "; nobody wrote %s (%s)" % (minutes, share) in lines[-1], lines[-1])
         return out
 
@@ -188,8 +198,8 @@ class NobodyWrote(unittest.TestCase):
     def test_no_time_without_the_user(self):
         for events in ([ev(0, "user", "go")], [ev(0, "assistant", text("Which one?")), ev(10, "user", "the first")]):
             out = run(events)
-            self.assertIn("\nnobody wrote 0:00 (no share, no time without the user)\n", out)      # 0% would look like a good figure
-            self.assertTrue(out.endswith("; nobody wrote 0:00 (no share, no time without the user)\n"), out)
+            self.assertIn("\nnobody wrote 0:00 of 0:00 without the user (no share)\n", out)      # 0% would look like a good figure
+            self.assertTrue(out.endswith("; nobody wrote 0:00 (no share)\n"), out)
             self.assertNotIn("%", out)
 
     def test_rows_of_an_agent_in_the_conversation_and_an_agents_own_transcript(self):
@@ -200,7 +210,7 @@ class NobodyWrote(unittest.TestCase):
             with open(d + "/subagents/agent-1.jsonl", "w") as f:
                 f.write("".join(json.dumps(dict(e, isSidechain=True)) + "\n" for e in self.MAIN))
             out = subprocess.run([sys.executable, SCRIPT, d + "/subagents/agent-1.jsonl"], capture_output=True, text=True, check=True).stdout
-        self.assertIn("nobody wrote 30:00 (86% of the time without the user)", out)
+        self.assertIn("nobody wrote 30:00 of 35:00 without the user (86%)", out)
 
 
 class WhatRan(unittest.TestCase):
@@ -229,6 +239,16 @@ class WhatRan(unittest.TestCase):
         main = [ev(0, "user", "go"), call(1, "a", description="outer"), result(31, "a")]
         agent = [ev(4, "user", "do it"), call(5, "b", description="inner"), result(20, "b")]
         self.items([("29:00", "outer")], main, agent)
+
+    def test_only_the_time_between_the_spans_of_writing(self):
+        main = [ev(0, "user", "go"), call(1, "a", description="check"), result(20, "a"), ev(21, "assistant", text("ok"))]
+        writers = [[ev(a, "user", "do it"), ev(b, "assistant", text("x"))] for a, b in ((5, 15), (6, 8))]        # one inside the other
+        self.items([("9:00", "check")], main, *writers)
+        idle = [ev(0, "user", "go"), ev(1, "assistant", text("An agent is on it.")), ev(20, "user", "<task-notification>")]
+        self.items([("14:00", "nothing ran"), ("5:00", "check")], idle, [call(5, "b", description="check"), result(10, "b")])      # began in the middle
+        self.items([("4:00", "first"), ("3:00", "check")], [
+            ev(0, "user", "go"), call(1, "a", description="first"), result(8, "a"), ev(9, "assistant", text("ok"))], [call(5, "b", description="check"), result(10, "b")])
+        self.items([("18:00", "check"), ("1:00", "nothing ran")], idle, [call(2, "b", description="check"), result(40, "b"), ev(41, "assistant", text("ok"))])
 
     def test_the_same_command_several_times(self):
         self.items([("5:00", "2x check"), ("3:00", "other")], [
@@ -308,41 +328,47 @@ class WhatRan(unittest.TestCase):
     def test_the_goal_of_a_quarter(self):
         def main(minutes):      # of 40 minutes without the user
             return [ev(0, "user", "go"), call(1, "a", description="check"), result(1 + minutes, "a"), ev(40, "assistant", text("ok"))]
-        self.assertIn("\n  above 25%: commands have to take 13:20 less,", run(main(20)))      # then 6:40 of 26:40
-        self.assertIn("\n  above 25%: commands have to take 1:20 less,", run(main(11)))
+        above = "\n  above 25%%, %s less would reach it: commands ran in %s (make them shorter, or write while they run), nothing in %s\n"
+        self.assertIn(above % ("13:20", "20:00", "0:00"), run(main(20)))      # then 6:40 of 26:40
+        self.assertIn(above % ("1:20", "11:00", "0:00"), run(main(11)))
         self.assertNotIn("above", run(main(10)))
+        waited = [ev(0, "user", "go"), ev(1, "assistant", text("An agent is on it.")), ev(21, "user", "<task-notification>")]
+        self.assertIn(above % ("19:40", "0:00", "20:00"), run(waited))        # no command can give that
 
     def test_the_name_of_a_command_without_a_description(self):
         for command, want in (("cd /a/b c.txt", "cd b c.txt"), ("cd /a/b && export X=/c/d; python3 /e/f/check.py\n  --all 'x/y z'", "python3 check.py --all 'y z'"),
                               ("python3 -c 1 / 2", "python3 -c 1 / 2"), ("x" * 90, "x" * 80), ("", "Bash"),
                               ("cd /a/b &&\n  export X=1; go", "go"), ("sleep 570; cat /a/b/log", "sleep; cat log")):
-            self.items([("9:00", want)], [ev(0, "user", "go"), call(1, "a", command=command), result(10, "a")], log=self.log_name(command))
+            self.items([("9:00", want)], [ev(0, "user", "go"), call(1, "a", command=command), result(10, "a")], log="Bash")
         self.items([("9:00", "two lines")], [ev(0, "user", "go"), call(1, "a", command="x", description="two\nlines"), result(10, "a")])
 
-    def log_name(self, command):
-        """What the line for the log says about a command without a description."""
-        out = run([ev(0, "user", "go"), call(1, "a", command=command), result(10, "a")])
-        return re.search(r", most: 9:00 (.*)$", out.splitlines()[-1])[1]
-
-    def test_the_line_for_the_log_names_only_the_program(self):
-        for command, want in (
-                ("sleep 570; cat /a/secret", "sleep"), ("/a/secret/bin/tool --key secret", "tool"), ("~/secret/x.sh secret", "x.sh"),
-                ("python3 -I /a/secret/mutate.py secret.json", "mutate.py"), ("bash secret/run.sh 2>&1 | tail", "run.sh"),
-                ("python3 -c 'secret'", "python3"), ("python3 -c secret.py", "python3"), ("python3 -m secret", "python3"), ("python3 secret", "python3"),
-                ("KEY=secret OTHER='secret secret secret' tool secret", "tool"), ("KEY=secret; tool", "tool"), ("KEY= tool", "tool"),
-                ('KEY="secret; secret secret" && tool', "tool"), ('KEY="$HOME/secret" tool', "tool"),
-                ("cd /a/secret && python3 check.py", "check.py"), ("cd '/a secret/b secret'; tool", "tool"), ("cd /a/secret\ntool", "tool"),
-                ("export KEY=secret B=secret; cd $X/secret && KEY=secret tool", "tool"), ("grep secret /a/secret | sort", "grep"),
-                # not understood: the name of the tool
-                ('KEY=$(cat secret secret secret) tool', "Bash"), ('KEY="$(cat "a secret secret")" tool', "Bash"), ("KEY=`cat secret secret` tool", "Bash"), ('KEY="`cat "a secret secret"`" tool', "Bash"),
-                ('KEY="a\\"b secret secret" tool', "Bash"), ("KEY=a\\ secret tool", "Bash"), ("KEY='secret secret", "Bash"), ("KEY=secret", "Bash"),
-                ("'/a secret/tool' x", "Bash"), ("/a\\ secret/tool x", "Bash"), ("# secret secret\ntool", "Bash"), ("(secret)", "Bash"), ("", "Bash")):
-            with self.subTest(command):
-                self.assertEqual(self.log_name(command), want)
+    def test_the_line_for_the_log_has_no_part_of_a_command(self):
         twice = [ev(0, "user", "go"), *(e for m in (1, 4) for e in (call(m, str(m), command="sleep %d; cat /a/secret" % m), result(m + 2, str(m))))]
-        self.items([("4:00", "2x sleep; cat secret")], twice, log="2x sleep")
+        self.items([("4:00", "2x sleep; cat secret")], twice, log="2x Bash")
         self.items([("9:00", "/a/secret.md")], [ev(0, "user", "go"), call(1, "a", "Read", file_path="/a/secret.md"), result(10, "a")], log="Read")
-        self.items([("9:00", "run the check")], [ev(0, "user", "go"), call(1, "a", command="x /a/secret", description="run the check"), result(10, "a")])
+        self.items([("9:00", "check | tail")], [ev(0, "user", "go"), call(1, "a", command="x", description="check | tail"), result(10, "a")], log="check / tail")
+
+    def test_waiting_for_a_job_of_bg_sh_has_the_name_of_the_job(self):
+        def main(*commands):
+            """Each command runs 3 minutes, the model writes 1 before it."""
+            return [ev(0, "user", "go"), *(e for n, (c, said) in enumerate(commands) for e in (
+                call(4 * n + 1, str(n), command=c, description=said), result(4 * n + 4, str(n))))]
+        run_all, run_one = ("/x/bg.sh run all python3 check.py", "run the check"), ("$B run one x", "try one")
+        self.items([("9:00", "3x run the check")], main(run_all, ("bash /x/bg.sh wait all", "wait"), ('"$B" wait all 200', "wait again")))
+        self.items([("6:00", "2x try one"), ("6:00", "2x run the check")], main(run_all, run_one, ("${B} wait all", "w"), ("$B wait one", "w")))
+        self.items([("6:00", "2x try again"), ("3:00", "run the check")], main(run_all, ("bg.sh run all y", "try again"), ("bg.sh wait all", "w")))      # the last start counts
+        self.items([("6:00", "2x both")], main(("bg.sh run all y; bg.sh wait all", "both"), ("bg.sh wait all", "w")))
+        self.items([("3:00", "wait here"), ("3:00", "run the check")], main(run_all, ("bg.sh wait other", "wait here")))
+        self.items([("6:00", "2x x")], main(("bg.sh run all x", "x"), ("bg.sh wait all", None)))
+
+    def test_an_agent_record_that_cannot_be_opened(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(d + "/t/subagents/agent-1.jsonl")
+            with open(d + "/t.jsonl", "w") as f:
+                f.write(json.dumps(ev(0, "user", "go")) + "\n" + json.dumps(ev(1, "assistant", text("ok"))) + "\n")
+            out = subprocess.run([sys.executable, SCRIPT, d + "/t.jsonl"], capture_output=True, text=True, check=True).stdout
+        self.assertRegex(out, r"(?m)^not read: agent-1.jsonl ")
+        self.assertTrue(out.endswith("; agents not read: 1\n"), out)
 
 
 if __name__ == "__main__":
