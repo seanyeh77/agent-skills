@@ -650,25 +650,59 @@ class Lane(unittest.TestCase):
         self.sh('bash "$LANE" merge b')
         self.nothing_left(a, b)
 
-    def test_a_check_that_is_killed_is_told_and_runs_again(self):
-        a, b = self.two(self.GATE)
+    def test_a_check_whose_run_is_killed_is_ended_and_the_next_one_waits_for_that(self):
+        a, b = self.two("trap 'sleep 1; echo cleaned >> $OUT/runs; exit 1' TERM; last=; [ ! -e $OUT/go ] || last=1; echo start >> $OUT/runs; "
+                        "sleep 60 & echo $! $$ $PPID >> $OUT/left; [ -n \"$last\" ] || wait")
         m = self.start("merge a")
         self.until(lambda: self.runs() == ["start"], "the check")
-        run = self.below(int(self.read(self.logs(a)[0][:-4] + ".pid")))[1]
-        os.kill(run, signal.SIGKILL)                                           # it cannot say anything any more, nor clean up
+        self.until(lambda: os.path.exists(self.top + "/out/left") and self.out("left").endswith("\n"), "its processes")
+        group = subprocess.run(["ps", "-o", "pgid=", "-p", self.out("left").split()[1]], capture_output=True, text=True).stdout.strip()
+        os.kill(self.below(int(self.read(self.logs(a)[0][:-4] + ".pid")))[1], signal.SIGKILL)   # the run cannot say anything any more, nor clean up
         out = self.ends(m, 1)
         self.assertIn("the check ended without a result, nothing merged. Its log: %s. Once more: lane.sh merge a\n" % self.logs(a)[0], out)
         self.assertIn("\n    check: cut off, lane.sh merge a runs it again: ", self.sh('bash "$LANE" status'))
-        self.go()                                                              # what it had started goes on: let it end
-        self.until(lambda: self.runs() == ["start", "end"], "the check without its run")
         left, = glob.glob(self.lanes(a) + "/check.[0-9]*")
+        self.go()
+        self.sh('bash "$LANE" merge --no-review t a')
+        self.assertEqual(self.runs(), ["start", "cleaned", "start"])            # as when a check is stopped: time to clean up, and nobody beside it
+        for pid in self.out("left").split():
+            self.until(lambda: self.gone(pid), "nothing of it runs any more")
+        self.until(lambda: self.gone(-int(group)), "nor what ended it")
         self.sh("git worktree lock '%s/work'" % left)                          # as when it is killed in the middle of git worktree add
         self.age(left, 3 * 3600)
-        with open(os.path.dirname(b["report"]) + "/check-0123456789ab.log", "w") as f:      # the computer went off: no exit code either
+        log = os.path.dirname(b["report"]) + "/check-%s.log" % self.sh("git rev-parse lane-b")[:12]
+        with open(log, "w") as f:                                             # the computer went off: no exit code either, and another process has that number now
             f.write("the check of b=%s merged into main\nrunning since 09:00: b merged into main\n" % self.sh("git rev-parse lane-b").strip())
+        with open(log[:-4] + ".pid", "w") as f:
+            f.write("%d\n" % os.getpid())
         self.assertIn("\n    check: cut off, lane.sh merge b runs it again: running since 09:00: b merged into main\n", self.sh('bash "$LANE" status'))
-        self.sh('bash "$LANE" merge a b')
+        self.sh('bash "$LANE" merge b')
         self.nothing_left(a, b)
+
+    def test_a_check_that_ignores_the_end_of_its_run_is_killed(self):
+        a, b = self.two("trap '' TERM; sleep 60 & echo $! $$ > $OUT/pids; wait")
+        self.fix(a)
+        self.sh('LANE_TICK=0.001 bash "$LANE" review a')
+        self.until(lambda: os.path.exists(self.top + "/out/pids") and self.out("pids").endswith("\n"), "the check")
+        os.kill(self.below(int(self.read(self.logs(a)[0][:-4] + ".pid")))[1], signal.SIGKILL)
+        for pid in self.out("pids").split():
+            self.until(lambda: self.gone(pid), "nothing of it runs any more")
+        self.quiet()
+
+    def test_a_branch_that_is_only_called_like_a_lane_is_checked(self):
+        a, b = self.two("echo start >> $OUT/runs")
+        self.sh("git checkout -q -b lane-keeping")
+        self.fix(a)
+        self.assertIn("runs beside this review", self.sh('bash "$LANE" review a'))
+        self.reviewed(a)
+        self.assertIn("the check passed: a merged into lane-keeping", self.sh('bash "$LANE" merge a'))
+        self.assertIn("no lane keeping", self.sh('bash "$LANE" merge keeping', 1))
+        self.sh("git checkout -q -b lanes")
+        self.assertIn("the check passed: b merged into lanes", self.sh('bash "$LANE" merge b'))
+        self.assertEqual(self.runs(), ["start", "start"])
+        self.sh("git checkout -q -b other main && git commit -q --allow-empty -m o && git checkout -q lane-keeping")
+        self.sh("git merge -q --no-ff --no-edit other")                        # "into lane-keeping", but no lane went in
+        self.assertNotIn("merged by hand", self.sh('bash "$LANE" status'))
 
     def test_two_merges_at_once_merge_once(self):
         a, b = self.two(self.GATE)
@@ -718,12 +752,14 @@ class Lane(unittest.TestCase):
         a, b = self.two("trap 'sleep 0.3; echo cleaned >> $OUT/runs; exit 1' TERM; last=; [ ! -e $OUT/go ] || last=1; echo start >> $OUT/runs; "
                         "sleep 60 & echo $! >> $OUT/left; [ -n \"$last\" ] || wait")
         self.fix(a)
-        self.sh('bash "$LANE" review a')
+        self.sh('LANE_TICK=0.3 bash "$LANE" review a')
         self.until(lambda: self.runs() == ["start"], "the check")
+        first = self.logs(a)[0]
         self.go()
         self.work(a, "fix2")
         out = self.sh('bash "$LANE" review a')
         self.assertIn("runs beside this review", out)
+        self.until(lambda: self.read(first).splitlines()[-1].startswith("no result: "), "it ends when all is cleaned up, not after 120 rounds", 20)
         self.quiet()
         self.assertEqual(self.runs(), ["start", "cleaned", "start"])
         first, second = (self.read(log).splitlines()[-1] for log in self.logs(a))
@@ -789,6 +825,7 @@ class Lane(unittest.TestCase):
         # another time than the first, or the merge commit would be the same one when it is in the same second
         out = self.sh('GIT_COMMITTER_DATE=2030-01-01T00:00:00Z bash "$LANE" merge a b')
         self.assertEqual(self.runs(), ["run", "run"])
+        self.assertEqual(out.count("waiting for the check: "), 1)              # it waits, though the log of the first time is there
         self.assertIn(". It failed on the same files before, so it fails now and then (偶發): %s\n" % kept, out)
         self.assertTrue({"f", "g"} <= set(self.out("files").split()))          # on both together
         self.assertEqual(self.sh("git log --first-parent --format=%s -2").split("\n")[:2], ["Merge lane-b", "Merge lane-a"])
@@ -839,7 +876,9 @@ class Lane(unittest.TestCase):
         said = "--no-check is only for files whose check failed in the last 24 hours, and these were not checked yet. Nothing merged: lane.sh merge a\n"
         self.assertIn(said, self.sh('bash "$LANE" merge --no-check "docs only" a', 1))
         self.assertEqual(self.runs(), [])
-        self.sh('bash "$LANE" merge a', 1)
+        self.reviewed(b, name="lane-b")
+        out = self.sh('bash "$LANE" merge a', 1)
+        self.assertIn("then lane.sh review a. ", out)
         record = self.lanes(a) + "/checked.log"
         text = self.read(record)
         with open(record, "w") as f:                                           # as if it had failed two days ago
@@ -874,6 +913,21 @@ class Lane(unittest.TestCase):
         self.assertEqual(self.logs(a), [])
         self.nothing_left(a)
 
+    def test_a_check_that_a_signal_ends_and_a_lane_git_cannot_read(self):
+        a, b = self.two("kill -9 $$")
+        self.work(a, "more")
+        out = self.sh('bash "$LANE" merge --no-review "read it" a', 1)
+        self.assertIn("lane.sh: the check ended with 137, as one does that signal 9 ended", out)
+        self.assertIn("Not code? lane.sh merge --no-review read\\ it --no-check WHY a\n", out)
+        os.rename(b["worktree"] + "/.git", b["worktree"] + "/.gone")
+        self.assertIn("lane b: git status fails in ", self.sh('bash "$LANE" merge b', 1))
+        os.rename(b["worktree"] + "/.gone", b["worktree"] + "/.git")
+        self.sh('bash "$LANE" merge --no-review r a b', 1)
+        out = self.sh('bash "$LANE" merge --no-review r --no-check c a b | sed 1q')   # nobody reads the rest: both are written down all the same
+        self.assertNotIn("nothing merged", out)
+        self.assertEqual([x.split()[2] for x in self.read(self.lanes(a) + "/merges.log").splitlines()], ["a", "b"])
+        self.assertEqual(self.sh("git log --first-parent --format=%s -1").strip(), "Merge lane-b")
+
     def test_a_lane_that_changes_the_check_is_checked_by_its_own(self):
         a, b = self.two("echo old >> $OUT/runs")
         with open(a["worktree"] + "/dev.json", "w") as f:
@@ -883,8 +937,16 @@ class Lane(unittest.TestCase):
         out = self.sh('bash "$LANE" merge a')
         self.assertEqual(self.runs(), ["new"])
         self.assertIn("\ncheck_minutes in dev.json went from 10 to 15 with this merge: tell the user\n", out)
-        self.assertNotIn("check_minutes", self.sh('bash "$LANE" merge b'))      # said once, by the merge that brings it in
+        self.assertRegex(out, r"(?m)^check in dev\.json went from OUT=.*; echo old >> \$OUT/runs to echo new >> .* with this merge: tell the user$")
+        self.assertNotIn("in dev.json went", self.sh('bash "$LANE" merge b'))   # said once, by the merge that brings it in
         self.assertIn(", 15 minutes at most, last time 0:", self.read(self.logs(b)[0]))
+        c, = self.new("main c")
+        with open(c["worktree"] + "/dev.json", "w") as f:
+            json.dump({"check": "echo new >> '%s/out/runs'" % self.top, "check_minutes": "20: more of them"}, f)
+        self.sh("git commit -qam minutes", cwd=c["worktree"])
+        out = self.sh('bash "$LANE" merge --no-review read c', cwd=self.repo + "/node_modules")   # from any folder of the checkout
+        self.assertIn("\ncheck_minutes in dev.json went from 15 to 20 with this merge: tell the user\n", out)
+        self.assertNotIn("check in dev.json went", out)
 
     def test_check_minutes_is_a_whole_number_and_above_ten_has_a_reason(self):
         with open(LANE, encoding="utf-8") as f:
@@ -912,18 +974,19 @@ class Lane(unittest.TestCase):
         self.nothing_left(a, b)
 
     def test_the_check_has_its_own_folder_and_process_group_and_none_of_our_locks(self):
-        a, b = self.two("{ pwd; echo $TMPDIR; echo $LANE_MAIN; echo $CI ${BG_DIR:-none}; cat; ps -o pgid= -p $$; echo $$; "
-                        "for n in 8 9; do ! { : >&$n; } 2> /dev/null || echo open $n; done; } > $OUT/env; "
+        a, b = self.two("{ pwd; echo $TMPDIR; echo $LANE_MAIN; echo $CI ${BG_DIR:-none}; cat; ps -o pgid= -p $$; echo $PPID; "
+                        "for n in 6 7 8 9; do ! { : >&$n; } 2> /dev/null || echo open $n; done; } > $OUT/env; "
                         "mkdir ro; touch ro/x $OUT/store; ln $OUT/store ro/linked 2> /dev/null; chmod 400 $OUT/store; chmod 555 ro")
         for hook in ("post-checkout", "post-merge"):                            # what git starts can stay in the background (gc): it has none either
             with open(self.repo + "/.git/hooks/" + hook, "w") as f:
-                f.write("#!/usr/bin/env bash\nfor n in 8 9; do ! { : >&$n; } 2> /dev/null || echo open $n; done >> '%s/out/%s'\n" % (self.top, hook))
+                f.write("#!/usr/bin/env bash\nfor n in 6 7 8 9; do ! { : >&$n; } 2> /dev/null || echo open $n; done >> '%s/out/%s'\n" % (self.top, hook))
             os.chmod(self.repo + "/.git/hooks/" + hook, 0o755)
         self.sh('BG_DIR=/nowhere bash "$LANE" merge a')
         self.assertEqual(self.out("post-checkout") + self.out("post-merge"), "")
-        work, tmp, main, ci, group, pid = self.out("env").splitlines()
+        work, tmp, main, ci, group, parent = self.out("env").splitlines()
         self.assertRegex(work, r"^%s/check\.\d+/work$" % re.escape(self.lanes(a)))
-        self.assertEqual((tmp, main, ci, group.strip()), (work[:-4] + "tmp", self.repo, "1 none", pid))
+        self.assertEqual((tmp, main, ci), (work[:-4] + "tmp", self.repo, "1 none"))
+        self.assertEqual(group.strip(), parent)                                # what end_job ends, and only the check is in it
         self.nothing_left(a, b)                                                # the read-only folder is gone too
         self.assertEqual(os.stat(self.top + "/out/store").st_mode & 0o777, 0o400)   # a hard link: its file keeps its mode
 
@@ -952,6 +1015,16 @@ class Lane(unittest.TestCase):
         self.assertIn("\nmain moved: once more, on its new tip\n", self.read(self.logs(a)[0]))
         self.assertEqual(self.runs(), ["start", "start", "end"])
         self.assertEqual(self.sh("git log --first-parent --format=%s -2").splitlines(), ["Merge lane-a", "by hand"])
+        self.dev({"check": "echo start >> '%s/out/runs'; sleep 60" % self.top})
+        m = self.start("merge b")
+        self.until(lambda: self.runs()[-1] == "start", "the check")
+        run = self.below(int(self.read(self.logs(b)[0][:-4] + ".pid")))[1]
+        os.kill(run, signal.SIGSTOP)                                           # so that the merge has to count for itself
+        try:
+            self.until(lambda: self.sh("git commit -q --allow-empty -m again") or m.poll() is not None, "the merge stops", 20)
+        finally:
+            os.kill(run, signal.SIGCONT)
+        self.assertIn("main moved 3 times while the check ran, nothing merged", self.ends(m, 1))
         self.dev({"check": "git -C \"$LANE_MAIN\" commit -q --allow-empty -m again; sleep 60"})   # one that commits there itself would never end
         out = self.sh('bash "$LANE" merge b', 1)
         self.assertIn("main moved 3 times while the check ran, nothing merged. Commit nothing on it until this is in: lane.sh merge b\n", out)
@@ -1126,7 +1199,7 @@ class Lane(unittest.TestCase):
         out = self.sh('bash "$LANE" new --plan ../plan.md main a')
         self.assertRegex(out, r"(?m)^  waiting:  .*No command of over 5 minutes, not the whole check, not the full smoke test \(unless the brief is to change it\)")
         self.assertRegex(out, r"(?m)^  done: .*what only the whole program running can show: name the step of the check that does, do not start it yourself$")
-        self.assertNotIn("mutate", out)
+        self.assertNotRegex(out, r"(?m)^  mutate:")                            # the word can be in the path of the copy these tests run in
 
     # lane_setup and lane_probe, a plan review
 
