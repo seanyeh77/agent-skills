@@ -36,9 +36,7 @@ class Bg(unittest.TestCase):
         rc, out = self.sh("wait", "b", "1")
         self.assertEqual((rc, "still running" in out), (75, True), out)
         with open(self.dir.name + "/b.pid") as f:
-            subprocess.run(["pkill", "-P", f.read().strip()])
-            f.seek(0)
-            os.kill(int(f.read()), 9)
+            os.killpg(int(f.read()), 9)                              # both at once: one that outlives its command writes a status
         rc, out = self.sh("wait", "b", "5")
         self.assertEqual(rc, 1, out)
         self.assertIn("killed", out)
