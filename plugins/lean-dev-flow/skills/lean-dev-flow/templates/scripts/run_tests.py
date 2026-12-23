@@ -18,7 +18,7 @@ run in another worktree: that is somebody in the middle of a change.
 Each suite gets its own TEST_TMP (and TMPDIR) and TEST_PORT, so that suites do not get in each other's way: use them
 instead of fixed paths and ports. Everything a suite started is stopped when it ends or when this is interrupted;
 docker containers and programs started with setsid are not, so remove those in a trap: a suite that is stopped gets one TERM
-and "stop_seconds" (100; less than the 120 that lane.sh gives this script) to do so, then KILL.
+and "stop_seconds" (100, which is also the most: lane.sh gives this script 120) to do so, then KILL.
 
 A suite's command runs in "bash -e -o pipefail", so a failure in the middle counts. Put the slowest suite first in
 dev.json. Counts come from pytest, vitest, jest, unittest, node --test and "go test -v"; for anything else give the suite
@@ -35,7 +35,7 @@ passed in a copy in the last 7 days it runs only where it is, and is compared wi
 A suite slower than "slow_suite" seconds (30) gets a line that says where its time goes and what to do. When this is stopped,
 the suites that were running get their line too, with STOP, and the last line is the same: "...; slowest: NAME 12 s, NAME 3 s".
 """
-import argparse, contextlib, fcntl, hashlib, json, os, pathlib, random, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+import argparse, contextlib, fcntl, glob, hashlib, json, os, pathlib, random, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUIDE = "; what to do: references/faster-checks.md and new-project.md (開始變慢或變亂時) of the lean-dev-flow skill"
@@ -162,9 +162,14 @@ def free_port():
 
 
 def there(group, sig=0):
+    """Somebody in the group runs. Not one that has ended and stays (Z): in a container perhaps nobody ever asks about it."""
+    states = []
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(group, sig)
-        return True
+        for p in glob.glob("/proc/[0-9]*/stat"):           # none on a Mac
+            with contextlib.suppress(OSError):
+                states.append(pathlib.Path(p).read_text(errors="replace").rsplit(")", 1)[1].split()[:3:2])
+        return not states or any(s != "Z" and int(g) == group for s, g in states)
 
 
 def stop(groups, seconds, reap=lambda: None):
@@ -221,7 +226,7 @@ def run_in(tmp, suite, limit, grace, logs, only=None):
             mine = not stopping.is_set() and running.pop(p.pid)
         if not mine:
             p.wait()
-            stopped.wait()
+            stopped.wait(grace + 5)
         elif stop([p.pid], grace if p.returncode is None else 1, p.poll) and why.startswith("still"):   # 1: a server the suite left behind
             why += ", then killed after %d s more: what it had to remove may be left" % grace
         p.wait()
@@ -311,7 +316,7 @@ def main():
     if not a.only and os.path.exists(ok_file):
         os.remove(ok_file)                                         # from here on only a new pass counts
     todo = [s for s in suites if s["name"] not in same]
-    done, t0, grace = {}, time.monotonic(), conf.get("stop_seconds", 100)
+    done, t0, grace = {}, time.monotonic(), min(100, float(conf.get("stop_seconds", 100)))
     only = (files, conf.get("links", []), lead_back(conf.get("links", [])) if a.isolated else [])
 
     def worker():
@@ -365,8 +370,9 @@ def main():
         stopping.set()
         with lock:
             groups = list(running)
-        if groups:
-            print("stopping: what runs gets up to %d s to remove what it made" % grace, flush=True)
+        with contextlib.suppress(OSError):                         # the terminal may be gone: they must be stopped all the same
+            if groups:
+                print("stopping: what runs gets up to %d s to remove what it made" % grace, flush=True)
         stop(groups, grace)
         stopped.set()
         for t in threads:

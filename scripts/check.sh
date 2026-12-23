@@ -91,7 +91,7 @@ at_most(){ # COUNT LIMIT WHAT
   elif [ "$1" -gt "$2" ]; then fail "$ldf has $1 $3, the limit is $2: remove before adding"; fi
   sizes+="  lean-dev-flow: $1 of $2 $3"$'\n'
 }
-at_most "$code" 2254 "lines of code"
+at_most "$code" 2253 "lines of code"
 at_most "$hooks" 4 hooks
 at_most "$subs" 5 "lane.sh subcommands"
 for p in plugins/*/; do
