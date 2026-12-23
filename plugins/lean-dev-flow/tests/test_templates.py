@@ -531,7 +531,9 @@ class Project(unittest.TestCase):
         self.reading("[ $(basename $PWD) = copy ] && [ -e %s/once ] && echo 2 passed in 0.1s || echo 3 passed in 0.1s" % self.top)
         self.where(want=1)
         self.sh("rm ../once")
-        self.assertIn("(--isolated runs both again)", self.where("", want=1)[1])
+        out = self.where("", want=1)[1]
+        self.assertIn("(--isolated runs both again)", out)
+        self.assertNotIn("same files as when they passed", out)                     # they did not
         self.assertEqual([self.where()[0], self.where()[0]], [["copy", "here"], []])
 
     def test_stopped_after_one_suite_passed(self):
@@ -568,6 +570,7 @@ class Project(unittest.TestCase):
         out = self.where(want=1)[1]
         self.assertIn(', node_modules/.pnpm/p3 (git ignores it: add its folder to "links") and 6 more\n', out)
         self.assertNotIn("p4", out)
+        self.assertNotIn("it had only the files", out)                              # there was no copy
         self.reading("echo 3 passed in 0.1s", "web", links=["web/node_modules", "node_modules"])
         self.where()
 
