@@ -418,6 +418,14 @@ class Project(unittest.TestCase):
         self.reading("echo x >> ../runs; echo $(ls tests more 2>/dev/null | grep -c '^.$') passed in 0.1s", "tests", "more")
         self.assertEqual([self.ran()[0], self.ran("--force")[0], self.ran()[0]], [1, 1, 0])
 
+    def test_a_project_whose_check_is_force_runs_everything_where_it_is(self):
+        self.write("in", "1"); self.write("secret", "1"); self.write("../tool", "")
+        self.reading("echo x >> ../runs; test -e secret; echo 3 passed in 0.1s"); self.commit()     # "secret" is not named: no copy is made
+        for _ in range(2):
+            n, out = self.ran("--force")
+            self.assertEqual((n, "passed: 3 checks" in out, "  run" in out), (1, True, False))
+        self.assertEqual(os.listdir(self.dir + "/.git/dev-tests-passed"), [])
+
     def test_where_the_passes_are_seen(self):
         self.write("in", "1"); self.write("../tool", "")
         self.reading(); self.commit()
@@ -639,6 +647,15 @@ class DevJson(unittest.TestCase):
         for key in ("lane_setup", "lane_probe", "check", "check_minutes"):
             self.assertIsInstance(c.get(key), str, key)
             self.assertTrue(c[key].strip(), key)
+
+    def test_template_check_reuses_only_what_passed_in_a_copy(self):
+        with open(os.path.join(TEMPLATES, "dev.json")) as f:
+            c = json.load(f)
+        self.assertEqual(c["check"], "python3 scripts/run_tests.py --isolated")
+        lint = next(s for s in c["tests"] if s["name"] == "lint")
+        self.assertIn("check . ", lint["run"])                              # it goes through everything, so it names everything
+        self.assertEqual(lint["reads"], ["."])
+        self.assertEqual(re.findall(lint["checks"], "lint: 1 ok"), ["1"])
 
 
 class Named(unittest.TestCase):
