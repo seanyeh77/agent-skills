@@ -16,12 +16,12 @@ class Lane(unittest.TestCase):
         self.repo = self.top + "/my app"
         os.mkdir(self.top + "/bin")
         self.docker("exit 1\n")   # status asks docker: never the one of this computer
-        self.env = {**ENV, "LANE_ROOT": self.top + "/lanes", "PATH": self.top + "/bin:" + os.environ["PATH"]}
+        self.env = {"LANE_ROOT": self.top + "/lanes", "PATH": self.top + "/bin:" + os.environ["PATH"]}
         os.makedirs(self.repo + "/node_modules/x")
         self.sh("echo 1 > node_modules/x/i.js; echo node_modules/ > .gitignore; git init -q -b main && git add -A && git commit -qm base")
 
     def sh(self, cmd, want=0, cwd=None):
-        r = subprocess.run(cmd, shell=True, cwd=cwd or self.repo, env={**self.env, "LANE": LANE},
+        r = subprocess.run(cmd, shell=True, cwd=cwd or self.repo, env={**ENV, **self.env, "LANE": LANE},
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, want, cmd + "\n" + r.stdout + r.stderr)
         return r.stdout + r.stderr
@@ -30,7 +30,7 @@ class Lane(unittest.TestCase):
         """lane.sh ARGS beside the test; said() is what it printed so far"""
         path = "%s/said-%d" % (self.top, len(glob.glob(self.top + "/said-*")))
         with open(path, "w") as f:
-            p = subprocess.Popen(["bash", LANE] + args.split(), cwd=cwd or self.repo, env={**self.env, **env},
+            p = subprocess.Popen(["bash", LANE] + args.split(), cwd=cwd or self.repo, env={**ENV, **self.env, **env},
                                  stdout=f, stderr=subprocess.STDOUT, start_new_session=True,
                                  preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))   # ignored when these tests run in the background
         self.addCleanup(lambda: p.poll() is not None or (p.kill(), p.wait()))
