@@ -26,7 +26,7 @@
 # removes every lane it made and prints no block; "test_files", git patterns with spaces between ("web/test/ *_test.py"), files that no step of "check" but the tests reads: a commit of
 # these alone lets a check that runs go on to its end (for a "check" that does not repeat what passed), and its review looks only at what the last one asked for (not when that said 擋合併, nor for --high). A decision file is in docs/decisions: line 1 待決定, 已決定：<the choice> or 已實作 <commit>;
 # line 2 affects: ...; then the situation, the options, why. "new" lists the 已決定 ones in each block and in <lane>/decisions.
-# merges.log: a line per lane merged (time, commit made, lane, head, seconds, its plan or -). checked.log: <tree> passed|failed|shown (merge printed the failure) <time> ...
+# merges.log: a line per lane merged (time, commit made, lane, head, seconds, its plan or -). checked.log: <tree> passed|failed|shown (merge printed the failure) <time> ...; - looked <time> <seconds> <lane>: a lane for a faster check went in, reviewed. passed-<tree>.log: what the last five passes printed.
 # Lanes are in ${LANE_ROOT:-~/.cache/lanes}, outside the session's shared temp folder; the file lean-dev-flow-lanes in the repository's git folder names that folder for the plugin's hook. Ports start at ${LANE_PORT:-4300}.
 # rm keeps the reports and reviews of a lane it removes, and when it was made, in archive/<name>-<YYYYmmdd-HHMMSS>/ (times kept).
 # Trust: an agent could write a review file itself: these files catch mistakes, they do not stop an attack.
@@ -152,7 +152,7 @@ new(){
   done
   made_trees=() made_dirs=(); trap - EXIT
   [ -z "$noplan" ] || echo "$(date -u +%FT%TZ) new $* without a plan: $noplan" >> "$root/unreviewed.log"
-  echo "after merging: lane.sh rm $*"
+  echo "after merging: lane.sh rm $*"; slow >&2 || true   # there it is read, also when the output is cut down to the blocks
 }
 
 kept(){ [ -n "$(git for-each-ref --contains "$1" --format='%(refname)' refs/heads refs/remotes | grep -vxF "refs/heads/$2")" ]; } # is this commit in a branch, here or on a remote, other than the lane's own?
@@ -309,6 +309,16 @@ slowest(){ # says which step took longest in output $1 of a check ended after $2
   grep -vE '^(/.*/)?lane\.sh: |^[[:space:]]*$' "$1" | tail -n 1 | awk -F '; slowest: ' -v all=$(($2 * 60)) '/^stopped: / { split($2, a, /[ ,]+/) }
     END { if (a[2] > 0) printf "The slowest step: %s, %d s, %d%% of that time. Make it shorter:", a[1], a[2], 100 * a[2] / all }'
 }
+faster(){ grep -qs '/references/faster-checks\.md$' "$root/$1/plan"; } # is lane $1 one for a faster check: is that guide its plan?
+risky(){ ! faster "$1" || git diff --quiet --no-relative --ignore-submodules=none "$(cat "$root/$1/base")" "lane-$1" -- ':(top)' ':(top,exclude)*.md' || : > "$root/$1/high"; } # such a lane is high risk by itself once it changes more than text: no check says which check is gone
+slow(){ # says that the whole check is slow, and the command that starts the work on it: the last pass and two more of the last five took 3 minutes or longer (a shorter one rarely makes anybody wait). In the 30 days after a lane for that went in: of the passes since, and 1.5 times what the check took then. Not in the first day of such a lane
+  local n; awk -v now="$(date +%s)" '$2 == "looked" { at = $3; w = 1.5 * $4; n = 0 } $2 == "passed" { t[++n] = $4 }
+    END { if (w < 180 || now - at > 2592000) w = 180; for (i = n; i > 0 && i > n - 5; i--) k += t[i] >= w; exit !(k > 2 && t[n] >= w) }' "$root/checked.log" 2>/dev/null || return 1
+  n=$(grep -ls --null '/references/faster-checks\.md$' "$root"/*/plan | xargs -0 -r ls -t | head -n 1) || n=; [ -z "$n" ] || [ -z "$(find "$n" -mmin -1440)" ] || return 1
+  echo "the whole check is slow: the last ones took$(took 5), and over 3 minutes somebody waits for it.$(! ls "$root"/passed-*.log > /dev/null 2>&1 || echo " What they printed: $root/passed-*.log")"
+  [ -z "$n" ] || { n=${n%/plan}; echo "  lane ${n##*/} was made for this more than a day ago: bring it in, or lane.sh rm ${n##*/}"; return 0; }
+  echo "  next, beside any other work, without asking (tell the user at the end): $(printf '%q new --plan %q' "$here/lane.sh" "$references/faster-checks.md") $(git -C "$main" symbolic-ref -q --short HEAD || git -C "$main" rev-parse --short=12 HEAD) faster-checks"$'\n'"  and an implementer with that block: the plan says how, what needs a yes, what to prove"
+}
 passed(){ # says how the check went that record() found
   printf 'passed%s: %s merged into %s, in %d:%02d' "$([ "$ago" = 0 ] || echo " $ago min ago")" "${merged[*]}" "$into" $((secs / 60)) $((secs % 60))
   [ "$secs" -lt $((limit * 36)) ] || printf '. That is %d of the %d minutes it may take: %s/faster-checks.md' $((secs / 60)) "$limit" "$references"
@@ -360,7 +370,7 @@ ahead(){ # the check in a run of its own (start_check): the lanes NAME=COMMIT...
   done
   if [ $rc = 0 ]; then echo "$tree passed $(date +%s) $rounds ${merged[*]}"; else echo "$tree failed $(date +%s) ${out##*/} ${merged[*]}"; fi >> "$root/checked.log"
   verdict="failed: ${merged[*]} merged into $into. All of its output: $out"; [ $rc = 0 ] || exit 1
-  ago=0 secs=$rounds; verdict=$(passed); rm -f "$out"
+  ago=0 secs=$rounds; verdict=$(passed); mv -f "$out" "$root/passed-${tree:0:12}.log" && ls -t "$root"/passed-*.log | tail -n +6 | while IFS= read -r f; do rm -f "$f"; done || true
 }
 
 review(){
@@ -384,7 +394,7 @@ review(){
   done
   if [ -z "$new" ]; then :; elif [ -n "$wait" ]; then sent="lane.sh merge $* (not before each of them has a review that says so)"; elif [ -n "$some" ] && log=$(beside "$to" "${go[@]}"); then sent="lane.sh merge ${go[*]%%=*}"; fi
   for n in "$@"; do
-    [ -z "$high" ] || : > "$root/$n/high"; base=$(cat "$root/$n/base"); last=$(last_reviewed "$n"); head=$(tip "lane-$n")
+    [ -z "$high" ] || : > "$root/$n/high"; risky "$n"; base=$(cat "$root/$n/base"); last=$(last_reviewed "$n"); head=$(tip "lane-$n")
     [ "$head" != "$base" ] || { echo "lane $n: no commit yet, so no check starts. When it has one: lane.sh review $* again. If the others go in without it: review them without $n now"; continue; }
     [ "$last" != "$head" ] || { echo "lane $n: nothing new since the review of ${head:0:12}"; continue; }
     what="a fix: review only this diff and the callers it touches"; f=$root/$n/review-${last:0:12}.md; [ -e "$root/$n/high" ] || [[ $(counts "$f" 2>/dev/null) != "0 "* ]] || ! only_tests "$tests" "$last" "$head" \
@@ -396,7 +406,7 @@ review(){
   check:    $(if [ -n "$log" ]; then echo "the whole check runs beside this review$([ ${#go[@]} = 1 ] || echo " (one for ${go[*]%%=*} merged together)"): do not wait for it, do not run it or start the whole program yourself. Add the last line of $log to your hand-back; a failure that this diff did not cause is no item"
     else echo "the whole check does not run now, but before this goes into the main branch: do not run it or start the whole program yourself"; fi)"
     [ ! -s "$root/$n/plan" ] || echo "  done:     every item under 驗收題目 or Review Focus in $(cat "$root/$n/plan") checked again"
-    [ ! -e "$root/$n/high" ] || echo "  verify:   high risk: plant 3 or more mistakes of your own in this diff, without reading the implementer's list (BG_DIR=$(printf %q "$root/$n/tmp") $here/bg.sh run plant-${head:0:12} python3 ${here%/*}/templates/scripts/mutate.py LIST.json --at ${head:0:12}${lane_setup:+ --setup $(printf %q "$lane_setup")}, run in the worktree, the list in $root/$n/tmp: read the diff meanwhile, then BG_DIR=$(printf %q "$root/$n/tmp") $here/bg.sh wait plant-${head:0:12}; the same again while it says still running, and read its whole log: it shows only the end; it runs on its own copy of that commit, also while the implementer goes on in the worktree); line 4 of the report: 放錯 K/N (N planted, K caught); each one the tests did not catch is an item 應修 (a test is missing). 擋合併 is only for what the program itself does wrong"
+    [ ! -e "$root/$n/high" ] || echo "  verify:   high risk: plant 3 or more mistakes of your own in $(faster "$n" && echo "the program, where the tests that this diff moves, splits, merges, runs side by side or not each time are to notice them; of a step that needs containers, compare the checks one by one before and after: each counts as one of N, one that is still made as one of K" || echo "this diff"), without reading the implementer's list (BG_DIR=$(printf %q "$root/$n/tmp") $here/bg.sh run plant-${head:0:12} python3 ${here%/*}/templates/scripts/mutate.py LIST.json --at ${head:0:12}${lane_setup:+ --setup $(printf %q "$lane_setup")}, run in the worktree, the list in $root/$n/tmp: read the diff meanwhile, then BG_DIR=$(printf %q "$root/$n/tmp") $here/bg.sh wait plant-${head:0:12}; the same again while it says still running, and read its whole log: it shows only the end; it runs on its own copy of that commit, also while the implementer goes on in the worktree); line 4 of the report: 放錯 K/N (N planted, K caught); each one the tests did not catch is an item 應修 (a test is missing). 擋合併 is only for what the program itself does wrong"
     [ -n "$log$wait" ] || sent+="${sent:+, or }lane.sh merge $n"; pairs+=("$n=$head")
   done
   [ -z "$sent" ] || beside_plan "$(git -C "$to" symbolic-ref -q --short HEAD || git -C "$to" rev-parse --short=12 HEAD)" "${pairs[@]}"
@@ -409,7 +419,7 @@ collected(){ # prints the lanes in lane $1 when each commit of its own, up to $2
     { if ($1 in lane) l = lane[$1] (l ? " " l : ""); else bad = 1 } END { if (bad || !l) exit 1; print l }' "$root/merges.log" - 2>/dev/null
 }
 approved(){ # may lane $1 go in at commit $2? Says so when it has no review of its own; stops when one is missing or says no
-  local n=$1 head=$2 f=$root/$1/review-${2:0:12}.md c
+  local n=$1 head=$2 f=$root/$1/review-${2:0:12}.md c; risky "$n"
   c=$(git -C "$root/$n/tree" status --porcelain --untracked-files=normal) || die "lane $n: git status fails in $root/$n/tree"; [ -z "$c" ] || die "lane $n has uncommitted work in $root/$n/tree"
   if [ ! -s "$f" ]; then
     ! c=$(collected "$n" "$head") || { echo "lane $n: only collects $c, each let in by its own review"; return 0; }
@@ -473,16 +483,18 @@ merge(){
   old=${limit:-10} was=$check; git diff --quiet "$start" "$at" -- ':(top)dev.json' || { old=$(settings "" check_minutes 2>/dev/null; minutes "$check_minutes") || old=10; was=$(settings "" check 2>/dev/null; echo "$check") || was=; }
   ( trap '' INT TERM HUP PIPE; git merge -q --ff-only "$at" || exit 1   # stopped here or not, read to its end or not: a branch that moved is written down
     for c in "${commits[@]}"; do n=${c#* }
-      echo "$(date -u +%FT%TZ) $c ${SECONDS}s $(cat "$root/${n% *}/plan" 2>/dev/null || echo -)" >> "$root/merges.log"
+      echo "$(date -u +%FT%TZ) $c ${SECONDS}s $(faster "${n% *}" && ! ls "$root/${n% *}"/review-*.md > /dev/null 2>&1 || cat "$root/${n% *}/plan" 2>/dev/null || echo -)" >> "$root/merges.log"
       [[ $bare != *" ${n% *} "* ]] || echo "$(date -u +%FT%TZ) $n into $into without review: $why" >> "$root/unreviewed.log"
       [ -z "$nocheck" ] || echo "$(date -u +%FT%TZ) $n into $into without check: $nocheck" >> "$root/unreviewed.log"
     done
+    a_lane "$into" || while read -r _ c n _ _ plan; do   # also a lane that another one collected; a note that nobody reviewed has no plan in there
+      [[ $plan != */references/faster-checks.md ]] || git merge-base --is-ancestor "$c" "$start" 2>/dev/null || ! git merge-base --is-ancestor "$c" "$at" 2>/dev/null || { echo "- looked $(date +%s) $([ "${state:-}" = passed ] && echo "$secs" || echo 0) $n" >> "$root/checked.log"; echo "lane $n was for a faster check. The last whole checks took$(took 5): tell the user what it brought"; }; done < "$root/merges.log"
     for c in "${commits[@]}"; do n=${c#* }; echo "merged ${n% *} into $into (${c:0:9})${nocheck:+, without check: $nocheck}"; done; exit 0 ) || die "$into could not move to the merged result, nothing merged: $again"
   [ -z "${limit:-}" ] || [ "$limit" -le "$old" ] || echo "check_minutes in dev.json went from $old to $limit with this merge: tell the user"
   [ -z "${limit:-}" ] || [ "$was" = "$check" ] || echo "check in dev.json went from ${was:-none} to ${check:-none} with this merge: tell the user"
   ! a_lane "$into" || ! log=$(beside "$main" "${into#lane-}=$at") \
     || echo "the check of lane ${into#lane-} runs on its own, nobody waits for it: $log. With all lanes in: cd $(printf %q "$main") && lane.sh merge ${into#lane-}"
-  echo "next: lane.sh rm ${merged[*]}"
+  echo "next: lane.sh rm ${merged[*]}"; [ "${state:-}" != passed ] || slow || true
 }
 
 by_hand(){ # merges of a lane branch into HEAD made since lane.sh keeps merges.log ($root/since), but not by lane.sh merge
@@ -536,7 +548,7 @@ debt(){ # what piles up and nobody sees, a line each with what clears it. status
 status(){
   local tree n base head ahead state ask c f log out=$root/status.md
   [ $# = 0 ] || usage; folder
-  { echo "lanes of $repo, $(date '+%F %H:%M'), checked out here: $(git symbolic-ref -q --short HEAD || git rev-parse --short HEAD)"
+  { echo "lanes of $repo, $(date '+%F %H:%M'), checked out here: $(git symbolic-ref -q --short HEAD || git rev-parse --short HEAD)"; slow || true
     [ ! -s "$root/merge.turn" ] || (exec 9>> "$root/merge.turn"; lock 9) || echo "runs now: $(cat "$root/merge.turn")"
     for tree in "$root"/*/tree; do n=${tree%/tree}; n=${n##*/}; [ -d "$tree" ] || continue
       base=$(cat "$root/$n/base" 2>/dev/null) && head=$(tip "lane-$n") || { echo "$n: not made by lane.sh new (no file base, or no branch lane-$n), left out"; continue; }

@@ -32,7 +32,7 @@ A copy does not show all that "reads" leaves out (git history, files a suite loo
 change in dev.json, --isolated also runs the suite where it is, after the copy: with the same number of checks. For files that
 passed in a copy in the last 7 days it runs only where it is, and is compared with that pass.
 "links": ignored folders a copy needs, such as web/node_modules; the copy shares them, so what a suite writes there stays.
-A suite slower than "slow_suite" seconds (30) gets a line that says where its time goes and what to do. When this is stopped,
+A suite slower than "slow_suite" seconds (30) gets a line that says so and names the guide. When this is stopped,
 the suites that were running get their line too, with STOP, and the last line is the same: "...; slowest: NAME 12 s, NAME 3 s".
 """
 import argparse, contextlib, fcntl, glob, hashlib, json, os, pathlib, random, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
@@ -139,18 +139,6 @@ def copy(suite, files, links, back, to):
             os.symlink(os.path.join(ROOT, n), os.path.join(to, n))
     subprocess.run("git init -q && git add -A && git -c user.name=x -c user.email=x@x -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m x", shell=True, cwd=to, check=True, start_new_session=True)   # a TERM for all of us must not look like a copy that failed
     return moved
-
-
-def advice(suite, sec, cpu):
-    """Where the time of a slow suite goes and what to do, for someone who read no guide."""
-    if cpu < 0.6 * sec:
-        say = "it mostly waits, or the computer was busy (--only %s --force tells which). Look for fixed sleeps, time-outs that run out, slow starts and stops. " \
-              "Wait for the event, not for a time: look every 0.05 s, with a limit" % suite["name"]
-    elif cpu < 1.3 * sec and (os.cpu_count() or 1) > 1:
-        say = "it uses one core. Run its files at the same time (count the processes: \"auto\" can mean 1), split a long test, start the slowest first"
-    else:
-        say = "it computes. Profile it, and do repeated work once: reading the same file, hashing, starting programs"
-    return say + ("" if "reads" in suite else '. It has no "reads" in dev.json, so it runs after every change')
 
 
 def free_port():
@@ -348,7 +336,7 @@ def main():
                 if runs[-1]["why"] and copied and len(runs) == 1 and not cut and r["log"] != "nothing":
                     print('    it had only the files in its "reads" (dev.json): if a file is missing below, add it there', flush=True)
                 if runs[-1]["sec"] > s.get("slow_suite", conf.get("slow_suite", 30)):
-                    print("    slow: " + advice(s, runs[-1]["sec"], runs[-1]["cpu"]), flush=True)
+                    print("    slow (what containers compute is not in this CPU time)" + GUIDE, flush=True)
             # At once, so that a check that is stopped goes on from here next time. What changed under the suite while it ran does not count
             if (differ or not r["why"]) and (copied or n in passed) and not runs[0]["moved"] and key(s, conf, contents(s["reads"]), tools) == keys[n]:
                 pathlib.Path(kept, keys[n]).write_text(str(-there if differ else there))
