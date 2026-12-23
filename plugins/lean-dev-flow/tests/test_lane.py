@@ -1302,13 +1302,16 @@ class Lane(unittest.TestCase):
 
     def test_it_is_quiet_while_somebody_works_on_it_and_a_month_after(self):
         a, b = self.two("true")
-        self.passes(a, 240, 240, 240)
+        self.dev({"check": "true"})
+        self.passes(a, 400, 300, 240)
+        self.new("--plan '%s' main forgotten" % self.GUIDE)
+        os.utime(self.lanes(a) + "/forgotten/plan", (time.time() - 9 * 86400,) * 2)
         lane, = self.new("--plan '%s' main other-name" % self.GUIDE)             # by its plan, not by its name
         self.assertFalse(self.says())
         plan = os.path.dirname(lane["report"]) + "/plan"
-        os.utime(plan, (time.time() - 23 * 3600,) * 2)
+        os.utime(plan, (time.time() - 24 * 3600 + 300,) * 2)
         self.assertFalse(self.says())
-        os.utime(plan, (time.time() - 25 * 3600,) * 2)
+        os.utime(plan, (time.time() - 24 * 3600 - 300,) * 2)
         out = self.sh('bash "$LANE" status')                                     # nobody finished it: that lane, not another one of the same name
         self.assertIn("\n  lane other-name was made for this more than a day ago: bring it in, or lane.sh rm other-name\n", out)
         self.assertNotIn("  next, beside", out)
@@ -1316,10 +1319,22 @@ class Lane(unittest.TestCase):
         self.reviewed(lane, name="lane-other-name")
         all_, = self.new("main all")
         out = self.sh('bash "$LANE" merge other-name', cwd=all_["worktree"])     # collected first: it counts all the same
-        self.assertIn("lane other-name was for a faster check. The last whole checks took 4:00 4:00 4:00: tell the user what it brought", out)
-        self.assertRegex(self.read(self.lanes(a) + "/checked.log"), r"\n- looked \d+ 240 other-name\n$")
-        self.assertFalse(self.says())
+        self.assertNotIn("faster check", out)                                    # but not before it is in the main branch
+        self.quiet()                                                             # the check of lane all, on its own
         self.assertNotIn("faster check", self.sh('bash "$LANE" merge a'))        # any other lane
+        self.assertNotIn("looked", self.read(self.lanes(a) + "/checked.log"))
+        self.passes(a, 400, 300, 240)
+        self.sh('bash "$LANE" rm other-name forgotten')
+        self.assertTrue(self.says())
+        self.sh('bash "$LANE" merge --ahead all=' + self.sh("git rev-parse lane-all").strip())
+        log = self.read(self.lanes(a) + "/checked.log").rstrip("\n").split("\n")
+        with open(self.lanes(a) + "/checked.log", "w") as f:                     # its own check took 200 s; one of other files that passed after it, 500
+            f.write("\n".join(log[:-1] + [re.sub(r"^(\S+ passed \d+) \d+", r"\1 200", log[-1]), "%040d passed %d 500 b" % (7, time.time())]) + "\n")
+        out = self.sh('bash "$LANE" merge all')
+        self.assertIn("lane other-name was for a faster check. The last whole checks took 6:40 5:00 4:00 3:20 8:20: tell the user what it brought", out)
+        self.assertRegex(self.read(self.lanes(a) + "/checked.log"), r"\n- looked \d+ 200 other-name\n$")
+        self.assertFalse(self.says())
+        self.assertNotIn("faster check", self.sh('bash "$LANE" merge b'))        # said and written once
         self.assertEqual(self.read(self.lanes(a) + "/checked.log").count("- looked "), 1)
 
     def looked(self, lane, days, then, *secs):
@@ -1334,7 +1349,7 @@ class Lane(unittest.TestCase):
         a, = self.new("main a")
         for want, days, then, secs in ((False, 1, 200, ()), (False, 1, 200, (299, 299, 299)), (True, 1, 200, (300, 300, 300)), (False, 1, 200, (300, 300)),
                                        (True, 1, 200, (200, 300, 200, 310, 300)), (False, 1, 90, (179, 179, 179)), (False, 1, 116, (175, 175, 175)), (True, 1, 90, (180, 180, 180)),
-                                       (False, 29, 200, (210, 210, 210)), (True, 31, 200, (210, 210, 210)), (False, 31, 200, (210, 210))):
+                                       (False, 29.98, 200, (210, 210, 210)), (True, 30.02, 200, (210, 210, 210)), (False, 31, 200, (210, 210))):
             self.looked(a, days, then, *secs)
             self.assertEqual(self.says(), want, (days, then, secs))
 
@@ -1361,6 +1376,10 @@ class Lane(unittest.TestCase):
         self.work(lane, "run_tests.py")
         self.assertIn("  verify:   high risk: plant 3 or more mistakes of your own in the program, where the tests that this diff moves, ", self.sh('bash "$LANE" review fast'))
         self.assertIn("  verify:   high risk: plant 3 or more mistakes of your own in this diff, without ", self.sh('bash "$LANE" review --high a'))
+        os.remove(high)
+        self.work(lane, "note2.md")                                              # the last commit is text, the one before was not
+        self.sh('bash "$LANE" review fast')
+        self.assertTrue(os.path.exists(high))
         os.remove(high)                                                          # as if it never went through review
         self.reviewed(lane, name="lane-fast")
         self.assertIn("lane fast is high risk", self.sh('bash "$LANE" merge fast', 1))
