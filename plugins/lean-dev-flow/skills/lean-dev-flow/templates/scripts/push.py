@@ -56,7 +56,6 @@ def main():
     here = os.path.join(ROOT, "scripts")
     if subprocess.run([sys.executable, os.path.join(here, "run_tests.py"), "--if-needed"]).returncode:
         sys.exit("tests failed, not pushed")
-    subprocess.run([sys.executable, os.path.join(here, "project_check.py")])
     if state() != start:
         sys.exit("something changed while the tests ran, not pushed: run this again")
     return subprocess.run(["git", "-C", ROOT, "push", "origin", "%s:refs/heads/%s" % (commit, branch)]).returncode
