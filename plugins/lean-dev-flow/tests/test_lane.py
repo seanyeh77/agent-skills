@@ -370,7 +370,7 @@ class Lane(unittest.TestCase):
         """No folder, worktree or process of a merge or a check; the lanes are where they were."""
         self.quiet()
         self.assertEqual([n for n in os.listdir(self.lanes(lanes[0])) if re.match(r"(merge|check)\.\d", n)], [])
-        self.assertNotRegex(self.sh("git worktree list --porcelain"), r"/(merge|check)\.\d")
+        self.assertNotRegex(self.sh("git worktree list --porcelain"), r"(?m)^worktree .*/(merge|check)\.\d+/work$")   # these tests run in such a folder themselves, when lane.sh checks this repository
         self.assertEqual(self.sh("git status --porcelain --untracked-files=no"), "")
         for lane in lanes:
             self.assertEqual(self.sh("git status --porcelain --branch", cwd=lane["worktree"]).strip(), "## " + lane["branch"])
