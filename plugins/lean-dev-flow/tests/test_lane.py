@@ -1353,6 +1353,23 @@ class Lane(unittest.TestCase):
             self.looked(a, days, then, *secs)
             self.assertEqual(self.says(), want, (days, then, secs))
 
+    def test_without_a_check_no_seconds_are_written_down(self):
+        a, = self.new("main a")
+        lane, = self.new("--plan '%s' main fast" % self.GUIDE)
+        self.passes(a, 400, 400, 400)
+        self.work(lane, "note.md")
+        self.reviewed(lane, name="lane-fast")
+        self.sh('bash "$LANE" merge --no-check "docs only" fast')
+        self.assertRegex(self.read(self.lanes(a) + "/checked.log"), r"\n- looked \d+ 0 fast\n$")
+
+    def test_the_command_works_from_a_folder_with_a_space(self):
+        a, = self.new("main a")
+        self.passes(a, 240, 240, 240)
+        shutil.copytree(os.path.join(os.path.dirname(os.path.realpath(LANE)), ".."), self.top + "/my plugin", ignore=shutil.ignore_patterns("__pycache__"))
+        out = self.sh('bash "%s/my plugin/scripts/lane.sh" status' % self.top)
+        command = re.search(r"(?m)^  next, .*?: (.*faster-checks)$", out).group(1)
+        self.assertIn("lane faster-checks", self.sh(command))
+
     def test_a_note_that_nobody_reviewed_does_not_make_it_quiet(self):
         a, = self.new("main a")
         self.dev({"check": "true"})
@@ -1378,8 +1395,10 @@ class Lane(unittest.TestCase):
         self.assertIn("  verify:   high risk: plant 3 or more mistakes of your own in this diff, without ", self.sh('bash "$LANE" review --high a'))
         os.remove(high)
         self.work(lane, "note2.md")                                              # the last commit is text, the one before was not
-        self.sh('bash "$LANE" review fast')
+        self.sh("mkdir sub && git config diff.relative true")
+        self.sh('bash "$LANE" review fast', cwd=self.repo + "/sub")              # from a folder without any of its files
         self.assertTrue(os.path.exists(high))
+        self.sh("git config --unset diff.relative")
         os.remove(high)                                                          # as if it never went through review
         self.reviewed(lane, name="lane-fast")
         self.assertIn("lane fast is high risk", self.sh('bash "$LANE" merge fast', 1))
