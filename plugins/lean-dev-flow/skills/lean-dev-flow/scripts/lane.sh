@@ -240,6 +240,7 @@ turn(){ # waits for $root/$1.turn, which one process has at a time, and writes i
   find "$root" -maxdepth 1 -type d -name "$1.[0-9]*" -mmin +120 | while IFS= read -r f; do git worktree unlock "$f/work" 2>/dev/null || true; wipe "$f" || true; done   # left by one that was killed
   own=$root/$1.$$ work=$own/work; wipe "$own" || true; mkdir "$own" "$own/tmp"
 }
+# Not covered: a run that gets TERM and then, during these rounds, KILL, with a check that ignores TERM. That check stays: keeper() is gone already
 end_job(){ # ends the check: TERM to its process group, where nobody else is, 120 rounds to take down what it started, then KILL
   [ -n "$job" ] || return 0; echo >&7; local i=0   # keeper() is not needed any more
   ! kill -TERM -- "-$job" 2>/dev/null || while [ $((i++)) -lt 120 ] && kill -0 -- "-$job" 2>/dev/null; do sleep "$tick" 7>&-; done
@@ -325,11 +326,10 @@ ahead(){ # the check in a run of its own (start_check): the lanes NAME=COMMIT...
     echo "running since $(date +%H:%M): ${merged[*]} merged into $into at ${start:0:9}, $limit minutes at most${a:+, last time$a}. All of its output: $out"
     f=$own/line.$moved; mkfifo "$f"; exec 7<> "$f" 6< "$f"; set -m   # a process group of its own, for end_job
     ( set +m; cd "$work" || exit 1; keeper & f=$!; exec 6<&- 9>&-; unset BG_DIR; export TMPDIR=$own/tmp LANE_MAIN=$main CI=1
-      if [ -n "$lane_setup" ] && ! bash -c "$lane_setup"; then rc=1; echo "lane.sh: lane_setup in dev.json failed: $lane_setup"; else bash -c "$check" || rc=$?; fi
-      [ $rc -le 128 ] || echo "lane.sh: the check ended with $rc, as one does that signal $((rc - 128)) ended (9: often the computer had no memory left)"
+      if [ -n "$lane_setup" ] && ! bash -c "$lane_setup"; then rc=1; echo "lane.sh: lane_setup in dev.json failed: $lane_setup"; else trap : TERM; bash -c "$check" || rc=$?; fi   # the check may end what it started with kill 0: this shell is in its group
+      [ $rc -le 128 ] || [ $rc -gt 159 ] || echo "lane.sh: the check ended with $rc, perhaps because of signal $((rc - 128)) (9: often the computer had no memory left)"
       kill -KILL "$f"; wait "$f" 2>/dev/null || true; exit $rc ) < /dev/null > "$out" 2>&1 7>&- 8>&- & job=$!
-    set +m
-    while kill -0 "$job" 2>/dev/null; do
+    set +m; while kill -0 "$job" 2>/dev/null; do
       unchanged
       [ "$(tip "$into")" = "$start" ] || { # what this checks is not what a merge would make any more
         end_job; rm -f "$out"; [ $((++moved)) -lt 3 ] || die "$into moved 3 times while this ran"; echo "$into moved: once more, on its new tip"; continue 2; }

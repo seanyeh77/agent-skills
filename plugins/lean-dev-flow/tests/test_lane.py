@@ -917,7 +917,7 @@ class Lane(unittest.TestCase):
         a, b = self.two("kill -9 $$")
         self.work(a, "more")
         out = self.sh('bash "$LANE" merge --no-review "read it" a', 1)
-        self.assertIn("lane.sh: the check ended with 137, as one does that signal 9 ended", out)
+        self.assertIn("lane.sh: the check ended with 137, perhaps because of signal 9 (9: often the computer had no memory left)", out)
         self.assertIn("Not code? lane.sh merge --no-review read\\ it --no-check WHY a\n", out)
         os.rename(b["worktree"] + "/.git", b["worktree"] + "/.gone")
         self.assertIn("lane b: git status fails in ", self.sh('bash "$LANE" merge b', 1))
@@ -927,6 +927,21 @@ class Lane(unittest.TestCase):
         self.assertNotIn("nothing merged", out)
         self.assertEqual([x.split()[2] for x in self.read(self.lanes(a) + "/merges.log").splitlines()], ["a", "b"])
         self.assertEqual(self.sh("git log --first-parent --format=%s -1").strip(), "Merge lane-b")
+
+    def test_a_check_that_ends_what_it_started_with_kill_0_has_its_own_result(self):
+        a, b = self.two("true")
+        ahead = 'LANE_TICK=0.001 bash "$LANE" merge --ahead a=' + self.sh("git rev-parse lane-a").strip()   # the sleep ignores TERM too: 120 rounds, then KILL
+        for check, want in (("trap 'trap \"\" TERM; kill 0' EXIT; true", "passed: "), ("trap '' TERM; sleep 30 & kill 0; true", "passed: "),
+                            ("trap '' TERM; sleep 30 & kill 0; exit 3", "failed: "), ("kill $$; true", "failed: "),
+                            ("exit 255", "failed: "), ("exit 160", "failed: ")):
+            self.dev({"check": check})
+            out = self.sh(ahead + " || true")
+            self.assertTrue(out.splitlines()[-1].startswith(want), check + "\n" + out)
+            if want == "failed: ":
+                log = self.read(re.search(r"All of its output: (\S+)", out.splitlines()[-1]).group(1))
+                self.assertEqual("lane.sh: the check ended with 143, perhaps because of signal 15 " in log, "$$" in check, check + "\n" + log)
+                self.assertEqual("signal" in log, "$$" in check, check + "\n" + log)
+        self.nothing_left(a, b)
 
     def test_a_lane_that_changes_the_check_is_checked_by_its_own(self):
         a, b = self.two("echo old >> $OUT/runs")
