@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publish the committed work of this branch, in two steps, so that a yes always refers to a list that was shown:
 #   scripts/push.sh         lists every commit that would be published and the plugins it touches, and prints a code
-#   scripts/push.sh CODE    runs scripts/check.sh and pushes, if that list is still the same
+#   scripts/push.sh CODE    runs scripts/check.sh (unless lane.sh merge just did) and pushes, if that list is still the same
 # After a push to main it updates the plugins installed on this machine from this marketplace and compares versions:
 # a release that is pushed but not installed is never loaded. Exit 4: pushed, but an installed copy is still old.
 # A new minor version of lean-dev-flow (x.Y.0, not x.y.Z) goes out after it did one piece of product work itself: a row of
@@ -74,7 +74,14 @@ if [ $# = 0 ]; then
   exit 3
 fi
 [ "$1" = "$code" ] || { echo "wrong code, or the commits changed since the list was shown: run scripts/push.sh and show the new list" >&2; exit 1; }
-scripts/check.sh
+# lane.sh merge ran scripts/check.sh on these files a moment ago: not again. Only when dev.json says that this was its check,
+# within the last hour, and when the same files never failed in the log it keeps. Anything unclear: run it.
+passed=
+if git show "$head:dev.json" 2>/dev/null | grep -qxF '{"check": "bash scripts/check.sh"}' && lanes=$(cat "$(git rev-parse --git-common-dir)/lean-dev-flow-lanes" 2>/dev/null); then
+  passed=$(awk -v tree="$(git rev-parse "$head^{tree}")" -v now="$(date +%s)" '$1 == tree && $2 == "failed" { bad = 1 }
+    $1 == tree && $2 == "passed" && $3 <= now && $3 > now - 3600 { ago = int((now - $3) / 60) " min" } END { if (!bad) print ago }' "$lanes/checked.log" 2>/dev/null) || passed=
+fi
+if [ -n "$passed" ]; then echo "scripts/check.sh passed on exactly these files $passed ago (lane.sh merge): not run again"; else scripts/check.sh; fi
 AGENT_SKILLS_PUSH=1 git push origin "$head:refs/heads/$branch"   # .githooks/pre-push refuses a push to main without it
 if [ -n "$because" ]; then
   mkdir -p "$(dirname "$logs")"

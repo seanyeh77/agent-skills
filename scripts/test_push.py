@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """push.sh in a small repository: nothing is published that was not in the list shown before."""
-import json, os, re, shlex, shutil, subprocess, sys, tempfile, unittest
+import json, os, re, shlex, shutil, subprocess, sys, tempfile, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
@@ -95,6 +95,35 @@ class Push(unittest.TestCase):
         self.sh("git commit -qam 'broken'")
         self.sh("scripts/push.sh " + self.code(), 1)
         self.assertEqual(self.published(), ["base"])
+
+    def test_a_check_that_just_passed_on_these_files_is_not_run_again(self):
+        self.checks("echo ran; exit 1")                      # were it run, nothing would be published
+        with open(self.top + "/r/dev.json", "w") as f:
+            f.write('{"check": "bash scripts/check.sh"}\n')
+        self.sh("git add -A && git commit -qm checked")
+        lanes, now, tree = self.top + "/lanes", int(time.time()), self.sh("git rev-parse HEAD^{tree}").strip()
+        os.mkdir(lanes)
+        def log(*lines):
+            with open(lanes + "/checked.log", "w") as f:
+                f.write("".join("%s %s %d %s lane\n" % x for x in lines))
+        good = (tree, "passed", now - 60, "96")
+        log(good)
+        self.assertIn("ran", self.sh("scripts/push.sh " + self.code(), 1))                      # no lanes in this repository
+        with open(self.top + "/r/.git/lean-dev-flow-lanes", "w") as f:
+            f.write(lanes + "\n")
+        for lines in ([("0" * 40, "passed", now, "96")], [(tree, "passed", now - 3700, "96")], [(tree, "passed", now + 900, "96")],
+                      [(tree, "failed", now - 900, "x.log"), good], [good, (tree, "failed", now, "x.log")], []):
+            log(*lines)
+            self.assertIn("ran", self.sh("scripts/push.sh " + self.code(), 1), lines)
+        os.remove(lanes + "/checked.log")
+        self.assertIn("ran", self.sh("scripts/push.sh " + self.code(), 1))
+        self.assertEqual(self.published(), ["base"])
+        log(good)
+        self.assertIn("passed on exactly these files 1 min ago", self.sh("scripts/push.sh " + self.code()))
+        self.assertEqual(self.published()[0], "checked")
+        self.sh("echo '{\"check\": \"true\"}' > dev.json && git commit -qam 'another check'")
+        log((self.sh("git rev-parse HEAD^{tree}").strip(), "passed", now, "96"))
+        self.assertIn("ran", self.sh("scripts/push.sh " + self.code(), 1))
 
     def test_a_commit_made_during_the_checks_stays_here(self):
         self.checks("git commit -q --allow-empty -m 'during the checks'")

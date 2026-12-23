@@ -338,6 +338,24 @@ class Lane(unittest.TestCase):
         self.sh("git worktree repair ../moved && git worktree prune && seq 101 > CLAUDE.md")
         self.assertEqual(self.piled().splitlines(), ["  CLAUDE.md has 101 lines, every conversation reads them all: move details to docs/ until it has 100"])
 
+    @unittest.skipUnless(os.path.isdir("/proc/self"), "needs /proc")
+    def test_status_names_programs_left_running(self):
+        a, = self.new("main a")
+        def orphan(folder):
+            pid = int(self.sh("cd '%s' && { setsid sleep 300 > /dev/null 2>&1 & echo $!; }" % folder))
+            self.addCleanup(os.kill, pid, signal.SIGKILL)
+            return pid
+        old, young, child, elsewhere = orphan(a["temp"]), orphan(a["temp"]), orphan(a["temp"]), orphan(self.repo)
+        self.assertEqual(self.piled(), "")                                          # the real ps: all of them are young
+        with open(self.top + "/bin/ps", "w") as f:                                  # nobody waits an hour here
+            f.write("#!/bin/sh\n[ \"$1\" = -A ] || PATH=${PATH#*:} exec ps \"$@\"\nprintf '%%7d %%7d %%11s %%s\\n' %d 1 01:00:00 sleep %d 1 59:59 sleep %d %d 2-01:00:00 sleep %d 1 01:00:00 sleep %d 1 01:00:00 sh\n"
+                    % (old, young, child, os.getpid(), elsewhere, os.getpid()))
+        os.chmod(self.top + "/bin/ps", 0o755)
+        shutil.rmtree(a["temp"])                                                    # as after a test: the folder is gone, the program is not
+        out = self.piled().splitlines()
+        self.assertEqual(len(out), 1, out)
+        self.assertRegex(out[0], r"^  runs since 01:00:00 and what started it is gone: sleep 300, in a/tmp.*\. When nobody needs it: kill %d$" % old)
+
     def test_status_names_build_cache_and_images(self):
         def docker(cache, *images):
             self.docker("case $1 in system) printf 'Images 9GB (1%%%%)\\nBuild Cache %s\\n';; images) [ \"$2\" = app ] && printf '%s';; esac\n"

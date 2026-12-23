@@ -133,12 +133,8 @@ done
 git grep --untracked -nE '/(home|srv|Users)/[a-z]' -- plugins scripts CLAUDE.md ':!scripts/check.sh' && fail "a local path (see above)"
 [ -z "$(git ls-files '*.pyc')" ] || fail "compiled Python files are tracked"
 
-# Every test file uses a temporary folder of its own, so they run at the same time, at most 4 at once.
-# The output of a failed one is printed: one that fails only beside the others would pass when run again to see why.
-logs=$(mktemp -d); trap 'rm -rf "$logs"' EXIT
-# The largest files first: they take the longest, and one started last is waited for alone.
-failed=$(ls -S plugins/*/hooks/test_*.py plugins/*/tests/test_*.py scripts/test_*.py | tr '\n' '\0' \
-  | xargs -0 -n 1 -P 4 sh -c 'python3 "$1" >"$0/${1##*/}.log" 2>&1 || echo "$1"' "$logs") || fail "the tests could not be run"
-for t in $failed; do fail "$t"; tail -n 40 "$logs/${t##*/}.log" >&2; done
+r=$(python3 scripts/run_tests.py plugins/*/hooks/test_*.py plugins/*/tests/test_*.py scripts/test_*.py 2>&1) || fail "the tests
+$r"
+sizes+="  ${r##*$'\n'}"$'\n'
 [ "$bad" = 0 ] && printf 'OK\n%s' "$sizes"
 exit "$bad"
