@@ -162,6 +162,15 @@ class NobodyWrote(unittest.TestCase):
     def test_an_agent_that_writes_while_the_user_is_away(self):
         self.wrote("30:00 86%", self.MAIN, [ev(33, "user", "do it"), ev(43, "assistant", text("a"))])
 
+    def test_no_answer_takes_longer_than_twenty_minutes(self):
+        """A resumed conversation can lack the row of the user: that time is away, not writing. An agent then waited for something."""
+        out = self.wrote("0:00 0%", [ev(0, "user", "go"), ev(1, "assistant", text("a")), ev(22, "assistant", text("b"))])
+        self.assertIn("total 22:00 = model 1:00 + tools 0:00 + background 0:00 + user 21:00", out)
+        self.assertIn(" of 1:00 without the user", out)
+        out = self.wrote("0:00 0%", [ev(0, "user", "go"), ev(1, "assistant", text("a")), ev(21, "assistant", text("b"))])
+        self.assertIn("total 21:00 = model 21:00 + ", out)
+        self.wrote("30:00 86%", self.MAIN, [ev(12, "user", "do it"), ev(33, "assistant", text("a"))])
+
     def test_an_agent_that_waits_for_the_next_message_does_not_write(self):
         out = self.wrote("27:00 77%", self.MAIN, [
             ev(13, "user", "do it"), ev(15, "assistant", [{"type": "tool_use", "id": "h", "name": "SubagentHandback", "input": {}}]),
