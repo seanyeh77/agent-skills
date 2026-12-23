@@ -153,9 +153,10 @@ class NobodyWrote(unittest.TestCase):
         self.wrote("30:00 86%", self.MAIN, [ev(33, "user", "do it"), ev(43, "assistant", text("a"))])
 
     def test_an_agent_that_waits_for_the_next_message_does_not_write(self):
-        self.wrote("27:00 77%", self.MAIN, [
+        out = self.wrote("27:00 77%", self.MAIN, [
             ev(13, "user", "do it"), ev(15, "assistant", [{"type": "tool_use", "id": "h", "name": "SubagentHandback", "input": {}}]),
             ev(15, "user", [{"type": "tool_result", "tool_use_id": "h", "content": ""}]), ev(28, "user", "fix this"), ev(29, "assistant", text("a"))])
+        self.assertIn("\nagents: 1, 3:00 of work in 3:00 of time", out)
 
     def test_only_between_the_first_and_the_last_event_of_the_conversation(self):
         late = [dict(e, timestamp=e["timestamp"].replace("T00", "T01")) for e in self.MAIN]
@@ -238,12 +239,13 @@ class WhatRan(unittest.TestCase):
         start = [ev(0, "user", "go"), call(1, "a", description="check", run_in_background=True), moved(1, "a"), ev(2, "assistant", text("It runs."))]
         self.items([("18:00", "check")], [*start, ev(20, "user", notice("a")), ev(21, "assistant", text("ok"))])
         queued = ev(12, "attachment", "", attachment={"type": "queued_command", "prompt": notice("a")})      # while another command ran
-        self.items([("7:00", "other"), ("4:00", "nothing ran")], [
-            *start, call(8, "b", description="other"), queued, result(15, "b"), ev(16, "assistant", text("ok")), ev(20, "user", "<task-notification>")])
+        self.items([("7:00", "other"), ("4:00", "nothing ran"), ("4:00", "check")], [
+            *start, ev(6, "user", "<task-notification>"), call(8, "b", description="other"), queued, result(15, "b"),
+            ev(16, "assistant", text("ok")), ev(20, "user", "<task-notification>")])
 
     def test_a_notification_counts_once_and_not_when_it_is_quoted(self):
         main = [ev(0, "user", "go"), call(1, "a", description="check"), moved(3, "a"), call(4, "b", description="read"), result(6, "b", text(notice("a"))),
-                ev(7, "assistant", text("It runs.")), ev(20, "user", notice("a")), ev(21, "assistant", text("ok")), ev(30, "user", notice("a"))]
+                ev(7, "assistant", text("It runs.")), ev(8, "user", "Is it this one? " + notice("a")), ev(20, "user", notice("a")), ev(21, "assistant", text("ok")), ev(30, "user", notice("a"))]
         self.items([("17:00", "check"), ("9:00", "nothing ran")], main)
 
     def test_a_command_goes_on_while_the_user_is_away(self):
@@ -284,6 +286,17 @@ class WhatRan(unittest.TestCase):
         self.assertIn("\n  commands without an end in the record, not in this list: 1\n", out)
         self.assertNotIn("without an end", run([ev(0, "user", "go"), call(1, "a"), result(2, "a"), call(3, "b")]))     # the last one just started
 
+        unanswered = [ev(0, "user", "go"), call(1, "q", "AskUserQuestion"), ev(5, "user", "never mind"), ev(6, "assistant", text("ok"))]
+        self.assertNotIn("without an end", run(unanswered))
+        at = "2026-01-02T00:03:00+00:00"
+        before = [ev(0, "user", "go"), call(1, "a", description="check"), moved(1, "a"), ev(5, "user", "<task-notification>"), ev(6, "assistant", text("ok"))]
+        self.assertNotIn("without an end", run(before, args=("--since", at)))
+
+    def test_a_result_whose_call_is_not_in_the_time_asked_for(self):
+        main = [result(0, "x"), call(1, "a"), result(11, "a"), ev(12, "assistant", text("ok"))]
+        self.assertIn("\ntotal 12:00 = model 2:00 + tools 10:00 ", run(main))
+        self.assertIn("\ntotal 1:00 = model 1:00 + tools 0:00 ", run(main, args=("--since", "2026-01-02T00:05:00+00:00")))
+
     def test_five_and_the_rest(self):
         def main(n):
             calls = [(call(m, str(m), description="c%d" % m), result(m + 1 + m // 7, str(m))) for m in range(0, 7 * n, 7)]
@@ -301,7 +314,8 @@ class WhatRan(unittest.TestCase):
 
     def test_the_name_of_a_command_without_a_description(self):
         for command, want in (("cd /a/b c.txt", "cd b c.txt"), ("cd /a/b && export X=/c/d; python3 /e/f/check.py\n  --all 'x/y z'", "python3 check.py --all 'y z'"),
-                              ("python3 -c 1 / 2", "python3 -c 1 / 2"), ("x" * 90, "x" * 80), ("", "Bash")):
+                              ("python3 -c 1 / 2", "python3 -c 1 / 2"), ("x" * 90, "x" * 80), ("", "Bash"),
+                              ("cd /a/b &&\n  export X=1; go", "go"), ("sleep 570; cat /a/b/log", "sleep; cat log")):
             self.items([("9:00", want)], [ev(0, "user", "go"), call(1, "a", command=command), result(10, "a")])
         self.items([("9:00", "two lines")], [ev(0, "user", "go"), call(1, "a", command="x", description="two\nlines"), result(10, "a")])
 

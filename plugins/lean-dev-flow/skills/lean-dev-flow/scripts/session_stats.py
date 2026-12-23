@@ -24,8 +24,9 @@ BIG = 150_000          # tokens; answers with a context above it are counted
 AUTO = re.compile(r"<task-notification>|\[SYSTEM NOTIFICATION|Another Claude session sent|<agent-message")
 GOAL = 0.25            # the part of the time without the user in which nobody writes should not be above it
 DONE = re.compile(r"\s*<task-notification>.*?<tool-use-id>([^<]+)", re.S)
-NO_COMMAND = {"Agent", "Task", "Workflow", "SubagentHandback", "AskUserQuestion"}      # waiting for a model or the user
-NOISE = re.compile(r"^((cd|export) \S+?(;| &&) ?)+|[^\s'\"=;|]*/(?=\w)")      # in a label: the folder a command starts in, folders of paths
+NO_COMMAND = {"Agent", "Task", "Workflow", "AskUserQuestion"}      # waiting for a model or the user
+# In the label of a command: the folder it starts in, how long it sleeps, the folders of paths.
+NOISE = re.compile(r"^((cd|export) \S+?(;| &&) ?)+|(?<=\bsleep) \d+\w*|[^\s'\"=;|]*/(?=\w)")
 KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 
 
