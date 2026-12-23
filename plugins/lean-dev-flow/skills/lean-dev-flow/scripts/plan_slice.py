@@ -238,9 +238,6 @@ def main():
     print("files changed by two or more tasks:" + ("" if shared else " none"))
     for p in sorted(shared):
         print("  %s: %s" % (p, ", ".join("%s (%s)" % u for u in shared[p])))
-        late = [n for n, k in shared[p][1:] if k == "create"]
-        if late:
-            print("    created again by %s, after an earlier task changes it: check the plan" % ", ".join(late))
     for line, names, why in (("Files", [t["name"] for t in items if not t["files"]], "they could change anything: each gets a wave of its own in its plan, not against the other plans: give it Files first"),
                              ("Needs", [n for n in needs if needs[n] is None], "they wait for the tasks their Consumes line names and for shared files: any other result they use is not seen")):
         print("tasks without %s: %s" % (line, ", ".join(names) + "\n  " + why if names else "none"))
