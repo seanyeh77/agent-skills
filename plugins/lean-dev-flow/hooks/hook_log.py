@@ -46,11 +46,8 @@ def run(hook, main):
     data = sys.stdin.read()
     sys.stdin = io.StringIO(data)
     out = io.StringIO()
-    try:
-        with contextlib.redirect_stdout(out):
-            main()
-    except Exception:
-        pass
+    with contextlib.suppress(Exception), contextlib.redirect_stdout(out):
+        main()
     text = out.getvalue()
     sys.stdout.write(text)
     sys.stdout.flush()

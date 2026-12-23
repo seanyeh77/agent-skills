@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """python3 test_templates.py: the project templates in a small repository, with mistakes planted on purpose."""
-import json, os, re, shutil, signal, subprocess, tempfile, time, unittest
+import json, os, pathlib, re, shutil, signal, subprocess, tempfile, time, unittest
 os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -142,7 +142,7 @@ class Project(unittest.TestCase):
             self.assertFalse(self.alive("^sleep 47.1102"))
 
     def test_second_interrupt_does_not_stop_the_cleaning_up(self):
-        self.conf(tests=[{"name": "x", "run": "trap '' TERM; echo $TEST_TMP > ../tmp; mkdir $TEST_TMP/ro; chmod 500 $TEST_TMP/ro; while :; do sleep 0.3; done # 47.1103"}])
+        self.conf(tests=[{"name": "x", "run": "trap '' TERM; echo $TEST_TMP > ../tmp; mkdir $TEST_TMP/ro; chmod 500 $TEST_TMP/ro; while :; do sleep 0.3; done # 47.1103"}], stop_seconds=1)
         p = subprocess.Popen(["scripts/run_tests.py"], cwd=self.dir, env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         def tmp():
             try:
@@ -159,6 +159,46 @@ class Project(unittest.TestCase):
         self.assertEqual(p.wait(10), 129)
         self.assertFalse(os.path.exists(tmp()))
         self.assertFalse(self.alive("^bash -e -o pipefail -c .*47.1103"))
+
+    # What takes a container down: slowly, once, and a second TERM ends it halfway. As a program of its own, below a shell that a TERM ends at once
+    TAKES = "trap 'exit 143' TERM; trap 'echo down >> $0.log; sleep 2; echo gone >> $0.log' EXIT; echo 1 passed in 0.1s; touch $0.up; while :; do sleep 0.1; done\n"
+
+    def test_a_suite_that_is_stopped_gets_the_time_to_remove_what_it_made(self):
+        for n in "ab":
+            self.write(n + ".sh", self.TAKES)
+        log = lambda n: pathlib.Path(self.top, n + ".sh.log").read_text()
+        self.sh("mv a.sh b.sh ..")
+        out = self.suites("bash ../a.sh; true", want=1, suite_timeout=1)
+        self.assertEqual(log("a"), "down\ngone\n", out)
+        self.assertRegex(out, r"still running after 1 s\n")
+        self.sh("rm ../a.sh.*")
+        self.conf(tests=[{"name": n, "run": "bash ../%s.sh; true" % n} for n in "ab"], suite_timeout=60, jobs=2)
+        p = subprocess.Popen(["scripts/run_tests.py"], cwd=self.dir, env=ENV, stdout=subprocess.PIPE, text=True)
+        while not all(os.path.exists(os.path.join(self.top, n + ".sh.up")) for n in "ab"):
+            time.sleep(0.05)
+        t0 = time.time()
+        p.send_signal(signal.SIGTERM)
+        out = p.communicate(timeout=30)[0]
+        self.assertEqual([log("a"), log("b"), p.returncode], ["down\ngone\n"] * 2 + [143], out)
+        self.assertIn("up to 100 s to remove", out)
+        self.assertLess(time.time() - t0, 3.8, "one after the other")
+
+    def test_one_that_does_not_stop_is_killed_and_that_is_said(self):
+        out = self.suites("trap '' TERM; echo 1 passed in 0.1s; while :; do sleep 0.1; done # 47.1104", want=1, suite_timeout=1, stop_seconds=1)
+        self.assertIn("still running after 1 s, then killed after 1 s more: what it had to remove may be left", out)
+        self.assertFalse(self.alive("^bash -e -o pipefail -c .*47.1104"))
+
+    def test_a_server_left_behind_does_not_hold_up_a_pass(self):
+        t0 = time.time()
+        self.suites("(trap '' TERM; exec sleep 47.1105) & echo 1 passed in 0.1s")
+        self.assertLess(time.time() - t0, 10)
+        self.assertFalse(self.alive("^sleep 47.1105"))
+
+    def test_ports_are_not_those_any_connection_may_get(self):
+        self.suites(*["echo $TEST_PORT >> ../ports; echo 1 passed in 0.1s"] * 12, jobs=4)
+        ports = [int(x) for x in pathlib.Path(self.top, "ports").read_text().split()]
+        self.assertEqual(len(set(ports)), 12)
+        self.assertTrue(all(20000 <= p < 32768 for p in ports), ports)
 
     def test_if_needed_after_a_later_failure(self):
         self.suites("test ! -e ../broken; echo 1 passed in 0.1s")

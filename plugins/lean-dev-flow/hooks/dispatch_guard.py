@@ -12,7 +12,7 @@ A builder is lean-dev-flow:implementer, or an agent from elsewhere whose brief h
 usage: they write no code. Nor is a builder for a lane that has a review: it finishes work already paid for.
 LEAN_DEV_FLOW_DISPATCH=off turns it off; LEAN_DEV_FLOW_USAGE=75,90 sets the numbers.
 Anything unexpected means it says nothing; it never fails."""
-import glob, json, os, re, subprocess, sys, tempfile
+import contextlib, glob, json, os, re, subprocess, sys, tempfile
 
 
 def usage():
@@ -40,11 +40,9 @@ def choice(lane):
 def once(session, what):
     mark = os.path.join(tempfile.gettempdir(), "lean-dev-flow-said-%d-%s-%s" % (
         os.getuid() if hasattr(os, "getuid") else 0, re.sub(r"[^\w-]", "", session), what))
-    try:   # O_EXCL: of two calls at the same moment only one says it
+    with contextlib.suppress(FileExistsError):   # O_EXCL: of two calls at the same moment only one says it
         os.close(os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600))
-    except FileExistsError:
-        return False
-    return True
+        return True
 
 
 def main():

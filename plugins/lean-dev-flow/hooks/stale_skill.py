@@ -12,15 +12,12 @@ So it also says, once per machine, that auto-update was never turned on for the 
 party's starts off): without it no new version arrives here. Turned off by hand counts as an answer.
 
 LEAN_DEV_FLOW_SOURCE=off turns it off. The marks and folders are internal formats: anything unexpected means silence."""
-import glob, json, os, re, subprocess
+import contextlib, glob, json, os, re, subprocess
 
 
 def read(path):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
+    with contextlib.suppress(OSError, ValueError), open(path, encoding="utf-8") as f:
+        return json.load(f)
 
 
 def number(v):
@@ -38,11 +35,8 @@ class Copy:
 
 def born(pid):
     """Start time of a process as the marks have it; None where there is no /proc."""
-    try:
-        with open("/proc/%s/stat" % pid) as f:
-            return f.read().rsplit(")", 1)[1].split()[19]
-    except OSError:
-        return None
+    with contextlib.suppress(OSError), open("/proc/%s/stat" % pid) as f:
+        return f.read().rsplit(")", 1)[1].split()[19]
 
 
 def installed(top, pid):
@@ -68,9 +62,7 @@ def published(top, names):
         for p in glob.glob("%s/marketplaces/*/plugins/%s/.claude-plugin/plugin.json" % (top, glob.escape(n))):
             yield Copy(read(p))
     repo = os.environ.get("LEAN_DEV_FLOW_SOURCE")
-    if not repo:
-        return
-    for n in names:
+    for n in names if repo else ():
         r = subprocess.run(["git", "-C", os.path.expanduser(repo), "show", "origin/main:plugins/%s/.claude-plugin/plugin.json" % n],
                            capture_output=True, timeout=1)
         if r.returncode == 0:
@@ -139,10 +131,9 @@ def main():
             "".join(s + "，" for s in dict.fromkeys(steps)) + ("再" if steps else ""),
             "重開 Claude Code" if synced else "等 cck 在這段對話閒置 10 分鐘後自動重開，不必打 /reload-plugins" if cck else
             "重開 Claude Code（在本機終端機裡也可以打 /reload-plugins，遠端連線不能用）"))
-    try:
+    shop = None
+    with contextlib.suppress(Exception):   # said before, or a file that looks different
         shop = no_auto_update(top, own)
-    except Exception:   # said before, or a file that looks different
-        shop = None
     if shop:
         lines.append("%s 沒有打開自動更新，出了新版這台機器不會知道。要打開：在 /plugin 的 Marketplaces 分頁選它，打開自動更新；或請 Claude 在使用者的 settings.json 的 "
                      "extraKnownMarketplaces.%s 加上 \"autoUpdate\": true。（只提醒這一次）" % (shop, shop))
