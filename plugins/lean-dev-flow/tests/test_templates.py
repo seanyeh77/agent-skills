@@ -778,16 +778,9 @@ class Project(unittest.TestCase):
             n, out = self.ran("--if-needed")
             self.assertEqual((n, "already" in out), (0, False), args)       # that of the suite; the whole has to pass again
 
-    def test_a_slow_suite_says_why(self):
-        busy = "timeout 1.2 sh -c 'while :; do :; done' || true; echo 1 passed in 0.1s"
-        for run, says in (("sleep 1.2; echo 1 passed in 0.1s", "mostly waits, or the computer was busy (--only s0 --force"), (busy, "uses one core"),
-                          (busy.replace(" ||", " & timeout 1.2 sh -c 'while :; do :; done' & timeout 1.2 sh -c 'while :; do :; done' & wait ||"), "computes")):
-            out = self.suites(run, slow_suite=1)
-            if says.startswith("mostly") or (os.cpu_count() or 1) > 3 and os.getloadavg()[0] < 2:
-                self.assertIn(says, out)
-        out = self.suites("sleep 1.2; echo 1 passed in 0.1s", slow_suite=1)
-        self.assertIn('no "reads"', out)
-        self.assertNotIn("slow:", self.suites("echo 1 passed in 0.1s", slow_suite=1))
+    def test_a_slow_suite_says_so(self):
+        self.assertRegex(self.suites("sleep 1.2; echo 1 passed in 0.1s", slow_suite=1), r"(?m)^    slow \(what containers compute is not in this CPU time\).*faster-checks\.md")
+        self.assertNotIn("    slow ", self.suites("echo 1 passed in 0.1s", slow_suite=1))
 
     # --- push.py
     def pushed(self):

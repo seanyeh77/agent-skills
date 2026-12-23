@@ -1246,6 +1246,138 @@ class Lane(unittest.TestCase):
             r = subprocess.run(["bash", "-c", slowest + "\nslowest \"$1\" 1", "_", self.top + "/out"], capture_output=True, text=True)
             self.assertEqual((r.stdout, r.stderr), ("The slowest step: api, 30 s, 50% of that time. Make it shorter:" if want else "", ""), text)
 
+    # a whole check that stays slow
+
+    SLOW = "the whole check is slow: the last ones took"
+    GUIDE = os.path.join(os.path.dirname(os.path.realpath(LANE)), "..", "references", "faster-checks.md")
+
+    def passes(self, lane, *secs):
+        """checked.log: passes of SECS seconds (None: a failure), one after the other"""
+        with open(self.lanes(lane) + "/checked.log", "w") as f:
+            for n, sec in enumerate(secs):
+                f.write("%040d %s\n" % (n, "failed %d check-1.log a" % time.time() if sec is None else "passed %d %d a b" % (time.time(), sec)))
+
+    def says(self, cmd="status", cwd=None):
+        return self.SLOW in self.sh('bash "$LANE" ' + cmd, cwd=cwd)
+
+    def test_from_when_on_a_check_is_slow(self):
+        a, = self.new("main a")
+        for want, secs in ((False, ()), (False, (240,)), (False, (240, 240)), (True, (180, 180, 180)), (False, (179, 180, 180)), (False, (180, 180, 179)),
+                           (True, (240, 9, 240, 24, 240)),                      # what passed before is not run again: short ones between
+                           (True, (240, None, 240, None, None, 240)), (False, (240, None, None, None, 240)),    # a failure is no slow pass
+                           (False, (240, 240, 9, 9, 9, 240)), (False, (240, 240, 240, 100))):                   # that was long ago; the last one was not
+            self.passes(a, *secs)
+            self.assertEqual(self.says(), want, secs)
+        self.passes(a, 240, 240, 240)
+        self.dev({"check": "true", "check_minutes": "30: containers"})           # more time to run in does not make it silent
+        self.assertTrue(self.says())
+
+    def test_it_is_said_where_it_is_read_and_the_command_works_as_printed(self):
+        a, b = self.two("true")
+        self.passes(a, 240, 245, 241)
+        r = subprocess.run(["bash", LANE, "new", "--no-plan", "test", "main", "c"], cwd=self.repo, env={**ENV, **self.env}, capture_output=True, text=True)
+        self.assertNotIn(self.SLOW, r.stdout)
+        self.assertRegex(r.stderr, r"^%s 4:00 4:05 4:01, and over 3 minutes somebody waits for it\.\n  next, " % self.SLOW)
+        self.assertRegex(self.sh('bash "$LANE" status', cwd=b["worktree"]), r"^lanes of .*\n%s.*\n  next, .*/faster-checks\.md main faster-checks\n" % self.SLOW)   # from a lane too: a new one comes from main
+        self.sh('bash "$LANE" merge --ahead a=' + self.sh("git rev-parse lane-a").strip())
+        tree = self.read(self.lanes(a) + "/checked.log").split("\n")[-2].split()[0]
+        self.passes(a, 240, 245)
+        with open(self.lanes(a) + "/checked.log", "a") as f:
+            f.write("%s passed %d 241 a\n" % (tree, time.time()))
+        out = self.sh('bash "$LANE" merge a')
+        self.assertRegex(out, r"(?m)^next: lane\.sh rm a\n" + self.SLOW + r".* What they printed: \S+/passed-\*\.log\n")
+        command = re.search(r"(?m)^  next, beside any other work, without asking \(tell the user at the end\): (\S+/lane\.sh new --plan (\S+) main faster-checks)\n"
+                            r"  and an implementer with that block: ", out)
+        self.assertTrue(command, out)
+        block = self.sh("bash " + command.group(1), cwd=b["worktree"])           # as printed, and from a lane: still made from main
+        self.assertEqual(self.sh("git rev-parse lane-faster-checks main").split()[0], self.head())
+        self.assertRegex(block, r"(?m)^  done:     every item under 驗收題目 or Review Focus in %s " % re.escape(command.group(2)))
+        self.assertNotIn(self.SLOW, block)
+
+    def test_a_merge_into_a_lane_says_nothing_of_it(self):
+        self.two("true")
+        all_, = self.new("main all")
+        self.passes(all_, 240, 240, 240)
+        self.assertFalse(self.says("merge a", all_["worktree"]))                 # no check ran for this
+
+    def test_it_is_quiet_while_somebody_works_on_it_and_a_month_after(self):
+        a, b = self.two("true")
+        self.passes(a, 240, 240, 240)
+        lane, = self.new("--plan '%s' main other-name" % self.GUIDE)             # by its plan, not by its name
+        self.assertFalse(self.says())
+        plan = os.path.dirname(lane["report"]) + "/plan"
+        os.utime(plan, (time.time() - 23 * 3600,) * 2)
+        self.assertFalse(self.says())
+        os.utime(plan, (time.time() - 25 * 3600,) * 2)
+        out = self.sh('bash "$LANE" status')                                     # nobody finished it: that lane, not another one of the same name
+        self.assertIn("\n  lane other-name was made for this more than a day ago: bring it in, or lane.sh rm other-name\n", out)
+        self.assertNotIn("  next, beside", out)
+        self.work(lane, "note.md")
+        self.reviewed(lane, name="lane-other-name")
+        all_, = self.new("main all")
+        out = self.sh('bash "$LANE" merge other-name', cwd=all_["worktree"])     # collected first: it counts all the same
+        self.assertIn("lane other-name was for a faster check. The last whole checks took 4:00 4:00 4:00: tell the user what it brought", out)
+        self.assertRegex(self.read(self.lanes(a) + "/checked.log"), r"\n- looked \d+ 240 other-name\n$")
+        self.assertFalse(self.says())
+        self.assertNotIn("faster check", self.sh('bash "$LANE" merge a'))        # any other lane
+        self.assertEqual(self.read(self.lanes(a) + "/checked.log").count("- looked "), 1)
+
+    def looked(self, lane, days, then, *secs):
+        """three slow passes, a lane for a faster check DAYS ago when the check took THEN seconds, passes of SECS after it"""
+        self.passes(lane, 400, 400, 400)
+        with open(self.lanes(lane) + "/checked.log", "a") as f:
+            f.write("- looked %d %d x\n" % (time.time() - days * 86400, then))
+            for n, sec in enumerate(secs):
+                f.write("%040d passed %d %d a\n" % (n + 10, time.time(), sec))
+
+    def test_a_check_that_grows_again_is_said_in_the_quiet_month_too(self):
+        a, = self.new("main a")
+        for want, days, then, secs in ((False, 1, 200, ()), (False, 1, 200, (299, 299, 299)), (True, 1, 200, (300, 300, 300)), (False, 1, 200, (300, 300)),
+                                       (True, 1, 200, (200, 300, 200, 310, 300)), (False, 1, 90, (179, 179, 179)), (False, 1, 116, (175, 175, 175)), (True, 1, 90, (180, 180, 180)),
+                                       (False, 29, 200, (210, 210, 210)), (True, 31, 200, (210, 210, 210)), (False, 31, 200, (210, 210))):
+            self.looked(a, days, then, *secs)
+            self.assertEqual(self.says(), want, (days, then, secs))
+
+    def test_a_note_that_nobody_reviewed_does_not_make_it_quiet(self):
+        a, = self.new("main a")
+        self.dev({"check": "true"})
+        lane, = self.new("--plan '%s' main fast" % self.GUIDE)
+        self.passes(a, 240, 240, 240)
+        self.work(lane, "note.md")
+        self.sh('bash "$LANE" merge --no-review "text only" fast')
+        self.assertNotIn("looked", self.read(self.lanes(a) + "/checked.log"))
+        self.sh('bash "$LANE" rm fast')
+        self.passes(a, 240, 240, 240)
+        self.assertTrue(self.says())
+
+    def test_a_lane_for_a_faster_check_is_high_risk_and_a_note_about_it_is_not(self):
+        lane, = self.new("--plan '%s' main fast" % self.GUIDE)
+        a, = self.new("main a")
+        high = os.path.dirname(lane["report"]) + "/high"
+        self.work(lane, "note.md")
+        self.work(a, "run_tests.py")
+        self.assertNotIn("verify:", self.sh('bash "$LANE" review fast a'))
+        self.assertFalse(os.path.exists(high))
+        self.work(lane, "run_tests.py")
+        self.assertIn("  verify:   high risk: plant 3 or more mistakes of your own in the program, where the tests that this diff moves, ", self.sh('bash "$LANE" review fast'))
+        self.assertIn("  verify:   high risk: plant 3 or more mistakes of your own in this diff, without ", self.sh('bash "$LANE" review --high a'))
+        os.remove(high)                                                          # as if it never went through review
+        self.reviewed(lane, name="lane-fast")
+        self.assertIn("lane fast is high risk", self.sh('bash "$LANE" merge fast', 1))
+
+    def test_what_the_last_five_passes_printed_is_kept(self):
+        a, b = self.two("echo 41 passed")
+        for n in range(6):
+            path = self.lanes(a) + "/passed-old%d.log" % n
+            open(path, "w").close()
+            os.utime(path, (n + 1, n + 1))
+        self.sh('bash "$LANE" merge a')
+        tree = self.read(self.lanes(a) + "/checked.log").split()[0]
+        kept = sorted(os.path.basename(p) for p in glob.glob(self.lanes(a) + "/passed-*.log"))
+        self.assertEqual(kept, sorted(["passed-%s.log" % tree[:12]] + ["passed-old%d.log" % n for n in (2, 3, 4, 5)]))
+        self.assertEqual(self.read(self.lanes(a) + "/passed-%s.log" % tree[:12]), "41 passed\n")
+        self.nothing_left(b)
+
     # which tasks can perhaps start beside a lane that is reviewed or checked
 
     def plan(self, *tasks):
