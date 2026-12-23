@@ -486,12 +486,12 @@ class Project(unittest.TestCase):
         self.assertEqual([self.where()[0], self.where("--force")[0], self.where()[0]], [["copy", "here"], ["here"], []])
 
     def test_a_link_that_leads_back_into_the_repository(self):
-        self.sh("mkdir -p web/node_modules/x pkg ../far; echo good > pkg/v; touch web/a ../tool ../far/f web/node_modules/x/f; echo node_modules > .gitignore; "
+        self.sh("mkdir -p web/node_modules/x pkg ../far; echo good > pkg/v; touch web/a ../tool ../far/f web/node_modules/x/f; mkdir -p dist/x; ln -s x dist/y; printf 'node_modules\\ndist\\n' > .gitignore; "
                 "cd web/node_modules; ln -s ../../pkg pkg; ln -s x y; ln -s ../../../far far; ln -s nowhere broken")
-        self.reading("grep good web/node_modules/pkg/v; echo 3 passed in 0.1s", "web", links=["web/node_modules"])
+        self.reading("grep good web/node_modules/pkg/v; echo 3 passed in 0.1s", "web", links=["web/node_modules", "dist"])
         out = self.where(want=1)[1]
         self.assertIn('leads to pkg, so a copy would read it unseen: add it to "reads"', out)
-        self.reading("grep good web/node_modules/pkg/v; echo 3 passed in 0.1s", "web", "pkg", links=["web/node_modules"])
+        self.reading("grep good web/node_modules/pkg/v; echo 3 passed in 0.1s", "web", "pkg", links=["web/node_modules", "dist"])
         self.assertEqual([self.where()[0], self.where()[0]], [["copy", "here"], []])
         self.sh("echo bad > pkg/v")
         self.where(want=1)
