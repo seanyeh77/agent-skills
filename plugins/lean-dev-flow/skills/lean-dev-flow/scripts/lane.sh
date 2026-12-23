@@ -300,8 +300,9 @@ record(){ # reads dev.json as merged, and what checked.log says of $tree in the 
     $1 == t && $3 > now - 86400 { s = $2; a = int((now - $3) / 60); if (s == "passed") n = $4; if (s == "failed") b = $4 } END { print s, a, n, b }' "$root/checked.log") || r="none 0 0 -"; read -r state ago secs bad <<< "$r"
 }
 took(){ awk '$2 == "passed" { printf " %d:%02d\n", int($4 / 60), $4 % 60 }' "$root/checked.log" | tail -n "$1" | tr -d '\n'; } # minutes:seconds of the last $1 that passed
-slowest(){ # says which step took longest in output $1 of a check ended after $2 minutes, from the last line of run_tests.py: "...; slowest: NAME 4 s, ..."
-  awk -F '; slowest: ' -v all=$(($2 * 60)) 'NF > 1 { split($2, a, /[ ,]+/) } END { if (a[2] > 0) printf "The slowest step: %s, %d s, %d%% of that time. Make it shorter:", a[1], a[2], 100 * a[2] / all }' "$1"
+slowest(){ # says which step took longest in output $1 of a check ended after $2 minutes, when run_tests.py was what ran: its last line is then "stopped: ...; slowest: NAME 4 s, ..."
+  grep -vE '^(/.*/)?lane\.sh: |^[[:space:]]*$' "$1" | tail -n 1 | awk -F '; slowest: ' -v all=$(($2 * 60)) '/^stopped: / { split($2, a, /[ ,]+/) }
+    END { if (a[2] > 0) printf "The slowest step: %s, %d s, %d%% of that time. Make it shorter:", a[1], a[2], 100 * a[2] / all }'
 }
 passed(){ # says how the check went that record() found
   printf 'passed%s: %s merged into %s, in %d:%02d' "$([ "$ago" = 0 ] || echo " $ago min ago")" "${merged[*]}" "$into" $((secs / 60)) $((secs % 60))
@@ -387,7 +388,7 @@ review(){
     [ ! -e "$root/$n/high" ] || echo "  verify:   high risk: plant 3 or more mistakes of your own in this diff, without reading the implementer's list (python3 ${here%/*}/templates/scripts/mutate.py LIST.json --at ${head:0:12}${lane_setup:+ --setup $(printf %q "$lane_setup")}, run in the worktree, the list in $root/$n/tmp: it runs on its own copy of that commit, also while the implementer goes on in the worktree); line 4 of the report: 放錯 K/N (N planted, K caught); each one the tests did not catch is an item 應修 (a test is missing). 擋合併 is only for what the program itself does wrong"
     sent+="${sent:+, or }lane.sh merge $n"; pairs+=("$n=$head")
   done
-  [ -z "$sent" ] || beside_plan "$(git -C "$to" symbolic-ref -q --short HEAD)" "${pairs[@]}"
+  [ -z "$sent" ] || beside_plan "$(git -C "$to" symbolic-ref -q --short HEAD || git -C "$to" rev-parse --short=12 HEAD)" "${pairs[@]}"
   [ -z "$sent" ] || echo "Send the review now, without waiting for a check. As soon as it says 擋合併 0 and 應修 0, in the background (timeout 3600000): $sent. 小問題 go into the next piece: one more commit here, and the whole check runs again"
   [ -z "$none" ] || echo "dev.json has no \"check\", so lane.sh merge will refuse. $example"
 }

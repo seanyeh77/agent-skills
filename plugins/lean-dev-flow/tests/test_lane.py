@@ -996,13 +996,25 @@ class Lane(unittest.TestCase):
         self.assertRegex(out, r"lane\.sh: ended after 1 minutes, .* The slowest step: web-e2e, 39 s, 65% of that time\. Make it shorter: \S+/faster-checks\.md, 「.+」\n")
         self.assertNotIn("What hangs", out)
 
+    def test_a_step_that_ended_before_the_one_that_hangs_is_not_called_slow(self):
+        with open(LANE, encoding="utf-8") as f:
+            slowest = re.search(r"(?ms)^slowest\(\)\{.*?^\}", f.read()).group(0)
+        stopped = "stopped: 9 checks in 40 s; slowest: api 30 s, web 3 s\n"
+        for text, want in ((stopped, True), (stopped + "\nlane.sh: the check ended with 143\n/a b/lane.sh: line 3: kill: no such process\n", True),
+                           ("passed: 9 checks in 40 s; slowest: api 30 s, web 3 s\n", False), (stopped + "smoke: waiting for the server\n", False),
+                           ("stopped: 0 checks in 0 s\n", False), ("", False)):
+            with open(self.top + "/out", "w") as f:
+                f.write(text)
+            r = subprocess.run(["bash", "-c", slowest + "\nslowest \"$1\" 1", "_", self.top + "/out"], capture_output=True, text=True)
+            self.assertEqual((r.stdout, r.stderr), ("The slowest step: api, 30 s, 50% of that time. Make it shorter:" if want else "", ""), text)
+
     # which tasks can perhaps start beside a lane that is reviewed or checked
 
     def plan(self, *tasks):
-        """a plan with TASKS (path, needs); its path"""
+        """a plan with TASKS (path, needs, or the whole line); its path"""
         with open(self.top + "/plan.md", "w", encoding="utf-8") as f:
             f.write("# Plan\n\n## 驗收題目\n\n1. q\n\n" + "".join(
-                "### Task %d: t\n\n%s- Needs: %s\n\n" % (n, "- Create: `%s`\n" % path if path else "", needs) for n, (path, needs) in enumerate(tasks, 1)))
+                "### Task %d: t\n\n%s- %s\n\n" % (n, "- Create: `%s`\n" % path if path else "", needs if ":" in needs else "Needs: " + needs) for n, (path, needs) in enumerate(tasks, 1)))
         return f.name
 
     def beside(self, out):
@@ -1012,31 +1024,38 @@ class Lane(unittest.TestCase):
         return found
 
     def test_review_and_merge_say_which_tasks_can_start_beside_the_lane(self):
-        plan = self.plan(("f.x", "none"), ("g.x", "none"), ("h.x", "Task 1"), ("i.x", "Task 2"), ("圖.x", "none"), ("", "none"), ("k.x", "Task 1, Task 2"))
+        plan = self.plan(("f.x", "none"), ("g.x", "none"), ("h.x", "Task 1"), ("i.x", "Task 2"), ("圖.x", "none"), ("", "none"), ("k.x", "Task 1, Task 2"),
+                         ("l.x", "api#3"), ("m.x", "Consumes: Task 2 `x`, Task 9 itself"))
         os.makedirs(self.top + "/out")
         self.dev({"check": "OUT='%s/out'; %s" % (self.top, self.GATE)})
         a, = self.new("--plan %s main task-1" % plan)
         self.work(a, "f.x")
         out = self.sh('bash "$LANE" review task-1')
         head = self.sh("git rev-parse --short=12 lane-task-1").strip()
-        self.assertEqual(self.beside(out), {2: "main", 3: head, 5: "main"})          # 4 needs what nobody did, 6 names no file
+        self.assertEqual(self.beside(out), {2: "main", 3: head, 5: "main"})          # 4 and 9 need what nobody did, 6 names no file, 8 needs another plan
         self.assertNotIn("看不出", out)
+        self.sh("git checkout -q --detach")
+        at = self.head()[:12]
+        self.assertEqual(self.beside(self.sh('bash "$LANE" review task-1')), {2: at, 3: head, 5: at})
+        self.sh("git checkout -q main")
         self.sh(re.search(r"(?m)^    (.* task-2)$", out).group(1))                  # as printed
-        b, = self.new("main other")
-        self.work(b, "圖.x")
+        b, = self.new("main x-task-2")
         with open(os.path.dirname(b["report"]) + "/plan", "w") as f:
-            f.write("/other/plan.md\n")                                             # so nobody asks which task of this plan it does
+            f.write("/other/plan.md\n")
+        for do in ("echo x > 圖.x", "git add 圖.x", "git commit -qm work"):          # 5 changes a file that a lane changes: new, not committed, committed
+            self.sh(do, cwd=b["worktree"])
+            self.assertEqual(self.beside(self.sh('bash "$LANE" review task-1 x-task-2')), {3: head}, do)   # its number is one of another plan: 4 cannot start
         self.reviewed(a, name="lane-task-1")
         m = self.start("merge task-1")
         self.until(lambda: "\n  running since " in m.said(), "the check")
-        self.assertEqual(self.beside(m.said()), {3: head})                          # 5 changes a file that a lane changes
+        self.assertEqual(self.beside(m.said()), {3: head})
         self.go()
         self.assertEqual(self.ends(m).count("計畫裡"), 1)
         self.sh('bash "$LANE" rm task-1')
         self.work({"worktree": self.lanes(a) + "/task-2/tree"}, "g.x")
         two = self.sh("git rev-parse --short=12 lane-task-2").strip()
-        self.assertEqual(self.beside(self.sh('bash "$LANE" review task-2')), {3: "main", 4: two, 7: two})   # 1 is only in merges.log now
-        self.new("--plan %s main x-task-3-4 api task-7" % plan)
+        self.assertEqual(self.beside(self.sh('bash "$LANE" review task-2')), {3: "main", 4: two, 7: two, 9: two})   # 1 is only in merges.log now
+        self.new("--plan %s main x-task-3-4 api task-7-9" % plan)
         out = self.sh('bash "$LANE" review task-2')
         self.assertEqual(self.beside(out), {})
         self.assertIn("\n  看不出在做哪個 task 的 lane：api（", out)
@@ -1048,8 +1067,7 @@ class Lane(unittest.TestCase):
 
     def test_a_hint_that_fails_says_nothing_and_stops_nothing(self):
         self.dev({"check": "true"})
-        for n, spoil in enumerate(("rm plan.md", "echo hello > plan.md", "printf '### Task 1: a\\n### Task 1: b\\n' > plan.md",
-                                   "sed -i.bak 's/Needs: none/Needs: the api/' plan.md", "rm lanes/*/task-1/plan")):
+        for n, spoil in enumerate(("rm plan.md", "echo hello > plan.md", "printf '### Task 1: a\\n### Task 1: b\\n' > plan.md", "rm lanes/*/task-1/plan")):
             a, = self.new("--plan %s main task-1" % self.plan(("f.x", "none"), ("g.x", "none")))
             self.work(a, "f%d" % n)
             self.sh(spoil, cwd=self.top)
