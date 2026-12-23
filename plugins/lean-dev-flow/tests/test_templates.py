@@ -432,7 +432,16 @@ class Project(unittest.TestCase):
                 self.aged("*.place", mark)
             self.assertEqual(two(), [runs, []], (record, mark))                     # and everything is as new after it
         self.write("in", "new")
+        self.aged("*.place", 23)
         self.assertEqual(two(), [["copy"], []])                                     # other files, within the day
+        self.write("in", "new again")
+        self.aged("*.place", 25)
+        self.assertEqual(two(), [["copy", "here"], []])
+        self.write("in", "and again")
+        self.aged("*.place", 23)
+        self.where()
+        mark = [f for f in os.listdir(self.dir + "/.git/dev-tests-passed") if f.endswith(".place")]
+        self.assertGreater(time.time() - os.path.getmtime(self.dir + "/.git/dev-tests-passed/" + mark[0]), 22 * 3600)       # a copy alone does not put off the run in place
         self.write("in", "newer")
         self.where("")                                                              # in place, with nothing to compare it with: proves nothing
         self.aged("*.place")
@@ -544,12 +553,14 @@ class Project(unittest.TestCase):
         self.where()
 
     def test_a_file_that_changes_and_changes_back(self):
-        self.write("in", "bad"); self.write("../tool", "")
-        self.conf(commit=False, jobs=1, tools=["cat ../tool"], tests=[{"name": "first", "run": "echo good > %s/app/in; echo 1 passed in 0.1s" % self.top},
-                  {"name": "a", "run": "grep good in; echo 3 passed in 0.1s", "reads": ["in"]},
-                  {"name": "last", "run": "printf bad > %s/app/in; echo 1 passed in 0.1s" % self.top}])
-        self.where()                                                                # it passed, but not with the files it began with
-        self.assertEqual(os.listdir(self.dir + "/.git/dev-tests-passed"), [])
+        self.write("in", "good"); self.write("../tool", "")
+        self.conf(commit=False, jobs=1, tools=["cat ../tool"], tests=[
+            {"name": "first", "run": "test ! -e ../go || echo good > in; echo 1 passed in 0.1s"},
+            {"name": "a", "run": "grep good in; test ! -e %s/go || printf bad > %s/app/in; echo 3 passed in 0.1s" % (self.top, self.top), "reads": ["in"]}])
+        self.where()
+        self.write("in", "bad"); self.write("../go", "")
+        for _ in range(2):                                                          # it passed, but not with the files it began with: not kept
+            self.assertEqual(self.where()[0], ["copy"])
 
     def test_a_failure_counts_for_what_dev_json_said_before(self):
         self.write("in", "1"); self.write("more", "1"); self.write("../tool", "")
