@@ -24,7 +24,7 @@
 # may take, as a text (10 without it; more with the reason, "15: why"); "lane_setup", run by new in every new worktree at once, and before the check
 # (LANE_MAIN is a checkout to copy from what git ignores); "lane_probe", run by new once in the first (are the tools there?): if one fails, new
 # removes every lane it made and prints no block; "test_files", git patterns with spaces between ("web/test/ *_test.py"), files that no step of "check" but the tests reads: a commit of
-# these alone lets a check that runs go on to its end (for a "check" that does not repeat what passed), and its review looks only at what the last one asked for. A decision file is in docs/decisions: line 1 待決定, 已決定：<the choice> or 已實作 <commit>;
+# these alone lets a check that runs go on to its end (for a "check" that does not repeat what passed), and its review looks only at what the last one asked for (not when that said 擋合併, nor for --high). A decision file is in docs/decisions: line 1 待決定, 已決定：<the choice> or 已實作 <commit>;
 # line 2 affects: ...; then the situation, the options, why. "new" lists the 已決定 ones in each block and in <lane>/decisions.
 # merges.log: a line per lane merged (time, commit made, lane, head, seconds, its plan or -). checked.log: <tree> passed|failed|shown (merge printed the failure) <time> ...
 # Lanes are in ${LANE_ROOT:-~/.cache/lanes}, outside the session's shared temp folder; the file lean-dev-flow-lanes in the repository's git folder names that folder for the plugin's hook. Ports start at ${LANE_PORT:-4300}.
@@ -235,9 +235,9 @@ try: fcntl.flock(int(sys.argv[1]), fcntl.LOCK_EX | fcntl.LOCK_NB)
 except BlockingIOError: sys.exit(10)' "$1" || rc=$?
   case $rc in 0) ;; 10) return 1 ;; *) die "python3 could not take a lock ($rc)" ;; esac
 }
-only_tests(){ # did nothing but files of the patterns $1 (test_files in dev.json) change from commit $2 to $3, which comes after it? In doubt: no
+only_tests(){ # did nothing but files of the patterns $1 (test_files in dev.json) change from commit $2 to $3, which comes after it? In doubt, or when dev.json changed: no
   local p list=(); read -r -d '' -a list <<< "$1" || true; [ ${#list[@]} -gt 0 ] || return 1
-  for p in "${!list[@]}"; do list[$p]=":(top,exclude)${list[$p]}"; done; git merge-base --is-ancestor "$2" "$3" 2>/dev/null && git diff --quiet "$2" "$3" -- ':(top)' "${list[@]}" 2>/dev/null
+  for p in "${!list[@]}"; do list[$p]=":(top,exclude)${list[$p]}"; done; git merge-base --is-ancestor "$2" "$3" 2>/dev/null && git diff --quiet "$2" "$3" -- ':(top)dev.json' 2>/dev/null && git diff --quiet --no-relative --ignore-submodules=none "$2" "$3" -- ':(top)' "${list[@]}" 2>/dev/null
 }
 unchanged(){ # stops when a lane is no longer at the commit this is about; one that only changed files of the patterns $1 since may be
   local i now; for i in "${!names[@]}"; do now=$(tip "lane-${names[$i]}") || now=; [ -e "$root/${names[$i]}/base" ] && { [ "$now" = "${heads[$i]}" ] || only_tests "${1:-}" "${heads[$i]}" "$now"; } || die "lane ${names[$i]}: a commit came in after ${heads[$i]:0:12}, or the lane is gone. Nothing merged: lane.sh review ${names[$i]}, then merge again"; done
@@ -348,7 +348,7 @@ ahead(){ # the check in a run of its own (start_check): the lanes NAME=COMMIT...
     set +m; while kill -0 "$job" 2>/dev/null; do
       unchanged "$test_files"
       [ "$(tip "$into")" = "$start" ] || { # what this checks is not what a merge would make any more
-        end_job; rm -f "$out"; [ $((++moved)) -lt 3 ] || die "$into moved 3 times while this ran"; echo "$into moved: once more, on its new tip"; continue 2; }
+        end_job; rm -f "$out"; unchanged; [ $((++moved)) -lt 3 ] || die "$into moved 3 times while this ran"; echo "$into moved: once more, on its new tip"; continue 2; }
       [ "$rounds" -lt $((limit * 60)) ] || { rc=1; end_job; a=$(took 5); f=$(slowest "$out" "$limit") || f=
         echo "lane.sh: ended after $limit minutes, the most it may take (check_minutes in dev.json).${a:+ The last that passed took$a.} ${f:-What hangs, or became slow?} $references/faster-checks.md, 「先量：時間在等還是在算」" >> "$out"; break; }
       sleep "$tick" 7>&-; rounds=$((rounds + 1))   # not the clock: a computer that slept did not check meanwhile
@@ -364,7 +364,7 @@ ahead(){ # the check in a run of its own (start_check): the lanes NAME=COMMIT...
 }
 
 review(){
-  local n base last head plan high= to=$repo log= none= sent= lane_setup= pairs=() go=() fix= f what
+  local n base last head plan high= to=$repo log= none= sent= lane_setup= pairs=() go=() fix= f what tests
   if [ "${1:-}" = --plan ]; then # a plan before any lane: nothing to diff, a report folder of its own
     [ $# = 3 ] || usage; plan=$2 n=$3
     [[ $n =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || die "name $n: letters, digits, - and _ only"
@@ -377,9 +377,9 @@ review(){
   fi
   [ "${1:-}" != --high ] || { high=1; shift; }; [ $# -gt 0 ] || usage; [ -z "$(printf '%s\n' "$@" | sort | uniq -d)" ] || die "the same name twice"
   for n in "$@"; do lane_dir "$n"; [ ! "$repo" -ef "$root/$n/tree" ] || to=$main; done; settings "" lane_setup   # called in a lane itself: it goes into the main checkout
+  tests=$(git -C "$to" show HEAD:dev.json 2>/dev/null | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["test_files"])' 2>/dev/null) || tests=   # of the branch it goes into: a lane does not say itself what its review may skip
   for n in "$@"; do # one check of what goes in together: the fixes, and the lanes whose review lets them in. Not one that was never reviewed: often something is found
-    last=$(last_reviewed "$n"); head=$(tip "lane-$n"); f=$root/$n/review-${head:0:12}.md
-    if [ -z "$(settings "$root/$n/tree" check 2>/dev/null; echo "$check")$(settings "$to" check 2>/dev/null; echo "$check")" ]; then none=1
+    last=$(last_reviewed "$n"); head=$(tip "lane-$n"); f=$root/$n/review-${head:0:12}.md; if [ -z "$(settings "$root/$n/tree" check 2>/dev/null; echo "$check")$(settings "$to" check 2>/dev/null; echo "$check")" ]; then none=1
     elif [ "$last" = "$head" ]; then [[ $(counts "$f" 2>/dev/null) != "0 "* ]] || go+=("$n=$head")
     elif [ "$last" != "$(cat "$root/$n/base")" ]; then go+=("$n=$head") fix=1; fi
   done
@@ -387,8 +387,8 @@ review(){
   for n in "$@"; do
     [ -z "$high" ] || : > "$root/$n/high"; base=$(cat "$root/$n/base"); last=$(last_reviewed "$n"); head=$(tip "lane-$n")
     [ "$last" != "$head" ] || { echo "lane $n: nothing new since the review of ${head:0:12}"; continue; }
-    what="a fix: review only this diff and the callers it touches"; [ -e "$root/$n/high" ] || ! only_tests "$(settings "$root/$n/tree" test_files 2>/dev/null; echo "$test_files")" "$last" "$head" \
-      || what="a fix of tests alone: is each item of $root/$n/review-${last:0:12}.md done, would its test fail on that mistake? Another test that is missing is a 小問題 now"
+    what="a fix: review only this diff and the callers it touches"; f=$root/$n/review-${last:0:12}.md; [ -e "$root/$n/high" ] || [[ $(counts "$f" 2>/dev/null) != "0 "* ]] || ! only_tests "$tests" "$last" "$head" \
+      || what="a fix of tests alone: is each item of $f done, would its test fail on that mistake? Another test that is missing is a 小問題 now"
     echo "review lane $n (read only: change nothing in it)
   worktree: $root/$n/tree
   diff:     git -C $root/$n/tree diff ${last:0:12}..${head:0:12}$([ "$last" = "$base" ] || echo "   ($what)")
@@ -463,7 +463,7 @@ merge(){
     beside_plan "$into" "${pairs[@]}"
     now=$start; while alive "$log"; do
       c=$(tail -n 1 "$log") || c=; [ "$c" = "$said" ] || { said=$c; echo "  $c"; }
-      sleep "$tick"; c=$(tip "$into") || c=; [ "$c" = "$now" ] || { now=$c moved=$((moved + 1)); }
+      sleep "$tick"; unchanged; c=$(tip "$into") || c=; [ "$c" = "$now" ] || { now=$c moved=$((moved + 1)); }
       [ "$moved" -lt 3 ] || die "$into moved 3 times while the check ran, nothing merged. Commit nothing on it until this is in: $again"
     done
   done

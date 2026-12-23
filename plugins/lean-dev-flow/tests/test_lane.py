@@ -944,6 +944,50 @@ class Lane(unittest.TestCase):
         self.assertIn("(a fix: review only this diff", self.sh('bash "$LANE" review b'))
         self.quiet()
 
+    def test_what_is_not_a_change_of_tests_alone_for_the_review(self):
+        a, b = self.two("true", test_files="t/")
+        full = "(a fix: review only this diff"
+        def tests(lane, more="true"):
+            self.sh("mkdir -p t && echo x >> t/x && %s && git add -A && git commit -qm tests" % more, cwd=lane["worktree"])
+        self.reviewed(a, (1, 0, 0))                                           # what blocks is the program: tests alone do not mend it
+        tests(a)
+        self.assertIn(full, self.sh('bash "$LANE" review a'))
+        with open(b["worktree"] + "/dev.json", "w") as f:                     # the lane cannot say itself what counts as tests
+            json.dump({"check": "true", "test_files": "*"}, f)
+        self.work(b, "program")                                               # commits dev.json too
+        self.assertIn(full, self.sh('bash "$LANE" review b'))
+        self.quiet()
+        self.dev({"check": "true", "test_files": "*"})                        # and dev.json is never one of the tests
+        self.assertIn(full, self.sh('bash "$LANE" review b'))
+        c, = self.new("main c")
+        self.work(c, "h")
+        self.reviewed(c, name="lane-c")
+        self.sh("git config -f .gitmodules submodule.m.path m && git config -f .gitmodules submodule.m.ignore all && git add .gitmodules && "
+                "git update-index --add --cacheinfo 160000,$(git rev-parse HEAD),m && git commit -qm sub", cwd=c["worktree"])
+        self.reviewed(c, name="lane-c")
+        self.sh("git update-index --cacheinfo 160000,$(git rev-parse HEAD),m && git commit -qm moved", cwd=c["worktree"])
+        self.dev({"check": "true", "test_files": "t/"})
+        self.assertIn(full, self.sh('bash "$LANE" review c'))
+        d, = self.new("main d")
+        self.work(d, "i")
+        self.reviewed(d, name="lane-d")
+        self.work(d, "i2")
+        self.sh("mkdir -p sub && git config diff.relative true")
+        self.assertIn(full, self.sh('bash "$LANE" review d', cwd=self.repo + "/sub"))
+        self.quiet()
+
+    def test_a_commit_of_tests_alone_still_stops_the_merge_that_waits(self):
+        a, b = self.two(self.GATE, test_files="t/")
+        m = self.start("merge a")
+        self.until(lambda: self.runs() == ["start"], "the check")
+        self.sh("mkdir t && echo x > t/x && git add -A && git commit -qm tests", cwd=a["worktree"])
+        self.assertIn("lane a: a commit came in after ", self.ends(m, 1))      # at once: the check is let go on
+        self.assertEqual(self.runs(), ["start"])
+        self.sh("git commit -q --allow-empty -m moved")                       # nobody needs that check on a new tip any more
+        self.until(lambda: self.last(a).startswith("no result: lane a: a commit came in after "), "it ends")
+        self.assertEqual(self.runs(), ["start"])
+        self.assertNotIn("lane-a", self.sh("git branch --merged main"))
+
     def test_a_check_in_the_queue_says_whom_it_waits_for_and_goes_when_its_lane_changes(self):
         a, b = self.two(self.GATE)
         self.fix(a)
