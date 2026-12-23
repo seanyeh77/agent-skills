@@ -466,8 +466,8 @@ class Project(unittest.TestCase):
             self.assertEqual(self.where()[0], [], run)                              # what it costs: not seen yet
             self.aged("*.place")
             self.assertEqual(self.where(want=1)[0], ["here"], run)
-            self.assertEqual(os.listdir(self.dir + "/.git/dev-tests-passed"), [], run)
-            self.assertEqual(self.where(want=1)[0], ["copy", "here"], run)          # and it stays like that
+            self.assertEqual(len(os.listdir(self.dir + "/.git/dev-tests-passed")), int(run == self.COUNT), run)     # the count in the copy, to compare with
+            self.assertEqual(self.where(want=1)[0], ["here"] if run == self.COUNT else ["copy", "here"], run)       # and it stays like that
             self.sh(mends)
 
     def test_never_two_of_the_same_at_once_but_others_beside_it(self):
@@ -493,18 +493,21 @@ class Project(unittest.TestCase):
     def test_not_as_many_checks(self):
         self.sh("mkdir tests more; touch tests/a tests/b more/c ../tool")
         self.reading(self.COUNT, "tests")
-        for _ in range(3):
-            runs, out = self.where(want=1)
-            self.assertEqual(runs, ["copy", "here"])                                # as long as it is true
+        for args, ran in (("--isolated", ["copy", "here"]), ("--force", ["here"]), ("--force", ["here"]), ("--isolated", ["here"]), ("--isolated", ["here"]), ("", ["here"])):
+            runs, out = self.where(args, want=1)
+            self.assertEqual(runs, ran, args)                                       # as long as it is true
             self.assertIn('3 checks here, 2 in a copy with only its "reads"', out)
         self.sh("mv more/c c")
-        self.assertEqual([self.where()[0], self.where()[0]], [["copy", "here"], []])
+        self.assertEqual([self.where()[0], self.where()[0]], [["here"], []])
         for args in ("--force", ""):
             self.where()
             self.sh("touch more/c")
             self.aged("*.place")
             self.assertIn('3 checks here, 2 in a copy', self.where(args, want=1)[1])            # every run in place compares
-            self.assertEqual(self.where(want=1)[0], ["copy", "here"])
+            self.assertEqual(self.where(want=1)[0], ["here"])
+            self.write("tests/d", args)                                             # another branch passes, and what dev.json says is fine again:
+            self.sh("mv more/c c"); self.where(); self.sh("mv c more/c; rm tests/d")
+            self.assertEqual(self.where(want=1)[0], ["here"])                       # not for these files
             self.sh("rm more/c")
         self.sh("touch more/c")
         self.reading(self.COUNT, "tests", "more")

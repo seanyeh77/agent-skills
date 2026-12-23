@@ -278,14 +278,14 @@ def main():
             if abs(ages[f]) > 7 * DAY:
                 os.remove(os.path.join(kept, f))
     today = lambda f: 0 <= ages.get(f, -1) <= DAY                  # less than 0: the clock was wrong, so it counts as old
-    # A record is named by key() and has the number of checks that passed in a copy. The mark next to it, declared() + ".place", says
-    # when the suite last passed where it is with as many checks as in a copy, whatever its files were.
+    # A record is named by key() and has the number of checks that passed in a copy, below 0 if there were not as many where it is. The
+    # mark next to it, declared() + ".place", says when the suite last passed there with as many as in a copy, whatever its files were.
     marks = {s["name"]: declared(s, conf) + ".place" for s in suites if "reads" in s}
     for n, k in keys.items():
         with contextlib.suppress(OSError, ValueError):             # none, or cut short
             passed[n] = int(pathlib.Path(kept, k).read_text())
     known = {n for n in marks if today(marks[n])}
-    same = {n: passed[n] for n in passed if n in known and today(keys[n]) and not a.force}
+    same = {n: passed[n] for n in passed if n in known and today(keys[n]) and passed[n] > 0 and not a.force}
     for why, which in (
             ("not run, same files as when they passed --isolated (--force runs them)", same),
             ('run every time, no "reads" in dev.json', [s["name"] for s in suites if "reads" not in s and not a.force]),
@@ -315,13 +315,14 @@ def main():
                 if runs[-1]["why"]:
                     break
             r = {**runs[-1], "sec": sum(x["sec"] for x in runs), "cpu": sum(x["cpu"] for x in runs)}
-            there, cut = runs[0]["n"] if copied else passed.get(n, r["n"]), stopping.is_set() and r["why"]
-            if not r["why"] and r["n"] != there:
+            there, cut = runs[0]["n"] if copied else abs(passed.get(n, r["n"])), stopping.is_set() and r["why"]
+            differ = not r["why"] and r["n"] != there
+            if differ:
                 r["why"] = '%d checks here, %d in a copy with only its "reads": it skips or does not find what they leave out' % (r["n"], there)
             with lock:
                 done[n] = r
                 if r["why"] and not cut:                           # passed before, and now it does not: at once, a Ctrl-C may follow
-                    for f in [ok_file] + [os.path.join(kept, k) for k in os.listdir(kept) if k.rpartition("-")[0] == n]:
+                    for f in [ok_file] + [os.path.join(kept, k) for k in os.listdir(kept) if (k == marks[n] if differ else k.rpartition("-")[0] == n)]:
                         pathlib.Path(f).unlink(missing_ok=True)
                 print("  %-16s %s %4d checks %6.1f s, CPU %5.1f s%s" % (n, "STOP" if cut else "FAIL" if r["why"] else "ok  ", r["n"], r["sec"], r["cpu"],
                                                                        "".join("  " + x for x in ("in a copy" * copied + ", then here" * (len(runs) > 1), r["why"]) if x)), flush=True)
@@ -330,9 +331,9 @@ def main():
                 if runs[-1]["sec"] > s.get("slow_suite", conf.get("slow_suite", 30)):
                     print("    slow: " + advice(s, runs[-1]["sec"], runs[-1]["cpu"]), flush=True)
             # At once, so that a check that is stopped goes on from here next time. What changed under the suite while it ran does not count
-            if not r["why"] and (copied or n in passed) and not runs[0]["moved"] and key(s, conf, contents(s["reads"]), tools) == keys[n]:
-                pathlib.Path(kept, keys[n]).write_text(str(r["n"]))
-                if here:
+            if (differ or not r["why"]) and (copied or n in passed) and not runs[0]["moved"] and key(s, conf, contents(s["reads"]), tools) == keys[n]:
+                pathlib.Path(kept, keys[n]).write_text(str(-there if differ else there))
+                if here and not differ:
                     pathlib.Path(kept, marks[n]).touch()
 
     def interrupted(sig, _frame):
