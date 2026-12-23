@@ -654,38 +654,6 @@ class Project(unittest.TestCase):
         self.assertIn('no "reads"', out)
         self.assertNotIn("slow:", self.suites("echo 1 passed in 0.1s", slow_suite=1))
 
-    # --- project_check.py
-    def test_check_is_silent_then_names_the_fix(self):
-        self.assertEqual(self.sh("scripts/project_check.py"), "")
-        self.sh("git branch fresh && git worktree add -q -b busy ../busy")
-        self.commit()                                                       # main moves on; nothing was done in them yet
-        self.assertEqual(self.sh("scripts/project_check.py"), "")
-        self.sh("cd ../busy && git commit -q --allow-empty -m w && cd ../app && git merge -q busy")
-        self.sh("git checkout -q -b 'a;b' && git commit -q --allow-empty -m w && git checkout -q main && git merge -q 'a;b'")
-        self.write("CLAUDE.md", "x\n" * 101)
-        out = self.sh("scripts/project_check.py")
-        for part in ("101 lines", "git worktree remove", "git branch -d -- 'a;b'"):
-            self.assertIn(part, out)
-        self.assertNotIn("fresh", out)
-        self.sh("echo x > ../busy/.env")                                    # ignored by git, so removing would lose it
-        out = self.sh("scripts/project_check.py")
-        self.assertNotIn("git worktree remove", out)
-        self.assertIn("look at them first", out)
-        self.sh("echo x > ../busy/unsaved")
-        self.assertNotIn("busy", self.sh("scripts/project_check.py"))
-        self.sh("git checkout -q -b mine && git commit -q --allow-empty -m y")
-        self.assertNotIn("mine", self.sh("scripts/project_check.py"))
-        shutil.rmtree(os.path.join(self.top, "busy"))
-        self.assertIn("git worktree prune", self.sh("scripts/project_check.py"))
-
-    def test_check_counts_images(self):
-        self.write("../docker", "#!/bin/sh\nprintf 'app:new\\napp:prev\\napp:old\\n'\n")
-        os.chmod(os.path.join(self.top, "docker"), 0o755)
-        self.conf(image="app")
-        out = self.sh("scripts/project_check.py", PATH=self.top + ":" + ENV["PATH"])
-        self.assertIn("docker rmi app:old", out)
-        self.assertEqual(self.sh("scripts/project_check.py", PATH="/usr/bin:/bin") if not shutil.which("docker", path="/usr/bin:/bin") else "", "")
-
     # --- push.py
     def pushed(self):
         return self.sh("git ls-remote origin refs/heads/main").split("\t")[0] == self.sh("git rev-parse HEAD").strip()

@@ -21,7 +21,7 @@ wave is cut into groups of at most --max tasks of one plan, one per agent, with 
 Exit code 1 when a plan has no tasks, a Needs line cannot be read, names no task or goes round in a circle, a task
 uses a task it does not wait for, or the first wave has no real run.
 """
-import argparse, os, re, sys
+import argparse, glob, os, re, shlex, sys
 
 TASK = re.compile(r"(?m)^###\s+Task\s+([0-9A-Za-z_]+(?:\.\d+)*|\S).*$")   # 11a or "one" is read too: tasks() stops at it
 FILES = re.compile(r"(?m)^\s*[-*]\s*(Create|Modify|Test)\s*:(.*)$")
@@ -171,12 +171,43 @@ def order(items, needs):
     return waits
 
 
+def beside(path, root, branch, waiting, touched):
+    """For lane.sh: a hint which tasks of plan PATH can start now, beside the lanes WAITING (NAME=COMMIT) for BRANCH. ROOT is the folder of the
+    lanes, TOUCHED the files they changed. The name of a lane says which tasks it does: task-3, or x-task-3-4 for two."""
+    numbers = lambda lane: set(re.findall(r"\d+", (re.search(r"(?:^|-)task-\d+(-\d+)*$", lane) or [""])[0]))
+    found = tasks(open(path, encoding="utf-8").read())[1]
+    lanes = [p.split("/")[-2] for p in glob.glob(glob.escape(root) + "/*/base")]
+    ours = sorted(p.split("/")[-2] for p in glob.glob(glob.escape(root) + "/*/plan") if open(p, encoding="utf-8").read().strip() == path)
+    log = open(root + "/merges.log", encoding="utf-8") if os.path.exists(root + "/merges.log") else []
+    merged = set().union(*(numbers(line.split()[2]) for line in log if line.rstrip("\n").split(" ", 5)[5:] == [path]))
+    bases = [(branch, merged)] + [(w.split("=")[1][:12], merged | numbers(w.split("=")[0])) for w in waiting if w.split("=")[0] in ours]
+    taken, can = merged.union(*map(numbers, lanes)), []
+    for name, body, files, _ in found:
+        try:
+            n, needs = name.split()[1], needs_of(body, "Task ", ["Task "])
+        except SystemExit:   # a line it cannot read, or a task of another plan: only this task is left out
+            continue
+        if needs is None:
+            needs = named(" ".join(l for _, k, l in LINE.findall(body) if k == "Consumes"), "Task ", ["Task "]) - {name}
+        base = next((b for b, done in bases if {x.split()[1] for x in needs} <= done), None)
+        if base and files and n not in taken and not overlap(files, touched):
+            command = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "lane.sh"), "new", "--plan", path, base, "task-" + n]
+            can.append("  %s\n    %s" % (body.splitlines()[0].lstrip("# "), " ".join(map(shlex.quote, command))))
+    if found:
+        print("\n".join(["計畫裡可能現在就能同時做的（看編號、Needs 和檔案；派出前確認：還沒做過、沒有人在做、彼此不改同一個檔）："] + can if can else ["計畫裡沒有可以同時做的"]))
+        if not all(map(numbers, ours)):
+            print("  看不出在做哪個 task 的 lane：%s（名稱寫成 task-3 就看得出來）" % "、".join(l for l in ours if not numbers(l)))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("plans", nargs="+", metavar="PLAN")
     ap.add_argument("--max", type=int, default=3, choices=range(1, 100), metavar="N")
     ap.add_argument("--out")
+    ap.add_argument("--next", nargs="+", help=argparse.SUPPRESS)   # lane.sh: ROOT BRANCH NAME=COMMIT..., the touched files on stdin
     a = ap.parse_args()
+    if a.next:
+        return beside(a.plans[0], *a.next[:2], a.next[2:], [line.split("\t")[0] for line in sys.stdin])
     stems = [os.path.splitext(os.path.basename(p))[0] for p in a.plans]
     same = next((i for i, c in enumerate(zip(*stems)) if len(set(c)) > 1), 0)   # 2026-01-01-app-06-api, ...-07-web: 06-api, 07-web
     cut = len(re.sub(r"[^-_.]*$", "", stems[0][:same]))
