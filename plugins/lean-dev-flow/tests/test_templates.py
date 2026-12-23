@@ -187,10 +187,11 @@ class Project(unittest.TestCase):
         self.assertNotIn("already", self.sh("scripts/run_tests.py --if-needed", 1))
 
     def reading(self, run="echo x >> ../runs; echo 3 passed in 0.1s", *files, **kw):
-        """How often the suite ran in one call; it names `files` in "reads"."""
-        self.conf(commit=False, tests=[{"name": "a", "run": run, "reads": list(files or ["in"])}], **{"tools": ["cat ../tool"], **kw})
+        """A suite that names `files` in "reads". It may run in a copy, where ".." is another folder."""
+        self.conf(commit=False, tests=[{"name": "a", "run": run.replace("../", self.top + "/"), "reads": list(files or ["in"])}], **{"tools": ["cat ../tool"], **kw})
 
-    def ran(self, args="", want=0, **env):
+    def ran(self, args="--isolated", want=0, **env):
+        """How often the suite ran in one call, and what was printed."""
         runs = os.path.join(self.top, "runs")
         n = os.path.getsize(runs) if os.path.exists(runs) else 0
         out = self.sh("scripts/run_tests.py " + args, want, **env)
@@ -201,13 +202,13 @@ class Project(unittest.TestCase):
         self.reading()
         self.assertEqual([self.ran()[0], self.ran()[0]], [1, 0])
         self.assertIn("passed: 3 checks", self.ran()[1])                    # still counted
-        self.assertIn("not run (--force", self.ran()[1])
+        self.assertIn("not run, same files as when they passed --isolated (--force runs them): a\n", self.ran()[1])
         self.write("other", "2")
         self.assertEqual(self.ran()[0], 0)
         for f, text in (("in", "2"), ("../tool", "2")):
             self.write(f, text)
             self.assertEqual([self.ran()[0], self.ran()[0]], [1, 0], f)
-        self.assertEqual(self.ran("--force")[0], 1)
+        self.assertEqual(self.ran("--isolated --force")[0], 1)
         self.sh("chmod +x in")
         self.assertEqual(self.ran()[0], 1)
         self.sh("echo '# x' >> scripts/run_tests.py")
@@ -301,17 +302,17 @@ class Project(unittest.TestCase):
 
     def test_odd_names_and_a_record_cut_short(self):
         self.sh("mkdir src; touch ../tool")
-        with open(os.path.join(self.dir, "src").encode() + b"/\xff_test.py", "w") as f:
-            f.write("sleep(1__0)\nsleep(2)\n")
-        self.reading("echo x >> ../runs; sleep 0.3; echo 3 passed in 0.1s", "src", slow_suite=0.1)
-        self.assertIn("slow: it mostly waits", self.ran()[1])       # the words "slow:" are in a traceback too
+        with open(os.path.join(self.dir, "src").encode() + b"/\xff_test.py", "w"):
+            pass
+        self.reading("echo x >> ../runs; echo 3 passed in 0.1s", "src")
+        self.ran()
         self.sh("for f in .git/dev-tests-passed/*; do : > $f; done")
         self.assertEqual([self.ran()[0], self.ran()[0]], [1, 0])
 
     def test_a_failure_takes_the_pass_back_at_once(self):
         self.write("in", "1"); self.write("../tool", "")
-        slow = {"name": "b", "run": "test ! -e ../broken || sleep 47.1104; echo 1 passed in 0.1s", "reads": ["in"]}
-        self.conf(jobs=1, tools=["cat ../tool"], tests=[{"name": "a", "run": "echo 3 passed in 0.1s; test ! -e ../broken", "reads": ["in"]}, slow])
+        slow = {"name": "b", "run": "test ! -e %s/broken || sleep 47.1104; echo 1 passed in 0.1s" % self.top, "reads": ["in"]}
+        self.conf(jobs=1, tools=["cat ../tool"], tests=[{"name": "a", "run": "echo 3 passed in 0.1s; test ! -e %s/broken" % self.top, "reads": ["in"]}, slow])
         self.ran()
         self.write("../broken", "")
         p = subprocess.Popen(["scripts/run_tests.py", "--force"], cwd=self.dir, env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -319,12 +320,12 @@ class Project(unittest.TestCase):
             time.sleep(0.05)
         p.send_signal(signal.SIGINT)
         self.assertEqual(p.wait(10), 130)
-        self.assertNotIn("not run", self.ran("--only a", want=1)[1])
+        self.assertNotIn("not run", self.ran("--only a --isolated", want=1)[1])
 
     def test_a_failure_in_the_copy_takes_the_pass_back(self):
         self.write("in", "1"); self.write("secret", "1"); self.write("../tool", "")
         self.reading("echo x >> ../runs; cat secret; echo 3 passed in 0.1s"); self.commit()
-        self.ran()
+        self.ran("")
         self.assertIn("already", self.ran("--if-needed")[1])
         self.ran("--isolated", want=1)
         self.assertEqual(self.ran("--if-needed")[0], 1)
@@ -333,7 +334,7 @@ class Project(unittest.TestCase):
         self.write("in", "1"); self.write("../tool", "1")
         self.reading("echo x >> ../runs; echo 3 passed in 0.1s; exit 1")
         self.assertEqual([self.ran(want=1)[0], self.ran(want=1)[0]], [1, 1])
-        self.reading("echo x >> ../runs; echo more >> in; echo 3 passed in 0.1s")   # its files change while it runs
+        self.reading("echo x >> ../runs; echo more >> ../app/in; echo 3 passed in 0.1s")   # its files change while it runs
         for _ in range(2):
             self.write("in", "1")                                           # back to what it was at the start
             self.assertEqual(self.ran()[0], 1)
@@ -362,14 +363,116 @@ class Project(unittest.TestCase):
         self.reading(one, "src", links=["web/node_modules"])
         self.assertIn("ok ", self.ran("--isolated")[1])
         self.reading(one + "; cat secret", "src", links=["web/node_modules"])
-        self.ran()                                                          # passes here, and is kept
+        self.assertIn("ok ", self.ran("")[1])                               # passes here, and that is not kept
         out = self.ran("--isolated", want=1)[1]
         self.assertIn("secret: No such file", out)
         self.assertIn('"reads"', out)
         self.assertTrue(os.path.isdir(os.path.join(self.dir, "web/node_modules/x")))
 
+    def test_only_a_pass_in_a_copy_is_kept(self):
+        self.write("in", "1"); self.write("secret", "1"); self.write("../tool", "1")
+        self.reading()
+        self.assertEqual([self.ran("")[0], self.ran("")[0], self.ran()[0], self.ran("")[0]], [1, 1, 1, 0])
+        self.write("in", "2")                                               # as when a test begins to read one more file:
+        self.assertEqual([self.ran("")[0], self.ran("")[0]], [1, 1])        # what was declared is as it was, and proves nothing about it
+
+    def test_what_dev_json_says_changed_so_it_runs_and_says_why(self):
+        self.sh("mkdir l m; touch in more ../tool l/x m/x; echo '[lm]' > .gitignore")
+        run, never, changed = "echo x >> ../runs; echo 3 passed in 0.1s", "  run, as they are now in dev.json they have not passed --isolated", "  run, their files or tools changed since"
+        self.reading(links=["l"])
+        self.assertIn(never, self.ran()[1])
+        for what, args, kw in (("reads", (run, "in", "more"), {"links": ["l"]}), ("command", (run + " ", "in"), {"links": ["l"]}), ("links", (run, "in"), {"links": ["m"]}),
+                               ("tools", (run, "in"), {"links": ["l"], "tools": ["cat  ../tool"]})):
+            self.reading(*args, **kw)
+            for flags in ("", "--isolated"):
+                n, out = self.ran(flags)
+                self.assertEqual((n, never in out, changed in out), (1, True, False), what + flags)
+            n, out = self.ran("")
+            self.assertEqual((n, "  run, " in out), (0, False), what)
+        for f in ("in", "../tool"):
+            self.write(f, "new")
+            n, out = self.ran()
+            self.assertEqual((n, never in out, changed in out), (1, False, True), f)
+
+    def test_isolated_runs_everything_and_has_the_limits(self):
+        self.write("in", "1"); self.write("secret", "1")
+        tests = [{"name": "a", "run": "echo 3 passed in 0.1s", "reads": ["in"]}, {"name": "b", "run": "test -e secret; echo 4 passed in 0.1s"}]
+        self.conf(tests=tests, tools=["true"])
+        for total in (7, 7):
+            out = self.ran()[1]
+            self.assertIn("passed: %d checks" % total, out)                 # the one without "reads" too, where it is
+            self.assertIn('  run every time, no "reads" in dev.json: b\n', out)
+        self.assertIn("already", self.ran("--if-needed")[1])
+        self.conf(tests=tests, min_checks=8)
+        self.assertIn("at least 8 checks", self.ran(want=1)[1])
+
+    def test_force_finds_what_a_suite_skips_in_the_copy(self):
+        self.sh("mkdir tests more; touch tests/a tests/b more/c ../tool")
+        self.reading("echo x >> ../runs; echo $(ls tests more 2>/dev/null | grep -c '^.$') passed in 0.1s", "tests")
+        self.assertIn("passed: 2 checks", self.ran()[1])
+        self.assertIn('it passed 2 checks in a copy with only its "reads"', self.ran("--force", want=1)[1])
+        self.assertEqual(self.ran("")[0], 1)                                # and the pass is taken back
+        self.reading("echo x >> ../runs; echo $(ls tests more 2>/dev/null | grep -c '^.$') passed in 0.1s", "tests", "more")
+        self.assertEqual([self.ran()[0], self.ran("--force")[0], self.ran()[0]], [1, 1, 0])
+
+    def test_where_the_passes_are_seen(self):
+        self.write("in", "1"); self.write("../tool", "")
+        self.reading(); self.commit()
+        self.ran()
+        for where, runs in (("git worktree add -q -b w ../w", 0), ("git clone -q . ../w", 1)):
+            out = self.sh("%s && cd ../w && scripts/run_tests.py" % where)
+            self.assertEqual("  run, as they are now" in out, bool(runs), where)
+            self.assertEqual("  not run, " in out, not runs, where)
+            self.sh("rm -rf ../w; git worktree prune; git branch -D w 2>/dev/null || true")
+        if shutil.which("setarch"):                                         # .git copied to another computer: uname says something else
+            self.assertIn("  run, their files or tools changed", self.sh("setarch linux32 scripts/run_tests.py"))
+
+    def test_stopped_it_says_how_long_each_suite_ran(self):
+        """TERM, as lane.sh sends at the limit: in the first suite, and in the second of three."""
+        slow = {"name": "slow", "run": "echo at step 7; echo > %s/started; sleep 47.1105" % self.top}
+        quick = {"name": "quick", "run": "echo 3 passed in 0.1s"}
+        for tests, checks, first in (([slow, quick], 0, None), ([quick, slow, {**quick, "name": "last"}], 3, "quick")):
+            self.conf(tests=tests, jobs=1)
+            with subprocess.Popen(["scripts/run_tests.py"], cwd=self.dir, env=ENV, stdout=subprocess.PIPE, text=True) as p:
+                while not os.path.exists(self.top + "/started"):
+                    time.sleep(0.02)
+                time.sleep(1.1)
+                p.send_signal(signal.SIGTERM)
+                out = p.communicate(timeout=20)[0]
+            self.assertEqual(p.returncode, 143)
+            self.assertRegex(out, r"(?m)^  slow +STOP +0 checks +[1-9]\.\d s, CPU +\d\.\d s  ")
+            self.assertEqual(re.findall(r"(?m)^  (\w+) +ok  ", out), [first] if first else [])
+            self.assertIn("at step 7", out)
+            self.assertRegex(out.splitlines()[-1], r"^stopped: %d checks in \d+ s, problems in slow, %s; slowest: slow [1-9] s%s$"
+                             % (checks, "last" if first else "quick", ", quick 0 s" if first else ""))
+            os.remove(self.top + "/started")
+
+    def test_stopped_while_the_copy_is_made(self):
+        self.write("in", "1"); self.write("../tool", "")
+        self.sh("mkdir ../bin; printf '#!/bin/sh\\n[ \"$1\" != init ] || { echo > %s/started; sleep 1.2; }\\nexec /usr/bin/git \"$@\"\\n' > ../bin/git; chmod +x ../bin/git" % self.top)
+        self.reading()
+        with subprocess.Popen(["scripts/run_tests.py", "--isolated"], cwd=self.dir, env={**ENV, "PATH": self.top + "/bin:" + ENV["PATH"]}, stdout=subprocess.PIPE, text=True) as p:
+            while not os.path.exists(self.top + "/started"):
+                time.sleep(0.02)
+            p.send_signal(signal.SIGTERM)
+            out = p.communicate(timeout=20)[0]
+        self.assertEqual(p.returncode, 143)
+        self.assertRegex(out, r"(?m)^  a +STOP .*  not started yet$")
+        self.assertRegex(out.splitlines()[-1], r"^stopped: 0 checks .*; slowest: a [1-9] s$")
+
+    def test_a_stop_does_not_take_the_pass_back(self):
+        self.write("in", "1"); self.write("../tool", "")
+        self.reading("echo x >> ../runs; test ! -e ../wait || sleep 47.1106; echo 3 passed in 0.1s")
+        self.ran()
+        self.write("../wait", "")
+        p = subprocess.Popen(["scripts/run_tests.py", "--force"], cwd=self.dir, env=ENV, stdout=subprocess.DEVNULL)
+        while not self.alive("^sleep 47.1106"):
+            time.sleep(0.05)
+        p.send_signal(signal.SIGTERM)
+        self.assertEqual(p.wait(10), 143)
+        self.assertEqual(self.ran("")[0], 0)
+
     def test_a_slow_suite_says_why(self):
-        self.sh("mkdir tests; printf 'import time\\ntime.sleep(0.01)\\ntime.sleep(2)\\n' > tests/test_a.py; printf 'await page.waitForTimeout(700)\\n' > tests/b.spec.ts")
         busy = "timeout 1.2 sh -c 'while :; do :; done' || true; echo 1 passed in 0.1s"
         for run, says in (("sleep 1.2; echo 1 passed in 0.1s", "mostly waits, or the computer was busy (--only s0 --force"), (busy, "uses one core"),
                           (busy.replace(" ||", " & timeout 1.2 sh -c 'while :; do :; done' & timeout 1.2 sh -c 'while :; do :; done' & wait ||"), "computes")):
@@ -377,10 +480,8 @@ class Project(unittest.TestCase):
             if says.startswith("mostly") or (os.cpu_count() or 1) > 3 and os.getloadavg()[0] < 2:
                 self.assertIn(says, out)
         out = self.suites("sleep 1.2; echo 1 passed in 0.1s", slow_suite=1)
-        self.assertIn("tests/b.spec.ts:1, tests/test_a.py:3", out)
-        self.assertNotIn("test_a.py:2", out)
         self.assertIn('no "reads"', out)
-        self.assertNotIn("slow", self.suites("echo 1 passed in 0.1s", slow_suite=1))
+        self.assertNotIn("slow:", self.suites("echo 1 passed in 0.1s", slow_suite=1))
 
     # --- project_check.py
     def test_check_is_silent_then_names_the_fix(self):

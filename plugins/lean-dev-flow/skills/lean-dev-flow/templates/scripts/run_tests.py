@@ -4,9 +4,9 @@
     scripts/run_tests.py                 everything
     scripts/run_tests.py --only NAME...  some suites (the limits for the total do not apply)
     scripts/run_tests.py --if-needed     nothing to do if exactly this commit has already passed
-    scripts/run_tests.py --force         also the suites whose files did not change
-    scripts/run_tests.py --isolated      every suite with "reads" in a copy that has only those files: one that needs a file
-                                         it does not name fails. Run it after changing "reads" or what a test reads
+    scripts/run_tests.py --isolated      each suite with "reads" in a copy that has only those files: one that needs a file
+                                         it does not name fails. Only what passed like this is not run again
+    scripts/run_tests.py --force         also the suites that would not be run again; before a release
 
 Fails when a suite fails, checks nothing, or when there are fewer checks in total than "min_checks". Says so when it
 takes longer than "max_seconds". Change those limits on purpose, in a commit: slower or fewer is otherwise something
@@ -23,11 +23,13 @@ A suite's command runs in "bash -e -o pipefail", so a failure in the middle coun
 dev.json. Counts come from pytest, vitest, jest, unittest, node --test and "go test -v"; for anything else give the suite
 "checks": a regular expression whose one group is the number of checks that passed.
 
-"reads" of a suite: the files and folders its answer depends on ("." is all). While their contents, its command, this
-script and what the commands in "tools" print (versions, installed packages, variables) are as they were when it passed, it
-is not run again, for a day. Without "reads" it always runs, and so does one that reads a submodule or a link to a folder.
+"reads" of a suite: the files and folders its answer depends on ("." is all). While their contents, all that dev.json says
+about it, this script, the computer and what the commands in "tools" print (versions, installed packages, variables) are as
+they were when it passed --isolated, it is not run again, for a day. The passes are in .git/dev-tests-passed, for all
+worktrees; a new clone has none. Without "reads" it always runs, and so does one that reads a submodule or a linked folder.
 "links": ignored folders a copy needs, such as web/node_modules; the copy shares them, so what a suite writes there stays.
-A suite slower than "slow_suite" seconds (30) gets a line that says where its time goes and what to do.
+A suite slower than "slow_suite" seconds (30) gets a line that says where its time goes and what to do. When this is stopped,
+the suites that were running get their line too, with STOP, and the last line is the same: "...; slowest: NAME 12 s, NAME 3 s".
 """
 import argparse, contextlib, fcntl, hashlib, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 
@@ -42,7 +44,6 @@ SUMMARIES = (
 )
 SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM)
 DAY = 24 * 3600                                            # some tests look at the clock
-WAIT = re.compile(r"\bsleep[( ]+(\d[\d_]*(?:\.\d+)?)\b|(?:waitForTimeout\(|setTimeout\(\w+, *)(\d[\d_]*)")
 lock, running, stopping = threading.Lock(), {}, threading.Event()
 sys.stdout.reconfigure(errors="replace")                   # a file name need not be UTF-8
 for v in subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True).stdout.split():
@@ -89,13 +90,18 @@ def contents():
     return found
 
 
-def key(suite, files, tools):
+def declared(suite, conf):
+    """The start of the names of its records: the suite, and a hash of all that dev.json says about what it depends on."""
+    return suite["name"] + "-" + hashlib.sha256(json.dumps([suite, conf["tools"], conf.get("links")], sort_keys=True).encode()).hexdigest()
+
+
+def key(suite, conf, files, tools):
     with open(__file__, "rb") as f:
-        h = hashlib.sha256(json.dumps([suite, tools], sort_keys=True).encode() + f.read())
+        h = hashlib.sha256(json.dumps([os.uname(), tools]).encode() + f.read())
     for n in sorted(files):
         if reads(n, suite["reads"]):
             h.update(("%s\0%s\0" % (n, files[n])).encode(errors="surrogateescape"))
-    return suite["name"] + "-" + h.hexdigest()
+    return declared(suite, conf) + h.hexdigest()
 
 
 def copy(suite, files, links, to):
@@ -115,20 +121,11 @@ def copy(suite, files, links, to):
     subprocess.run("git init -q && git add -A && git -c user.name=x -c user.email=x@x -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m x", shell=True, cwd=to, check=True)
 
 
-def advice(suite, sec, cpu, files):
+def advice(suite, sec, cpu):
     """Where the time of a slow suite goes and what to do, for someone who read no guide."""
     if cpu < 0.6 * sec:
-        places = []
-        for n in sorted(files):
-            if re.search(r"test|spec|check|smoke|e2e", n) and re.search(r"\.(py|[mc]?[jt]sx?|sh)$", n) and reads(n, suite.get("reads", ["."])):
-                try:
-                    with open(os.path.join(ROOT, n), errors="replace") as f:
-                        places += ["%s:%d" % (n, i) for i, line in enumerate(f, 1) for s, ms in WAIT.findall(line) if float(s or 0) >= 0.5 or int(ms or 0) >= 500]
-                except (OSError, ValueError):              # gone meanwhile, or no number after all: only a hint is lost
-                    pass
-        say = "it mostly waits, or the computer was busy (--only %s --force tells which). Wait for the event, not for a time: look every 0.05 s, with a limit" % suite["name"] + (
-            "; fixed waits: " + ", ".join(places[:5]) + (" and %d more" % (len(places) - 5) if len(places) > 5 else "") if places
-            else "; no fixed sleep found, so look for time-outs that run out and slow starts or stops")
+        say = "it mostly waits, or the computer was busy (--only %s --force tells which). Look for fixed sleeps, time-outs that run out, slow starts and stops. " \
+              "Wait for the event, not for a time: look every 0.05 s, with a limit" % suite["name"]
     elif cpu < 1.3 * sec and (os.cpu_count() or 1) > 1:
         say = "it uses one core. Run its files at the same time (count the processes: \"auto\" can mean 1), split a long test, start the slowest first"
     else:
@@ -173,16 +170,15 @@ def run(suite, *how):
 
 
 def run_in(tmp, suite, limit, logs, only=None):
-    path, where = os.path.join(logs, suite["name"] + ".log"), ROOT
+    path, where, t0, why, cpu = os.path.join(logs, suite["name"] + ".log"), ROOT, time.monotonic(), "", 0
     if only:
         where = os.path.join(tmp, "copy")
         os.mkdir(where)
         copy(suite, *only, where)
-    t0, why, cpu = time.monotonic(), "", 0
     with open(path, "wb") as out:
         with lock:
             if stopping.is_set():
-                return None
+                return {"name": suite["name"], "sec": time.monotonic() - t0, "cpu": 0, "n": 0, "why": "not started yet", "text": "", "log": path}
             p = subprocess.Popen(["bash", "-e", "-o", "pipefail", "-c", suite["run"]], cwd=where, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True,
                                  env={**os.environ, "TEST_TMP": tmp, "TMPDIR": tmp, "TEST_PORT": str(free_port())})
             running[p.pid] = p
@@ -258,25 +254,29 @@ def main():
         for t in (t for t in tools if t.returncode):
             print("  every suite runs: a command in \"tools\" (dev.json) failed: %s: %s" % (t.args[-1], t.stdout.strip()[-200:]))
         tools = [t.stdout + (os.urandom(8).hex() if t.returncode else "") for t in tools]
-        keys = {s["name"]: key(s, files, tools) for s in suites if "reads" in s}
+        keys = {s["name"]: key(s, conf, files, tools) for s in suites if "reads" in s}
     os.makedirs(kept, exist_ok=True)
     for f in os.listdir(kept):
         with contextlib.suppress(FileNotFoundError):               # another run was faster
             if time.time() - os.stat(os.path.join(kept, f)).st_mtime > DAY:
                 os.remove(os.path.join(kept, f))
-    same = {}
-    if a.isolated:
-        suites = [s for s in suites if s["name"] in keys] or sys.exit('--isolated: no suite has "reads" in dev.json')
-    elif not a.force:
-        for n, k in keys.items():
-            try:
-                with open(os.path.join(kept, k)) as f:
-                    same[n] = int(f.read())
-            except (OSError, ValueError):                          # none, or cut short
-                pass
-        if same:
-            print("  same files as when they passed, not run (--force runs them): " + ", ".join(same))
-    if not a.only and not a.isolated and os.path.exists(ok_file):
+    passed = {}
+    for n, k in keys.items():
+        with contextlib.suppress(OSError, ValueError):             # none, or cut short
+            with open(os.path.join(kept, k)) as f:
+                passed[n] = int(f.read())
+    same = {} if a.force else passed
+    if not a.force:
+        known = [s["name"] for s in suites if "reads" in s and any(k.startswith(declared(s, conf)) for k in os.listdir(kept))]
+        for why, which in (
+                ("not run, same files as when they passed --isolated (--force runs them)", same),
+                ('run every time, no "reads" in dev.json', [s["name"] for s in suites if "reads" not in s]),
+                ("run, their files or tools changed since they passed --isolated", [n for n in known if n not in same]),
+                ("run, as they are now in dev.json they have not passed --isolated within a day (one that reads a submodule or a linked folder never counts)",
+                 [n for n in keys if n not in known])):
+            if which:
+                print("  %s: %s" % (why, ", ".join(which)))
+    if not a.only and os.path.exists(ok_file):
         os.remove(ok_file)                                         # from here on only a new pass counts
     done, todo, t0 = [], [s for s in suites if s["name"] not in same], time.monotonic()
 
@@ -286,18 +286,20 @@ def main():
                 if not todo:
                     return
                 s = todo.pop(0)
-            r = run(s, s.get("timeout", conf.get("suite_timeout", 600)), logs, (files, conf.get("links", [])) if a.isolated else None)
-            if r and not stopping.is_set():
-                with lock:
-                    done.append(r)
-                    for f in [ok_file] + [os.path.join(kept, k) for k in os.listdir(kept) if k.rpartition("-")[0] == r["name"]]:
-                        with contextlib.suppress(FileNotFoundError):
-                            if r["why"]:                           # passed before, and now it does not: at once, a Ctrl-C may follow
-                                os.remove(f)
-                    print("  %-16s %s %4d checks %6.1f s, CPU %5.1f s%s" % (r["name"], "FAIL" if r["why"] else "ok  ", r["n"], r["sec"], r["cpu"],
-                                                                           "  " + r["why"] if r["why"] else ""), flush=True)
-                    if r["sec"] > s.get("slow_suite", conf.get("slow_suite", 30)) and not a.isolated:
-                        print("    slow: " + advice(s, r["sec"], r["cpu"], files), flush=True)
+            r = run(s, s.get("timeout", conf.get("suite_timeout", 600)), logs, (files, conf.get("links", [])) if a.isolated and s["name"] in keys else None)
+            with lock:
+                n, cut = passed.get(s["name"], r["n"]), stopping.is_set() and r["why"]
+                if not r["why"] and not a.isolated and n != r["n"]:
+                    r["why"] = 'it passed %d checks in a copy with only its "reads": it skips or does not find what they leave out' % n
+                done.append(r)
+                for f in [ok_file] + [os.path.join(kept, k) for k in os.listdir(kept) if k.rpartition("-")[0] == r["name"]]:
+                    with contextlib.suppress(FileNotFoundError):
+                        if r["why"] and not cut:                   # passed before, and now it does not: at once, a Ctrl-C may follow
+                            os.remove(f)
+                print("  %-16s %s %4d checks %6.1f s, CPU %5.1f s%s" % (r["name"], "STOP" if cut else "FAIL" if r["why"] else "ok  ", r["n"], r["sec"], r["cpu"],
+                                                                       "  " + r["why"] if r["why"] else ""), flush=True)
+                if r["sec"] > s.get("slow_suite", conf.get("slow_suite", 30)):
+                    print("    slow: " + advice(s, r["sec"], r["cpu"]), flush=True)
 
     def interrupted(sig, _frame):
         for x in SIGNALS:                                          # a second Ctrl-C must not stop the cleaning up
@@ -319,22 +321,21 @@ def main():
             stop(g)
         for t in threads:
             t.join()
-
-    sec, total = time.monotonic() - t0, sum(r["n"] for r in done) + sum(same.values())
-    bad = [r["name"] for r in done if r["why"]] + sorted({s["name"] for s in suites} - {r["name"] for r in done} - set(same))
-    for r in done:
-        if r["why"]:
-            print("\n--- %s: the end of %s" % (r["name"], r["log"]))
-            print("\n".join(r["text"].splitlines()[-25:]))
-    print("%s: %d checks in %.0f s%s" % ("FAILED" if bad else "passed", total, sec, ", problems in " + ", ".join(bad) if bad else ""))
-    if a.isolated:
-        if bad:
+        sec, total = time.monotonic() - t0, sum(r["n"] for r in done) + sum(same.values())
+        bad = [r["name"] for r in done if r["why"]] + sorted({s["name"] for s in suites} - {r["name"] for r in done} - set(same))
+        for r in done:
+            if r["why"]:
+                print("\n--- %s: the end of %s" % (r["name"], r["log"]))
+                print("\n".join(r["text"].splitlines()[-25:]))
+        if bad and a.isolated:
             print('In a copy with only the files in its "reads" (dev.json): if a file is missing above, add it there')
-        return 1 if bad else 0
+        slowest = ", ".join("%s %.0f s" % (r["name"], r["sec"]) for r in sorted(done, key=lambda r: -r["sec"])[:3])
+        print("%s: %d checks in %.0f s%s%s" % ("stopped" if sys.exc_info()[0] else "FAILED" if bad else "passed", total, sec,
+                                               ", problems in " + ", ".join(bad) if bad else "", "; slowest: " + slowest if slowest else ""), flush=True)
     now = contents()                                               # what changed under a suite while it ran does not count
     for r in done:
         s = next(s for s in suites if s["name"] == r["name"])
-        if r["name"] in keys and not r["why"] and key(s, now, tools) == keys[r["name"]]:
+        if a.isolated and r["name"] in keys and not r["why"] and key(s, conf, now, tools) == keys[r["name"]]:
             with open(os.path.join(kept, keys[r["name"]]), "w") as f:
                 f.write(str(r["n"]))
     if not a.only:
@@ -342,8 +343,7 @@ def main():
             print("FAILED: at least %d checks expected (min_checks in dev.json)%s" % (conf["min_checks"], GUIDE))
             bad = ["min_checks"]
         if sec > conf.get("max_seconds", 1e9):
-            print("slower than the limit of %d s (max_seconds in dev.json); slowest: %s%s"
-                  % (conf["max_seconds"], ", ".join("%s %.0f s" % (r["name"], r["sec"]) for r in sorted(done, key=lambda r: -r["sec"])[:3]), GUIDE))
+            print("slower than the limit of %d s (max_seconds in dev.json)%s" % (conf["max_seconds"], GUIDE))
     if not bad and not a.only and before and before == state():      # not if something changed meanwhile
         with open(ok_file, "w") as f:
             f.write(before)
