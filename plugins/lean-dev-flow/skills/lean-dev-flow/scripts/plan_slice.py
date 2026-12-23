@@ -252,11 +252,10 @@ def beside(path, root, branch, waiting, changed):
             continue
         does, now = told(lane) if mine(plan) else set(), changed.get(lane, [])
         merged = own and inside(head, base) and not git("-C", folder + "/tree", "status", "--porcelain")
-        taken |= does
         starts += [start] * mine(plan)
         if not does and not merged and (not now or mine(plan) and lane not in waiting and not glob.glob(glob.escape(folder) + "/review-*.md")):
             unclear.append(lane)
-        if not merged or mine(plan) and not does:
+        if not merged:
             away.update(now, *(files[n] for n in does))
     since = git("merge-base", "--octopus", *starts)[0] + ".." + base
     here = set(git("rev-list", since))
