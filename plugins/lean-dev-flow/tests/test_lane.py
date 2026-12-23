@@ -865,6 +865,133 @@ class Lane(unittest.TestCase):
         for pid in self.out("left").split():
             self.until(lambda: self.gone(pid), "nothing of it runs any more")
 
+    def test_lanes_reviewed_together_have_one_check_which_the_merge_of_them_uses(self):
+        a, b = self.two(self.GATE)
+        self.fix(a)
+        self.fix(b, "lane-b", "fix-b")
+        out = self.sh('bash "$LANE" review a b')
+        self.assertEqual(out.count("runs beside this review (one for a b merged together): do not wait"), 2)
+        self.assertIn("(timeout 3600000): lane.sh merge a b. ", out)
+        self.until(lambda: self.runs() == ["start"], "the check")
+        self.assertEqual((len(self.logs(a)), len(self.logs(b))), (1, 0))
+        self.assertIn(self.logs(a)[0], out)
+        self.reviewed(a)
+        self.reviewed(b, name="lane-b")
+        m = self.start("merge a b")
+        self.until(lambda: "\n  running since " in m.said(), "the merge waits for it")
+        self.go()
+        self.assertRegex(self.ends(m), r"(?m)^the check passed: a b merged into main, in ")
+        self.assertEqual(self.runs(), ["start", "end"])
+        self.nothing_left(a, b)
+
+    def test_the_check_beside_a_review_takes_in_what_was_let_in_and_nothing_else(self):
+        a, b = self.two("true")
+        c, d = self.new("main c d")
+        self.work(c, "h")                                                     # never reviewed
+        self.work(d, "i")
+        self.reviewed(d, (1, 0, 0), "lane-d")                                 # stopped by its review
+        self.fix(a)
+        out = self.sh('bash "$LANE" review b a c d')
+        self.assertIn("lane b: nothing new since the review of ", out)
+        self.assertEqual(out.count("(one for b a merged together)"), 1)       # said to the reviewer of a
+        self.assertEqual(out.count("the whole check does not run now"), 1)    # to that of c
+        self.assertIn("(timeout 3600000): lane.sh merge b a, or lane.sh merge c. ", out)
+        self.quiet()
+        self.assertRegex(self.last(b), "^passed: b a merged into main")
+        self.assertEqual([self.logs(x) for x in (a, c, d)], [[], [], []])
+        self.assertNotIn("runs beside", self.sh('bash "$LANE" review b c'))   # nothing was changed after a review: too early
+        self.assertEqual(len(self.logs(b)), 1)
+        self.assertIn("the same name twice", self.sh('bash "$LANE" review a a', 1))
+
+    def test_a_commit_of_tests_alone_lets_the_check_go_on(self):
+        a, b = self.two(self.GATE, test_files="t/  *_test.py")
+        self.fix(a)
+        self.sh('bash "$LANE" review a')
+        self.until(lambda: self.runs() == ["start"], "the check")
+        first = self.logs(a)[0]
+        self.reviewed(a, (0, 1, 0))
+        self.sh("mkdir -p t deep && echo x > t/x && echo x > deep/圖_test.py && git add -A && git commit -qm tests", cwd=a["worktree"])
+        self.sh('bash "$LANE" review a')
+        self.until(lambda: self.last(a).startswith("waiting, one at a time. Now: the check of a merged into main"), "the next one waits")
+        time.sleep(0.5)                                                       # ten rounds in which it could have ended
+        self.assertEqual(self.runs(), ["start"])
+        self.go()
+        self.quiet()
+        self.assertEqual(self.runs(), ["start", "end", "start", "end"])
+        self.assertRegex(self.read(first).splitlines()[-1], "^passed: a merged into main")
+        self.assertRegex(self.last(a), "^passed: a merged into main")
+
+    def test_any_other_commit_ends_the_check_also_with_test_files(self):
+        a, b = self.two("echo start >> $OUT/runs; exec sleep 60", test_files="t/ *_test.py")
+        moves = ("mkdir -p t && echo x > t/x && echo y >> f && git add -A && git commit -qm both",
+                 "git mv f f_test.py && git commit -qm moved",                # a file of the program became a test
+                 "git commit -q --amend --allow-empty -m other")              # does not come after what is checked
+        for i, move in enumerate(moves, 1):
+            self.fix(a, file="fix%d" % i)
+            self.sh('bash "$LANE" review a')
+            self.until(lambda: len(self.runs()) == i, "the check")
+            self.sh(move, cwd=a["worktree"])
+            self.until(lambda: self.last(a).startswith("no result: lane a: a commit came in after "), move)
+
+    def test_the_review_of_tests_alone_only_asks_for_what_the_last_one_named(self):
+        a, b = self.two("true", test_files="t/")
+        said = "(a fix of tests alone: is each item of %s done, " % self.reviewed(a, (0, 1, 0))
+        self.sh("mkdir t && echo x > t/x && git add -A && git commit -qm tests", cwd=a["worktree"])
+        self.assertIn(said, self.sh('bash "$LANE" review a'))
+        self.assertIn("(a fix: review only this diff", self.sh('bash "$LANE" review --high a'))   # all is asked again where the risk is high
+        self.sh("mkdir t && echo x > t/x && git add -A && git commit -qm tests", cwd=b["worktree"])
+        self.work(b, "program")
+        self.assertIn("(a fix: review only this diff", self.sh('bash "$LANE" review b'))
+        self.quiet()
+
+    def test_what_is_not_a_change_of_tests_alone_for_the_review(self):
+        a, b = self.two("true", test_files="t/")
+        full = "(a fix: review only this diff"
+        def tests(lane, more="true"):
+            self.sh("mkdir -p t && echo x >> t/x && %s && git add -A && git commit -qm tests" % more, cwd=lane["worktree"])
+        self.reviewed(a, (1, 0, 0))                                           # what blocks is the program: tests alone do not mend it
+        tests(a)
+        self.assertIn(full, self.sh('bash "$LANE" review a'))
+        with open(b["worktree"] + "/dev.json", "w") as f:                     # the lane cannot say itself what counts as tests
+            json.dump({"check": "true", "test_files": "*"}, f)
+        self.work(b, "program")                                               # commits dev.json too
+        self.assertIn(full, self.sh('bash "$LANE" review b'))
+        self.quiet()
+        self.reviewed(a)
+        self.work(a, "program")
+        self.assertIn(full, self.sh('bash "$LANE" review a', cwd=b["worktree"]))   # nor for another lane
+        self.dev({"check": "true", "test_files": "*"})                        # and dev.json is never one of the tests
+        self.assertIn(full, self.sh('bash "$LANE" review b'))
+        c, = self.new("main c")
+        self.work(c, "h")
+        self.reviewed(c, name="lane-c")
+        self.sh("git config -f .gitmodules submodule.m.path m && git config -f .gitmodules submodule.m.ignore all && git add .gitmodules && "
+                "git update-index --add --cacheinfo 160000,$(git rev-parse HEAD),m && git commit -qm sub", cwd=c["worktree"])
+        self.reviewed(c, name="lane-c")
+        self.sh("git update-index --cacheinfo 160000,$(git rev-parse HEAD),m && git commit -qm moved", cwd=c["worktree"])
+        self.dev({"check": "true", "test_files": "t/"})
+        self.sh("git config diff.ignoreSubmodules all")
+        self.assertIn(full, self.sh('bash "$LANE" review c'))
+        d, = self.new("main d")
+        self.work(d, "i")
+        self.reviewed(d, name="lane-d")
+        self.work(d, "i2")
+        self.sh("mkdir -p sub && git config diff.relative true")
+        self.assertIn(full, self.sh('bash "$LANE" review d', cwd=self.repo + "/sub"))
+        self.quiet()
+
+    def test_a_commit_of_tests_alone_still_stops_the_merge_that_waits(self):
+        a, b = self.two(self.GATE, test_files="t/")
+        m = self.start("merge a")
+        self.until(lambda: self.runs() == ["start"], "the check")
+        self.sh("mkdir t && echo x > t/x && git add -A && git commit -qm tests", cwd=a["worktree"])
+        self.assertIn("lane a: a commit came in after ", self.ends(m, 1))      # at once: the check is let go on
+        self.assertEqual(self.runs(), ["start"])
+        self.sh("git commit -q --allow-empty -m moved")                       # nobody needs that check on a new tip any more
+        self.until(lambda: self.last(a).startswith("no result: lane a: a commit came in after "), "it ends")
+        self.assertEqual(self.runs(), ["start"])
+        self.assertNotIn("lane-a", self.sh("git branch --merged main"))
+
     def test_a_check_in_the_queue_says_whom_it_waits_for_and_goes_when_its_lane_changes(self):
         a, b = self.two(self.GATE)
         self.fix(a)

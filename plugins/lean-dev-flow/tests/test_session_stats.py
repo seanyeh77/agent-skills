@@ -127,12 +127,6 @@ class Agents(unittest.TestCase):
                 self.assertIn(part, last)
             self.assertNotIn("per task", last)
 
-    def test_what_an_agent_paid_for_again(self):
-        def said(minute, id, read, new):
-            return ev(minute, "assistant", text("x"), message={"id": id, "content": text("x"), "usage": {"cache_read_input_tokens": read, "cache_creation_input_tokens": new}})
-        rows = [said(1, "a", 0, 200_000), said(2, "b", 200_000, 30_000), said(3, "c", 10_000, 220_000), said(3, "c", 10_000, 220_000), said(4, "d", 1_000, 19_000)]
-        self.assertIn("; agents 1, paid again 0.22M; cache read 0.21M; ", run([ev(0, "user", "go"), ev(9, "assistant", text("ok"))], rows))
-
 
 class NobodyWrote(unittest.TestCase):
     """The time without the user in which no model was writing: not this conversation, not an agent."""
@@ -311,15 +305,7 @@ class WhatRan(unittest.TestCase):
         self.items([("19:00", "check")], [*start, ev(20, "user", notice("a"))], start)
 
     def test_a_command_without_an_end(self):
-        out = self.items([("19:00", "nothing ran")], [ev(0, "user", "go"), call(1, "a", description="check"), moved(1, "a"), ev(20, "user", "<task-notification>")])
-        self.assertIn("\n  commands without an end in the record, not in this list: 1\n", out)
-        self.assertNotIn("without an end", run([ev(0, "user", "go"), call(1, "a"), result(2, "a"), call(3, "b")]))     # the last one just started
-
-        unanswered = [ev(0, "user", "go"), call(1, "q", "AskUserQuestion"), ev(5, "user", "never mind"), ev(6, "assistant", text("ok"))]
-        self.assertNotIn("without an end", run(unanswered))
-        at = "2026-01-02T00:03:00+00:00"
-        before = [ev(0, "user", "go"), call(1, "a", description="check"), moved(1, "a"), ev(5, "user", "<task-notification>"), ev(6, "assistant", text("ok"))]
-        self.assertNotIn("without an end", run(before, args=("--since", at)))
+        self.items([("19:00", "nothing ran")], [ev(0, "user", "go"), call(1, "a", description="check"), moved(1, "a"), ev(20, "user", "<task-notification>")])
 
     def test_a_result_whose_call_is_not_in_the_time_asked_for(self):
         main = [result(0, "x"), call(1, "a"), result(11, "a"), ev(12, "assistant", text("ok"))]

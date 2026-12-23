@@ -105,9 +105,8 @@ def mins(s):
 
 
 def agent(path, since, until):
-    """One subagent's transcript: the spans it worked in (a hand-back ends one, the next message starts another), those in
-    which it wrote, and the tokens paid for again because a wait outlived the prompt cache."""
-    spans, start, last, size, again, handed, cached, writing, calls = [], None, None, 0, 0, set(), {}, [], {}
+    """One subagent's transcript: the spans it worked in (a hand-back ends one, the next message starts another), those in which it wrote."""
+    spans, start, last, handed, cached, writing, calls = [], None, None, set(), {}, [], {}
     for t, d in load(path, since, until, writing, calls):
         msg = d.get("message") or {}
         content = msg.get("content")
@@ -118,11 +117,7 @@ def agent(path, since, until):
         start, last = t if start is None else start, t
         u = msg.get("usage") or {}
         if d["type"] == "assistant" and u:
-            read, new = u.get("cache_read_input_tokens") or 0, u.get("cache_creation_input_tokens") or 0
-            if msg.get("id") not in cached and new >= 20_000 and read < size / 2:
-                again += new
-            size = sum(u.get(k) or 0 for k in KEYS)
-            cached[msg.get("id")] = read
+            cached[msg.get("id")] = u.get("cache_read_input_tokens") or 0
         for b in content if isinstance(content, list) else []:
             if b.get("type") == "tool_use" and b.get("name") == "SubagentHandback":
                 handed.add(b.get("id"))
@@ -130,7 +125,7 @@ def agent(path, since, until):
                 start = None
     if start is not None:
         spans.append((start, last))
-    return dict(spans=spans, writing=writing, calls=calls, cached=sum(cached.values()), again=again)
+    return dict(spans=spans, writing=writing, calls=calls, cached=sum(cached.values()))
 
 
 def version():
@@ -229,9 +224,6 @@ def main():
     rest = [(sum(x for x, *_ in items[5:]), "%d others" % len(items[5:]), "")] if items[5:] else []
     for x, label, _ in items[:5] + rest:
         print("  %6s  %3d%%  %s" % (mins(x), round(100 * x / max(1, without_user)), label))
-    endless = sum(c[1] is None and first <= c[0] < last for c in commands)
-    if endless:
-        print("  commands without an end in the record, not in this list: %d" % endless)
     if agents:
         spans = [x for g in agents for x in g["spans"]]
         spent, wall = sum(y - x for x, y in spans), union(spans)
@@ -241,8 +233,8 @@ def main():
     if sizes:
         print("context at the first answer: %d (settings: plugins, connectors, skills); %d of %d answers above %dk"
               % (next(iter(sizes.values())), sum(n >= BIG for n in sizes.values()), len(sizes), BIG // 1000))
-    print("dev-flow-log: wall %s = model %s + tools %s + background %s + user %s; agents %d, paid again %.2fM; cache read %.2fM; "
-          "nobody wrote %s (%s)" % (*map(mins, (total, model, in_tools, wait["background"], wait["question"] + wait["report"])), len(agents), sum(g["again"] for g in agents) / 1e6, sum(read) / 1e6, mins(nobody), share)
+    print("dev-flow-log: wall %s = model %s + tools %s + background %s + user %s; agents %d; cache read %.2fM; "
+          "nobody wrote %s (%s)" % (*map(mins, (total, model, in_tools, wait["background"], wait["question"] + wait["report"])), len(agents), sum(read) / 1e6, mins(nobody), share)
           + (", most: %s %s" % (mins(items[0][0]), items[0][2].replace("|", "/")) if items else "")
           + ("; agents not read: %d" % len(unread) if unread else ""))
 
