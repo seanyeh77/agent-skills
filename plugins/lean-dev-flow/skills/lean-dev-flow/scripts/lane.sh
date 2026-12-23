@@ -382,7 +382,7 @@ review(){
     last=$(last_reviewed "$n"); head=$(tip "lane-$n"); f=$root/$n/review-${head:0:12}.md; [ -z "$(settings "$root/$n/tree" check 2>/dev/null; echo "$check")$(settings "$to" check 2>/dev/null; echo "$check")" ] || some=1
     if [ "$head" = "$(cat "$root/$n/base")" ]; then wait+=" $n"; elif [ "$last" != "$head" ]; then go+=("$n=$head") new=1; elif [[ $(counts "$f" 2>/dev/null) = "0 "* ]]; then go+=("$n=$head"); fi
   done
-  if [ -z "$new" ]; then :; elif [ -n "$wait" ]; then sent="lane.sh merge $* (not before$wait is reviewed too)"; elif [ -n "$some" ] && log=$(beside "$to" "${go[@]}"); then sent="lane.sh merge ${go[*]%%=*}"; fi
+  if [ -z "$new" ]; then :; elif [ -n "$wait" ]; then sent="lane.sh merge $* (not before each of them has a review that says so)"; elif [ -n "$some" ] && log=$(beside "$to" "${go[@]}"); then sent="lane.sh merge ${go[*]%%=*}"; fi
   for n in "$@"; do
     [ -z "$high" ] || : > "$root/$n/high"; base=$(cat "$root/$n/base"); last=$(last_reviewed "$n"); head=$(tip "lane-$n")
     [ "$head" != "$base" ] || { echo "lane $n: no commit yet, so no check starts. When it has one: lane.sh review $* again. If the others go in without it: review them without $n now"; continue; }

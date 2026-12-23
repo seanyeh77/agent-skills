@@ -890,7 +890,7 @@ class Lane(unittest.TestCase):
         out = self.sh('bash "$LANE" review b a c d')                          # c is not written yet: a check without it would be for nothing
         self.assertIn("lane c: no commit yet, so no check starts. When it has one: lane.sh review b a c d again. ", out)
         self.assertEqual(out.count("the whole check does not run now"), 1)    # to the reviewer of a
-        self.assertIn("(timeout 3600000): lane.sh merge b a c d (not before c is reviewed too). ", out)
+        self.assertIn("(timeout 3600000): lane.sh merge b a c d (not before each of them has a review that says so). ", out)
         self.assertEqual([self.logs(x) for x in (a, b, c, d)], [[]] * 4)
         self.assertNotIn("Send the review", self.sh('bash "$LANE" review c'))   # nothing to send
         self.work(c, "h")                                                     # never reviewed
@@ -904,6 +904,18 @@ class Lane(unittest.TestCase):
         self.assertNotIn("runs beside", self.sh('bash "$LANE" review b d'))   # nothing new in either
         self.assertEqual(len(self.logs(b)), 1)
         self.assertIn("the same name twice", self.sh('bash "$LANE" review a a', 1))
+
+    def test_the_check_beside_a_review_takes_in_a_lane_without_a_check_of_its_own(self):
+        a, b = self.new("main a b")
+        self.work(a)
+        with open(b["worktree"] + "/dev.json", "w") as f:                     # the first check of this repository comes with b
+            json.dump({"check": "true"}, f)
+        self.work(b, "g")
+        out = self.sh('bash "$LANE" review a b')
+        self.assertEqual(out.count("(one for a b merged together)"), 2)
+        self.assertNotIn('has no "check"', out)
+        self.quiet()
+        self.assertRegex(self.last(a), "^passed: a b merged into main")
 
     def test_a_commit_of_tests_alone_lets_the_check_go_on(self):
         a, b = self.two(self.GATE, test_files="t/  *_test.py")
