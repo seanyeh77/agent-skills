@@ -50,7 +50,7 @@ cck trigger install --plugins-from seanyeh77-skills   # 查看用 cck trigger st
 
 上面的 hook 每次擋下或提醒時，在 `~/.claude/lean-dev-flow-hooks.log` 記一行：時間、哪個 hook、擋下或提醒、session id，不記內容。`scripts/skill_usage.py` 會統計次數。設 `LEAN_DEV_FLOW_LOG=off` 不記。
 
-合併用 `lane.sh merge`。主幹只有在兩件事都成立時才動：每一段目前的 commit 都審過、擋合併 0，而且專案 `dev.json` 的 `check`（一個指令跑完所有檢查，含把真的程式啟動一次）在合起來的結果上通過；例外要寫原因（`--no-review`、`--no-check`），會記下來。整套檢查只由它在自己的副本上跑，修正後再審時就在審查旁邊先開始；同一個 repo 一次跑一套，同樣的內容 24 小時內通過過就不重跑，指令被停掉再跑一次會接上，超過 `check_minutes`（預設 10 分鐘）就停。高風險的段（`lane.sh review --high`）審查者還要自己放至少 3 個錯，沒被測試抓到的逐項列出才合。`lane.sh status` 會標出不經它的合併。
+合併用 `lane.sh merge`。主幹只有在兩件事都成立時才動：每一段目前的 commit 都審過、擋合併 0，而且專案 `dev.json` 的 `check`（一個指令跑完所有檢查，含把真的程式啟動一次）在合起來的結果上通過；例外要寫原因（`--no-review`、`--no-check`），會記下來。整套檢查只由它在自己的副本上跑，一起合的每一段都有提交時，就在審查旁邊先開始；同一個 repo 一次跑一套，同樣的內容 24 小時內通過過就不重跑，指令被停掉再跑一次會接上，超過 `check_minutes`（預設 10 分鐘）就停。高風險的段（`lane.sh review --high`）審查者還要自己放至少 3 個錯，沒被測試抓到的逐項列出才合。`lane.sh status` 會標出不經它的合併。
 
 它也帶兩個代理定義：`implementer`（從寫到修完）、`reviewer`（獨立審查）共用同一份「怎麼壞」固定題和回報規則（交回約 8 行、1500 字內），`reviewer` 用 Sonnet，唯讀但可以跑測試。
 
