@@ -36,10 +36,24 @@ class Run(unittest.TestCase):
                      "class C(unittest.IsolatedAsyncioTestCase):\n    async def test_a(self): self.fail('hidden')\n",
                      "setattr(A, 'test_made', lambda self: self.fail('hidden'))\n",
                      "    def bad(self): self.fail('hidden')\n    test_alias = bad\n",
-                     "    if True:\n        def test_if(self): self.fail('hidden')\n"):
+                     "    if True:\n        def test_if(self): self.fail('hidden')\n",
+                     "setattr(A, 'test made up', lambda self: self.fail('hidden'))\n",
+                     "B = A\nclass A(unittest.TestCase):\n    def test_1(self): self.fail('hidden')\n",
+                     "B = A\nclass A(unittest.TestCase):\n    def test_new(self): self.fail('hidden')\n",
+                     "print('no end of line', end='')\nclass C(unittest.TestCase):\n    def test_new(self): self.fail('hidden')\n",
+                     "class C:\n    class D(unittest.TestCase):\n        def test_new(self): self.fail('hidden')\nE = C.D\n",
+                     "class C(unittest.TestCase):\n    def __init__(self, n='runTest', x=0): super().__init__(n)\n    def other(self): self.fail('hidden')\n"
+                     "def load_tests(loader, tests, pattern):\n    tests.addTest(C('other', 1))\n    return tests\n"):
             code, out, _ = self.run_on(many + more + MAIN)
             self.assertEqual(code, 1, more + out)
             self.assertIn("hidden", out)
+
+    def test_what_only_a_run_of_the_file_adds_runs_too(self):
+        many = HEAD % "unittest.TestCase" + "".join(TEST % (n, n) for n in range(25))
+        for main in ("if __name__ == '__main__':\n    A.test_late = lambda self: self.fail('hidden')\n    unittest.main()\n",
+                     "if __name__ == '__main__':\n    A.test_late = lambda self: self.fail('hidden')\n" + MAIN):
+            code, out, _ = self.run_on(many + main)
+            self.assertEqual((code, "hidden" in out), (1, True), main + out)
 
     def test_a_file_that_starts_itself_again_is_split_too(self):
         again = "import os, sys\nif not os.environ.get('AGAIN'):\n    os.environ['AGAIN'] = '1'\n    os.execv(sys.executable, [sys.executable, *sys.argv])\n"
@@ -52,7 +66,7 @@ class Run(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("this one", out)
         for text in (many, "import nowhere\n", MAIN.replace("unittest.main()", "pass"),
-                     many + "if __name__ == '__main__': unittest.main(argv=['x', 'A.test_1'])\n"):      # says OK, but ran one
+                     "import sys\nsys.argv[2:] = []\n" + many + MAIN):      # each group says OK, but ran one of its tests
             code, out, _ = self.run_on(text)
             self.assertEqual(code, 1, text[-80:] + out)
 

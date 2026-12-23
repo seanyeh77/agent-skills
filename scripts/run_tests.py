@@ -4,33 +4,43 @@
     run_tests.py TEST_FILE...
 
 unittest itself lists the tests of a file (run_tests.py --list TEST_FILE), as it does when the file runs by itself: an inherited,
-an async or a generated test counts too. A file that cannot be listed runs whole. Every group must report that it ran as many tests as it was
+an async or a generated test counts too. When anything about the list is not sure, the file runs whole. Every group must report that it ran as many tests as it was
 given. Every test uses a temporary folder of its own. Prints the output of what failed: a test that fails only beside the
 others would pass when run again to see why. Exit code 1 when anything failed."""
-import concurrent.futures, importlib.util, itertools, os, re, subprocess, sys, time, unittest
+import concurrent.futures, importlib.util, itertools, json, os, re, subprocess, sys, time, unittest
 
 WHOLE, SIZE = 20, 8          # a file with up to WHOLE tests is not split: starting Python again costs time too
 
 
 def show(path):
-    """Prints Class.test for every test of the file. A file that starts itself again (exec with its sys.argv) starts this again."""
+    """Prints the tests of the file as Class.test, or none when a name might not lead back to exactly that test.
+    A file that starts itself again (exec with its sys.argv) starts this again."""
     spec = importlib.util.spec_from_file_location("listed", path)
     sys.modules["listed"] = module = importlib.util.module_from_spec(spec)
     sys.path.insert(0, os.path.dirname(os.path.abspath(path)))
     spec.loader.exec_module(module)
-    todo = [unittest.defaultTestLoader.loadTestsFromModule(module)]
+    todo, tests = [unittest.defaultTestLoader.loadTestsFromModule(module)], []
     while todo:
         t = todo.pop()
         if isinstance(t, unittest.TestSuite):
             todo += t
         else:
-            print("TEST %s.%s" % (type(t).__qualname__, t._testMethodName))
+            tests.append(t)
+    names = ["%s.%s" % (type(t).__name__, getattr(t, "_testMethodName", "?")) for t in tests]
+    sure = (not hasattr(module, "load_tests") and len(set(names)) == len(names) and all(re.fullmatch(r"\w+\.\w+", n) for n in names)
+            and all(getattr(module, type(t).__name__, None) is type(t) for t in tests))
+    print("\nTESTS " + json.dumps(names if sure else []))
 
 
 def groups(path):
-    """[(path, tests)]: the names for each run of the file, [] for all of them (also when it cannot be listed: running it says why)."""
-    r = subprocess.run([sys.executable, os.path.abspath(__file__), "--list", path], stdin=subprocess.DEVNULL, capture_output=True, text=True)
-    names = [] if r.returncode else re.findall(r"(?m)^TEST (\S+)$", r.stdout)
+    """[(path, tests)]: the names for each run of the file, [] for all of them: a short file, or one whose list is not sure."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    # nothing else that only a run of the file does
+    plain = text.count("\nif __name__") == 1 and re.search(r"\nif __name__ == ['\"]__main__['\"]:\s+unittest\.main\(\)\s*$", text)
+    r = plain and subprocess.run([sys.executable, os.path.abspath(__file__), "--list", path], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    found = re.findall(r"(?m)^TESTS (\[.*\])$", r.stdout) if r and r.returncode == 0 else []
+    names = json.loads(found[0]) if len(found) == 1 else []
     if len(names) <= WHOLE:
         return [(path, [])]
     n = -(-len(names) // SIZE)
