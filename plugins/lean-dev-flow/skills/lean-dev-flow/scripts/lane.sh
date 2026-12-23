@@ -255,7 +255,7 @@ end_job(){ # ends the check: TERM to its process group, where nobody else is, 12
 }
 keeper(){ # runs in the process group of the check, and ends that group as end_job does when our run is gone without a word (kill -9): the pipe at 6 then
   # ends, where a line says that it is not needed. Being in the group it needs no number that others could have by now. It has the lock at 9: the next check waits for it
-  trap '' INT TERM HUP; ! read -r _ <&6 || exit 0
+  ! read -r _ <&6 || exit 0   # INT, TERM and HUP are ignored since before it started: a check may end its group at once
   local i=0 me; me=$(exec sh -c 'echo $PPID'); kill -TERM 0
   while [ $((i++)) -lt 120 ] && ps -A -o pid=,ppid=,pgid=,stat= | awk -v me="$me" '{ group[$1] = $3 } $4 !~ /^Z/ && $1 != me && $2 != me { left[$3] }
     END { exit (me in group) && !(group[me] in left) }'; do sleep "$tick"; done   # others are left, or ps cannot say
@@ -336,10 +336,10 @@ ahead(){ # the check in a run of its own (start_check): the lanes NAME=COMMIT...
     out=$root/check-${at:0:12}.log rounds=0 rc=0; a=$(took 1)
     echo "running since $(date +%H:%M): ${merged[*]} merged into $into at ${start:0:9}, $limit minutes at most${a:+, last time$a}. All of its output: $out"
     f=$own/line.$moved; mkfifo "$f"; exec 7<> "$f" 6< "$f"; set -m   # a process group of its own, for end_job
-    ( set +m; cd "$work" || exit 1; keeper & f=$!; exec 6<&- 9>&-; unset BG_DIR; export TMPDIR=$own/tmp LANE_MAIN=$main CI=1
+    ( set +m; cd "$work" || exit 1; trap '' INT TERM HUP; keeper & f=$!; trap - INT TERM HUP; exec 6<&- 9>&-; unset BG_DIR; export TMPDIR=$own/tmp LANE_MAIN=$main CI=1
       if [ -n "$lane_setup" ] && ! bash -c "$lane_setup"; then rc=1; echo "lane.sh: lane_setup in dev.json failed: $lane_setup"; else trap : TERM; bash -c "$check" || rc=$?; fi   # the check may end what it started with kill 0: this shell is in its group
       [ $rc -le 128 ] || [ $rc -gt 159 ] || echo "lane.sh: the check ended with $rc, perhaps because of signal $((rc - 128)) (9: often the computer had no memory left)"
-      kill -KILL "$f"; wait "$f" 2>/dev/null || true; exit $rc ) < /dev/null > "$out" 2>&1 7>&- 8>&- & job=$!
+      kill -KILL "$f" 2>/dev/null || true; wait "$f" 2>/dev/null || true; exit $rc ) < /dev/null > "$out" 2>&1 7>&- 8>&- & job=$!
     set +m; while kill -0 "$job" 2>/dev/null; do
       unchanged
       [ "$(tip "$into")" = "$start" ] || { # what this checks is not what a merge would make any more
