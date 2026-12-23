@@ -92,7 +92,7 @@ class Project(unittest.TestCase):
     def test_who_waits_for_whom(self):
         """One run of everything, held open in the worktree "one", and what others start meanwhile."""
         self.conf(tests=[{"name": "a", "run": "echo 1 passed in 0.1s"},
-                         {"name": "b", "run": "touch ../started; until [ -e ../go ]; do sleep 0.05; done; echo 1 passed in 0.1s"}])
+                         {"name": "b", "run": "echo >> ../started; until [ -e ../go ]; do sleep 0.05; done; echo 1 passed in 0.1s"}])
         self.sh("git worktree add -q -b one ../one && git worktree add -q -b two ../two")
         def start(where, *args):
             p = subprocess.Popen(["scripts/run_tests.py", *args], cwd=os.path.join(self.top, where), env=ENV, stdout=subprocess.PIPE, text=True)
@@ -110,6 +110,12 @@ class Project(unittest.TestCase):
         for where, args in (("one", ["--only", "a"]), ("two", [])):             # the same logs; everything twice
             runs.append(start(where, *args))
             self.assertIn("waiting for another test run", runs[-1].stdout.readline(), where)
+        out = self.sh("cd ../two && timeout 20 scripts/run_tests.py --only a")   # while everything waits there, a part still runs
+        self.assertIn("passed: 1 checks", out)
+        self.assertNotIn("waiting", out)
+        self.assertIsNone(runs[1].poll())                                       # it came before that run and has not ended: it does wait
+        with open(os.path.join(self.top, "started")) as f:
+            self.assertEqual(len(f.readlines()), 1)                             # nor has the second run of everything begun
         self.write("../go", "")
         for p in runs:
             self.assertIn("passed: ", p.communicate(timeout=30)[0])

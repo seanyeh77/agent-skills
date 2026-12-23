@@ -24,7 +24,7 @@ description: "Use when building or changing software with Claude Code: before de
 
 - 穩定和時間難分高下時選穩定。會讓結果出錯、難以復原或要重做的捷徑不走。
 - 檢查和審查盡量跟其他工作同時跑，讓穩定不必用時間換。
-- 能縮短牆鐘時間、又不降低穩定，就值得多用 token：互不依賴的工作同時派，介面定好的前後端也同時做。省不到時間的小改動不派。
+- 能縮短牆鐘時間、又不降低穩定，就值得多用 token：互不依賴的工作同時派，介面定好的前後端也同時做。
 - 省 token 的規則只在不影響前兩項時適用，不跳過測試、審查或實際驗證。
 
 ## 流程
@@ -68,7 +68,7 @@ description: "Use when building or changing software with Claude Code: before de
 
 ## 5. 實作與派工
 
-- 在獨立分支或 worktree 做。小改動直接做。
+- 都在 lane 做；小改動用 `--no-plan`，不派代理。
 - 一條路裡面才依範圍拆（前端、後端），不依角色拆：一個 `lean-dev-flow:implementer` 把一段從寫做到修完，一個 `:reviewer` 獨立審，兩者帶同一份「怎麼壞」固定題。派工前把「驗收題目」寫進計畫：審查會問的每一題，加上設計的每個反目標和情境（`acceptance.md`）。簡報另寫目標、要改的檔案、要跑的指令、時間預算。
 - 每個代理最多 3 個 task，`plan_slice.py --out` 切出各組原文，代理只讀自己那段。
 - 規劃者或協調者已經查到的事實（函式名稱、行號、helper）寫進計畫和簡報，後面的代理不重新探索。新的值、清單或規則會有兩處以上用到時，計畫寫明它放在哪一處。動手前先搜尋現成的常數或函式，有就用。
@@ -106,7 +106,7 @@ description: "Use when building or changing software with Claude Code: before de
 
 - 可以同時做的在同一則訊息一次派出；一組等的 task 都好了就派，不等整波。數量以主機資源和協調者能仔細看完的量為限，通常 2 到 4 個。
 
-**合併**：審完的幾段一次合。審查過，而且整套 `check`（含真的啟動程式一次）在合起來的結果上通過，主幹才動；同樣的內容通過過就不重跑。`check` 和其他超過 5 分鐘的檢查只由 `lane.sh` 跑，誰都不手動跑。衝突退回代理。整合分支也是一條 lane：各段合進它、它合進主幹，都用 `lane.sh merge`。
+**合併**：審完的一次合。審查過，而且整套 `check`（含真的啟動程式一次）在合起來的結果上通過，主幹才動；同樣的內容通過過就不重跑。`check` 和超過 5 分鐘的檢查只由 `lane.sh` 跑，不手動跑（在改它除外）。`--no-check` 要告訴使用者。衝突退回代理。整合分支也是 lane，進出都用 `lane.sh merge`。
 
 **不要同時做**：資料庫遷移、部署和退回、還沒找到原因的 bug、會讓很多既有測試壞掉的改動（拿掉一個群組、搬動共用函式）。
 
@@ -145,7 +145,7 @@ description: "Use when building or changing software with Claude Code: before de
 
 - 審查貼 `lane.sh review 名稱` 印的區塊。意見用 SendMessage 交回寫的代理修；第二輪或不能接續才派新的 implementer（給審查檔和 diff）。
 - 修正碰到高風險的再審一次；其他由協調者看修正的 diff，用 `lane.sh merge --no-review "已看修正"` 合併。
-- 只剩小問題就直接合併，小問題放進下一段：這一段多一個提交，整套就要重跑。
+- 只剩小問題就直接合併，小問題放進下一段：多一個提交，整套就重跑。
 - 不把實作者的結論給審查者。
 
 ## 9. 停損
