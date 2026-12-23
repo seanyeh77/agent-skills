@@ -29,12 +29,10 @@ def usage():
 
 def choice(lane):
     """繼續, 關鍵路徑 or 等重置 from the plan that lane.sh new noted in the lane folder, "" when there is none."""
-    try:
-        with open(lane + "/plan", encoding="utf-8") as p, open(p.read().strip(), encoding="utf-8") as f:
-            said = set(re.findall(r"(?m)^\s*(?:[-*]\s*)?\**額度到上限\**[ \t]*[:：]\**[ \t]*(繼續|關鍵路徑|等重置)[ \t]*(?:[（(。].*)?$", re.sub(r"(?ms)^\s*(```|~~~).*?^\s*\1", "", f.read())))
-            return said.pop() if len(said) == 1 else ""   # two different ones, or the form copied with all three, are no answer
-    except (OSError, ValueError):
-        return ""
+    with contextlib.suppress(OSError, ValueError), open(lane + "/plan", encoding="utf-8") as p, open(p.read().strip(), encoding="utf-8") as f:
+        said = set(re.findall(r"(?m)^\s*(?:[-*]\s*)?\**額度到上限\**[ \t]*[:：]\**[ \t]*(繼續|關鍵路徑|等重置)[ \t]*(?:[（(。].*)?$", re.sub(r"(?ms)^\s*(```|~~~).*?^\s*\1", "", f.read())))
+        return said.pop() if len(said) == 1 else ""   # two different ones, or the form copied with all three, are no answer
+    return ""
 
 
 def once(session, what):
@@ -43,6 +41,7 @@ def once(session, what):
     with contextlib.suppress(FileExistsError):   # O_EXCL: of two calls at the same moment only one says it
         os.close(os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600))
         return True
+    return False
 
 
 def main():
