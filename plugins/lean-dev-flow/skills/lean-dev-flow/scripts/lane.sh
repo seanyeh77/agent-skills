@@ -300,9 +300,8 @@ record(){ # reads dev.json as merged, and what checked.log says of $tree in the 
     $1 == t && $3 > now - 86400 { s = $2; a = int((now - $3) / 60); if (s == "passed") n = $4; if (s == "failed") b = $4 } END { print s, a, n, b }' "$root/checked.log") || r="none 0 0 -"; read -r state ago secs bad <<< "$r"
 }
 took(){ awk '$2 == "passed" { printf " %d:%02d\n", int($4 / 60), $4 % 60 }' "$root/checked.log" | tail -n "$1" | tr -d '\n'; } # minutes:seconds of the last $1 that passed
-slowest(){ # says which step took longest in output $1 of a check ended after $2 minutes, when it has the lines of run_tests.py: "  NAME  ok  12 checks  3.4 s, CPU ..."
-  awk -v all=$(($2 * 60)) '/^  [^ ]+ +(ok|FAIL) +[0-9]+ checks +[0-9.]+ s, CPU / && $5 + 0 > most { most = $5 + 0; name = $1 }
-    END { if (name) printf "The slowest step that ended: %s, %.0f s, %.0f%% of that time (one that still ran has no line above). Make it shorter:", name, most, 100 * most / all }' "$1"
+slowest(){ # says which step took longest in output $1 of a check ended after $2 minutes, from the last line of run_tests.py: "...; slowest: NAME 4 s, ..."
+  awk -F '; slowest: ' -v all=$(($2 * 60)) 'NF > 1 { split($2, a, /[ ,]+/) } END { if (a[2] > 0) printf "The slowest step: %s, %d s, %d%% of that time. Make it shorter:", a[1], a[2], 100 * a[2] / all }' "$1"
 }
 passed(){ # says how the check went that record() found
   printf 'passed%s: %s merged into %s, in %d:%02d' "$([ "$ago" = 0 ] || echo " $ago min ago")" "${merged[*]}" "$into" $((secs / 60)) $((secs % 60))

@@ -989,17 +989,11 @@ class Lane(unittest.TestCase):
         self.nothing_left(a, b)
 
     def test_a_check_over_its_minutes_names_its_slowest_step(self):
-        # the lines come from the real run_tests.py: two suites end, the third still runs
-        os.makedirs(self.repo + "/scripts")
-        shutil.copy(os.path.join(os.path.dirname(LANE), "..", "templates", "scripts", "run_tests.py"), self.repo + "/scripts")
-        self.sh("git add scripts && git commit -qm scripts")
-        ok = "; echo '1 passed in 0.1s'"
-        a, _ = self.two("python3 scripts/run_tests.py", check_minutes="1", tests=[
-            {"name": "quick", "run": "true" + ok}, {"name": "slow-one", "run": "sleep 0.8" + ok}, {"name": "last", "run": "sleep 0.1" + ok},
-            {"name": "hangs", "run": "sleep 60"}])
-        out = self.sh('LANE_TICK=0.05 bash "$LANE" merge a', 1)
-        self.assertRegex(out, r"lane\.sh: ended after 1 minutes, .* The slowest step that ended: slow-one, 1 s, [12]% of that time "
-                              r"\(one that still ran has no line above\)\. Make it shorter: \S+/faster-checks\.md, 「.+」\n")
+        # the last line is what run_tests.py prints when it is stopped
+        self.two("trap 'echo \"stopped: 15 checks in 40 s, problems in api, web; slowest: web-e2e 39 s, api 4 s\"; exit 143' TERM; "
+                 "echo 'slower than the limit; slowest: old 9 s'; sleep 60 & wait", check_minutes="1")
+        out = self.sh('LANE_TICK=0.02 bash "$LANE" merge a', 1)
+        self.assertRegex(out, r"lane\.sh: ended after 1 minutes, .* The slowest step: web-e2e, 39 s, 65% of that time\. Make it shorter: \S+/faster-checks\.md, 「.+」\n")
         self.assertNotIn("What hangs", out)
 
     # which tasks can perhaps start beside a lane that is reviewed or checked
