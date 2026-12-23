@@ -698,12 +698,9 @@ class Lane(unittest.TestCase):
 
     # the one door: a branch moves only when the merged files passed the check and every lane has its review
 
-    def test_a_fix_is_checked_beside_its_review_and_the_merge_uses_that_check(self):
+    def test_a_lane_is_checked_beside_its_first_review_and_the_merge_uses_that_check(self):
         a, b = self.two(self.GATE)
         os.remove(self.reviewed(a))
-        self.assertIn("  check:    the whole check does not run now", self.sh('bash "$LANE" review a'))
-        self.assertEqual(self.logs(a), [])                                    # the first review often finds something: too early for it
-        self.fix(a)
         out = self.sh('bash "$LANE" review a')
         self.assertIn("  check:    the whole check runs beside this review: do not wait for it", out)
         self.assertIn("As soon as it says 擋合併 0 and 應修 0, in the background (timeout 3600000): lane.sh merge a. ", out)
@@ -887,21 +884,38 @@ class Lane(unittest.TestCase):
     def test_the_check_beside_a_review_takes_in_what_was_let_in_and_nothing_else(self):
         a, b = self.two("true")
         c, d = self.new("main c d")
-        self.work(c, "h")                                                     # never reviewed
         self.work(d, "i")
         self.reviewed(d, (1, 0, 0), "lane-d")                                 # stopped by its review
         self.fix(a)
+        out = self.sh('bash "$LANE" review b a c d')                          # c is not written yet: a check without it would be for nothing
+        self.assertIn("lane c: no commit yet, so no check starts. When it has one: lane.sh review b a c d again. ", out)
+        self.assertEqual(out.count("the whole check does not run now"), 1)    # to the reviewer of a
+        self.assertIn("(timeout 3600000): lane.sh merge b a c d (not before each of them has a review that says so). ", out)
+        self.assertEqual([self.logs(x) for x in (a, b, c, d)], [[]] * 4)
+        self.assertNotIn("Send the review", self.sh('bash "$LANE" review c'))   # nothing to send
+        self.work(c, "h")                                                     # never reviewed
         out = self.sh('bash "$LANE" review b a c d')
         self.assertIn("lane b: nothing new since the review of ", out)
-        self.assertEqual(out.count("(one for b a merged together)"), 1)       # said to the reviewer of a
-        self.assertEqual(out.count("the whole check does not run now"), 1)    # to that of c
-        self.assertIn("(timeout 3600000): lane.sh merge b a, or lane.sh merge c. ", out)
+        self.assertEqual(out.count("(one for b a c merged together)"), 2)     # said to the reviewers of a and c
+        self.assertIn("(timeout 3600000): lane.sh merge b a c. ", out)
         self.quiet()
-        self.assertRegex(self.last(b), "^passed: b a merged into main")
+        self.assertRegex(self.last(b), "^passed: b a c merged into main")
         self.assertEqual([self.logs(x) for x in (a, c, d)], [[], [], []])
-        self.assertNotIn("runs beside", self.sh('bash "$LANE" review b c'))   # nothing was changed after a review: too early
+        self.assertNotIn("runs beside", self.sh('bash "$LANE" review b d'))   # nothing new in either
         self.assertEqual(len(self.logs(b)), 1)
         self.assertIn("the same name twice", self.sh('bash "$LANE" review a a', 1))
+
+    def test_the_check_beside_a_review_takes_in_a_lane_without_a_check_of_its_own(self):
+        a, b = self.new("main a b")
+        self.work(a)
+        with open(b["worktree"] + "/dev.json", "w") as f:                     # the first check of this repository comes with b
+            json.dump({"check": "true"}, f)
+        self.work(b, "g")
+        out = self.sh('bash "$LANE" review a b')
+        self.assertEqual(out.count("(one for a b merged together)"), 2)
+        self.assertNotIn('has no "check"', out)
+        self.quiet()
+        self.assertRegex(self.last(a), "^passed: a b merged into main")
 
     def test_a_commit_of_tests_alone_lets_the_check_go_on(self):
         a, b = self.two(self.GATE, test_files="t/  *_test.py")
