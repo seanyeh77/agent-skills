@@ -12,7 +12,7 @@ cp -rn <skill 資料夾>/templates/. <專案>/
 
 1. 一次問完，答案寫進 `CLAUDE.md`：做到哪一步不用問（合併、部署、推送）、程式和文件用什麼語言、跑在哪台機器、記憶體能用多少。使用者沒同意的授權不寫。
 2. 填 `CLAUDE.md`，保持一頁：指令、規則、每種東西放在哪裡。細節放 `docs/`，需要時才讀。
-3. 在 `dev.json` 列出測試指令，跑 `scripts/run_tests.py`。`lane.sh` 另讀三個鍵，都可以省略，省略的那一步不做，區塊會說沒做：`lane_setup`（每個新 worktree 裡跑一次，例如裝依賴；失敗就不建 lane。每次合併也在全新的 worktree 跑一次，不借用舊的：殘留的依賴會讓缺依賴的分支通過。所以用照鎖檔、讀本機快取的裝法，例如 `pnpm install --frozen-lockfile --prefer-offline`、`npm ci --prefer-offline`、`uv sync --frozen`；git 忽略而它需要的檔，從 `$LANE_MAIN`（主目錄）複製）、`lane_probe`（全部裝好後跑一次，確認瀏覽器這類工具可用）、`check`（`lane.sh merge` 把這次要合的幾段在全新的 worktree 合起來、裝依賴後跑一次，通過主幹才動；沒過而且不只一段時，它每次取一半在新的 worktree 重試，找出第一個讓它失敗的那段，只合前面通過的；找到的是最後一段時對全部再跑一次，這次通過就全部合入並說明可能是偶發（失敗的輸出留在 lane 資料夾的 `check-*.log`）；合併先於裝依賴，所以 git 的 pre-merge-commit hook 不能靠依賴）。決定檔放 `docs/decisions`（舊的 `decisions` 鍵指到別處時 `lane.sh new` 會停下說明）。前後端分成不同組，同時跑。最慢的一組放最前面。每組用 `reads` 寫它讀哪些檔案、用 `tools` 寫印出版本的指令，沒改到的組就不重跑；寫完跑一次 `run_tests.py --isolated`，漏寫的會失敗。拿不準就留 `["."]`。讀 submodule 或資料夾連結的組每次都會跑。`check` 帶 `--force`：合併前在全新的 worktree 驗證，不能沿用別處的通過。Go 要用 `go test -v` 才算得出項數。故意弄壞一項測試，要看到失敗。
+3. 在 `dev.json` 列出測試指令，跑 `scripts/run_tests.py`。`lane.sh` 另讀四個鍵。前兩個可以省略，省略的那一步不做，區塊會說沒做：`lane_setup`（每個新 worktree 裡跑一次，例如裝依賴；失敗就不建 lane。每次整套檢查也在全新的 worktree 跑一次，不借用舊的：殘留的依賴會讓缺依賴的分支通過。所以用照鎖檔、讀本機快取的裝法，例如 `pnpm install --frozen-lockfile --prefer-offline`、`npm ci --prefer-offline`、`uv sync --frozen`；git 忽略而它需要的檔，從 `$LANE_MAIN`（主目錄）複製）、`lane_probe`（全部裝好後跑一次，確認瀏覽器這類工具可用）、`check`（一個指令跑完所有檢查，最後把真的程式啟動一次；沒有它，`lane.sh merge` 不合。`lane.sh` 在全新的 worktree 把這次要合的幾段合起來、裝依賴後跑它：修正後再審時就在審查旁邊開始，不然在合併時。通過主幹才動，同樣的內容 24 小時內通過過就不重跑；沒過就全部不合，輸出留在它印的那個檔；合併先於裝依賴，所以 git 的 pre-merge-commit hook 不能靠依賴）、`check_minutes`（它最多跑幾分鐘，預設 10，超過就停、算沒過；真的要更長寫成 `"15: 原因"`）。檢查讀的是合起來之後的 `dev.json`，所以改了要提交。`lane.sh merge` 會等檢查：放背景，指令時限給一小時（`timeout: 3600000`），等的時候不在主幹提交；被停掉就再跑同一個指令，會接著等。決定檔放 `docs/decisions`（舊的 `decisions` 鍵指到別處時 `lane.sh new` 會停下說明）。前後端分成不同組，同時跑。最慢的一組放最前面。每組用 `reads` 寫它讀哪些檔案、用 `tools` 寫印出版本的指令，沒改到的組就不重跑；寫完跑一次 `run_tests.py --isolated`，漏寫的會失敗。拿不準就留 `["."]`。讀 submodule 或資料夾連結的組每次都會跑。`check` 帶 `--force`：各組的沿用要靠 `reads` 寫得對，進主幹前這一次不靠它（內容完全相同時，`lane.sh` 本來就不重跑）。Go 要用 `go test -v` 才算得出項數。故意弄壞一項測試，要看到失敗。
 4. 準備一個共用的等待函式，測試一律用它，不用固定秒數的 sleep：
 
    ```python
@@ -25,9 +25,8 @@ cp -rn <skill 資料夾>/templates/. <專案>/
    ```
 5. 測試的 port 用 `TEST_PORT`、暫存和資料庫放 `TEST_TMP`，之後才能分組同時跑，也能在兩個 worktree 各跑各的。
 6. 自己寫執行腳本時照 `run_tests.py` 的做法：沒列進清單、沒回報、跳過或 0 項檢查，都算失敗。分組同時跑時，慢的先跑，每次列出最慢的幾個檔案。啟動的東西都帶這次執行的標記，用自己的標籤和暫存目錄，中斷時全部停掉；被強制結束留下的，下次開始時清掉。
-7. 有金額、權限這類判斷邏輯時，用 `scripts/mutate.py` 檢查測試，並把清單檔提交進專案：改到同一個檔案時直接重跑。需要先安裝套件的專案加 `--setup`。
-8. 推送用 `scripts/push.py`：測試過的那一版才會推，並檢查密鑰。
-9. 提交前檢查放在 git 的 pre-commit：把 `templates/githooks/pre-commit`（複製後在專案的 `githooks/`）裡的 `check` 換成快速的型別、lint 指令，跑一次 `git config core.hooksPath githooks`。worktree 共用這個設定，lane 裡的提交也會跑。`git commit --no-verify` 會跳過它，由 `lane.sh merge` 合併前跑的 `dev.json` `check` 接住，所以 `check` 要包含這些檢查。不要用 Claude Code 的 PreToolUse hook 解析 Bash 指令來做：指令文字含那幾個字（grep、寫檔）就會誤擋，而且一段對話的 hook 管它所有的指令，在別的 repo 提交也被擋。
+7. 推送用 `scripts/push.py`：測試過的那一版才會推，並檢查密鑰。
+8. 提交前檢查放在 git 的 pre-commit：把 `templates/githooks/pre-commit`（複製後在專案的 `githooks/`）裡的 `check` 換成快速的型別、lint 指令，跑一次 `git config core.hooksPath githooks`。worktree 共用這個設定，lane 裡的提交也會跑。`git commit --no-verify` 會跳過它，由進主幹前跑的 `dev.json` `check` 接住，所以 `check` 要包含這些檢查。不要用 Claude Code 的 PreToolUse hook 解析 Bash 指令來做：指令文字含那幾個字（grep、寫檔）就會誤擋，而且一段對話的 hook 管它所有的指令，在別的 repo 提交也被擋。
 
 ## 第一次部署前
 
@@ -56,6 +55,6 @@ cp -rn <skill 資料夾>/templates/. <專案>/
 |---|---|
 | 穩定 | 部署後或使用者試用才發現的錯；測試重跑才過的次數 |
 | 時間 | 全套測試和部署的秒數；停在問題上等使用者的時間 |
-| token | 對話內容量中位數；超過 15 萬 token 前過了多久 |
+| 等檢查 | `session_stats.py` 的 `nobody wrote`：誰都沒在寫，只剩指令或背景工作在跑的時間 |
 
 記在 `dev-flow-log.md`（欄位見 `SKILL.md` 第 10 節），跟其他專案比較。範本是從一個專案的經驗整理出來的，還沒在真正的新專案用過（試行到 2027-03-31：用過一兩個新專案後，刪掉沒人用的部分）。

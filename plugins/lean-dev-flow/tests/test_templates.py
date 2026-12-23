@@ -89,6 +89,43 @@ class Project(unittest.TestCase):
         self.assertEqual([len({r[i] for r in rows}) for i in (0, 1)], [3, 3])
         self.assertFalse(any(os.path.exists(r[1]) for r in rows))
 
+    def test_who_waits_for_whom(self):
+        """One run of everything, held open in the worktree "one", and what others start meanwhile."""
+        self.conf(tests=[{"name": "a", "run": "echo 1 passed in 0.1s"},
+                         {"name": "b", "run": "echo >> ../started; until [ -e ../go ]; do sleep 0.05; done; echo 1 passed in 0.1s"}])
+        self.sh("git worktree add -q -b one ../one && git worktree add -q -b two ../two")
+        def start(where, *args):
+            p = subprocess.Popen(["scripts/run_tests.py", *args], cwd=os.path.join(self.top, where), env=ENV, stdout=subprocess.PIPE, text=True)
+            self.addCleanup(p.wait)
+            self.addCleanup(p.terminate)
+            self.addCleanup(p.stdout.close)
+            return p
+        runs = [start("one")]
+        while not os.path.exists(os.path.join(self.top, "started")):
+            time.sleep(0.02)
+        for where in ("two", "app"):                                            # another worktree, and the main checkout
+            out = self.sh("cd ../%s && timeout 20 scripts/run_tests.py --only a" % where)
+            self.assertIn("passed: 1 checks", out)
+            self.assertNotIn("waiting", out)
+        for where, args in (("one", ["--only", "a"]), ("two", [])):             # the same logs; everything twice
+            runs.append(start(where, *args))
+            self.assertIn("waiting for another test run", runs[-1].stdout.readline(), where)
+        out = self.sh("cd ../two && timeout 20 scripts/run_tests.py --only a")   # while everything waits there, a part still runs
+        self.assertIn("passed: 1 checks", out)
+        self.assertNotIn("waiting", out)
+        self.assertIsNone(runs[1].poll())                                       # it came before that run and has not ended: it does wait
+        with open(os.path.join(self.top, "started")) as f:
+            self.assertEqual(len(f.readlines()), 1)                             # nor has the second run of everything begun
+        self.write("../go", "")
+        for p in runs:
+            self.assertIn("passed: ", p.communicate(timeout=30)[0])
+            self.assertEqual(p.returncode, 0)
+
+    def test_a_pass_another_run_removed_meanwhile(self):
+        self.suites("echo 1 passed in 0.1s")
+        os.symlink("gone", os.path.join(self.dir, ".git", "dev-tests-passed", "s0-gone"))      # listed, but not there when looked at
+        self.sh("scripts/run_tests.py")
+
     def alive(self, mark):      # anchored: a shell whose command line contains the text matches as well
         return subprocess.run(["pgrep", "-f", mark], capture_output=True).returncode == 0
 
@@ -494,7 +531,7 @@ class DevJson(unittest.TestCase):
     def test_template_shows_every_key_lane_sh_reads(self):
         with open(os.path.join(TEMPLATES, "dev.json")) as f:
             c = json.load(f)
-        for key in ("lane_setup", "lane_probe", "check"):
+        for key in ("lane_setup", "lane_probe", "check", "check_minutes"):
             self.assertIsInstance(c.get(key), str, key)
             self.assertTrue(c[key].strip(), key)
 

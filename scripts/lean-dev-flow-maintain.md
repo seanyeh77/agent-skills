@@ -48,6 +48,7 @@ git log --no-merges --format= --name-only <開工前的 commit>..HEAD | sort | u
 | tools | 前景指令在跑 | 最慢的幾個能不能放背景、拆開或變快 |
 | background | 沒事做，在等背景工作 | 有沒有可以同時做的事 |
 | user, after a question | 停在問題上等使用者 | 能不能在工作開始前先問 |
+| nobody wrote | 沒有任何模型在寫，只剩指令或背景工作在跑，佔扣掉使用者後的比例（重新接上的對話有時少一則使用者訊息，這時偏低） | 專案的整套檢查能不能短一點（`faster-checks.md`）；同一時間有沒有別的段可以寫 |
 | context | 有幾次回答時對話內容超過 15 萬 token | 讀檔能不能交給代理 |
 | at once | 代理同時進行的程度，1.0 是完全排隊 | 有沒有互不依賴卻排隊的工作 |
 | reviews of the same file、同一個檔案 3 個以上的 commit | 同一個地方一直重做 | 回到設計，拿掉一直出錯的那個判斷 |
