@@ -957,6 +957,9 @@ class Lane(unittest.TestCase):
         self.work(b, "program")                                               # commits dev.json too
         self.assertIn(full, self.sh('bash "$LANE" review b'))
         self.quiet()
+        self.reviewed(a)
+        self.work(a, "program")
+        self.assertIn(full, self.sh('bash "$LANE" review a', cwd=b["worktree"]))   # nor for another lane
         self.dev({"check": "true", "test_files": "*"})                        # and dev.json is never one of the tests
         self.assertIn(full, self.sh('bash "$LANE" review b'))
         c, = self.new("main c")
@@ -967,6 +970,7 @@ class Lane(unittest.TestCase):
         self.reviewed(c, name="lane-c")
         self.sh("git update-index --cacheinfo 160000,$(git rev-parse HEAD),m && git commit -qm moved", cwd=c["worktree"])
         self.dev({"check": "true", "test_files": "t/"})
+        self.sh("git config diff.ignoreSubmodules all")
         self.assertIn(full, self.sh('bash "$LANE" review c'))
         d, = self.new("main d")
         self.work(d, "i")

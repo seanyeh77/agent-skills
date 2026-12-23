@@ -377,7 +377,7 @@ review(){
   fi
   [ "${1:-}" != --high ] || { high=1; shift; }; [ $# -gt 0 ] || usage; [ -z "$(printf '%s\n' "$@" | sort | uniq -d)" ] || die "the same name twice"
   for n in "$@"; do lane_dir "$n"; [ ! "$repo" -ef "$root/$n/tree" ] || to=$main; done; settings "" lane_setup   # called in a lane itself: it goes into the main checkout
-  tests=$(git -C "$to" show HEAD:dev.json 2>/dev/null | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["test_files"])' 2>/dev/null) || tests=   # of the branch it goes into: a lane does not say itself what its review may skip
+  tests=$(git -C "$main" show HEAD:dev.json 2>/dev/null | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["test_files"])' 2>/dev/null) || tests=   # of the main checkout: no lane says itself what a review may skip
   for n in "$@"; do # one check of what goes in together: the fixes, and the lanes whose review lets them in. Not one that was never reviewed: often something is found
     last=$(last_reviewed "$n"); head=$(tip "lane-$n"); f=$root/$n/review-${head:0:12}.md; if [ -z "$(settings "$root/$n/tree" check 2>/dev/null; echo "$check")$(settings "$to" check 2>/dev/null; echo "$check")" ]; then none=1
     elif [ "$last" = "$head" ]; then [[ $(counts "$f" 2>/dev/null) != "0 "* ]] || go+=("$n=$head")
