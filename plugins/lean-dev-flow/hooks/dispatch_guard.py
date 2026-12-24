@@ -2,7 +2,7 @@
 """PreToolUse hook on Agent, for the main conversation (agents' calls are left alone). Before a new agent starts it checks
 what nobody remembers to check in the middle of the work:
 
-  usage     before a builder only (it takes a few seconds): `claude -p /usage`, the same numbers as /usage in a session.
+  usage     before a builder and this plugin's agents (a few seconds): `claude -p /usage`, the same numbers as /usage in a session.
             97% or more of the 5-hour or weekly window: no new builder, unless the plan of the lane says 額度到上限：繼續 or
             關鍵路徑; at 100% none. 75% or more: the CronCreate call that wakes the conversation after the reset, once for each
             reset and with every refusal (Claude Code's own waiting leaves out Remote Control and resets over a day away). 90% of
@@ -14,7 +14,7 @@ that write no code are never refused for usage, nor is a builder for a lane that
 LEAN_DEV_FLOW_DISPATCH=off turns it off; LEAN_DEV_FLOW_USAGE=75,97 sets the first and the last number. Anything unexpected: silence."""
 import contextlib, datetime, glob, json, os, re, subprocess, sys, tempfile
 
-WAKE = "額度重置了：沒做完的接著做。跑 lane.sh status，被切斷的代理用 SendMessage 接續，再照清單派下一段；都做完了、或本來就在做，就不用做什麼。"
+WAKE = "額度重置了：沒做完的接著做。跑 lane.sh status，被切斷的代理用 SendMessage 接續，再照清單派下一段；都做完了、本來就在做、或使用者叫停了，就不用做什麼。"
 
 
 def usage():
@@ -70,21 +70,21 @@ def main():
     builds = builds and not (lane and glob.glob(glob.escape(lane[1]) + "/review-*.md"))
     warn, stop = (float(x) for x in (os.environ.get("LEAN_DEV_FLOW_USAGE") or "75,97").split(","))
     deny, say = [], []
-    windows, chosen = usage() if builds else None, choice(lane[1]) if builds and lane else ""
+    windows, chosen = usage() if builds or ours else None, choice(lane[1]) if builds and lane else ""
     used, week = (max(w[0] for w in windows), windows[1][0]) if windows else (None, 0)
-    full = used is not None and used >= (100 if chosen in ("繼續", "關鍵路徑") else stop)
+    full = builds and used is not None and used >= (100 if chosen in ("繼續", "關鍵路徑") else stop)
     for what, (percent, at) in zip(("5 小時", "每週"), windows or ()):
-        if percent >= warn and (once(session, "wake-" + (at or what)) or full and percent >= stop):
+        if percent >= warn and (full and percent >= stop or once(session, "wake-" + (at or what))):
             say.append("%s額度已用 %d%%：現在就用 CronCreate 排好重置後繼續（CronList 已有同一次重置的就不用），用完後才會自己醒來：cron「%s」、recurring false、prompt「%s」。" % (what, percent, at or "看 /usage 的重置時間，加 3 分鐘", WAKE))
     if week >= 90 and once(session, "reset"):
-        say.append("每週額度已用 %d%%：通知使用者一次，手上有額度重置的話現在可以按了；不用等回答，工作不停。" % week)
+        say.append("每週額度已用 %d%%：通知使用者一次，手上有額度重置的話現在可以按了；不用等回答，進行中的工作不停。" % week)
     if week >= warn and chosen != "繼續" and once(session, "usage-week"):   # the 5-hour one is soon back
         say.append("這週快用完了，只開第一版要的（`plan_slice.py` 的清單標 [第一版]；沒標就照先後）。")
     if full:
         deny.append("額度已用 %d%%：先不派新的實作代理。讓進行中的做完並提交，跑 `lane.sh status`；重置後（排好的時間到，或使用者按了重置）直接接著派，不用問使用者。" % used)
     elif used is not None and used >= stop and chosen == "關鍵路徑":
         say.append("額度已用 %d%%，使用者選了只做關鍵路徑：只派 `plan_slice.py` 印的 longest chain 上的 task，其他等重置；不用再問。" % used)
-    elif used is None and builds and once(session, "nousage"):
+    elif used is None and (builds or ours) and once(session, "nousage"):
         say.append("讀不到額度（`claude -p /usage` 沒有回答，或印出的格式變了），所以額度快用完時不會擋下新的實作代理。派之前自己跑一次 `claude -p /usage` 看；不要請使用者貼。")
     if ours and not re.search(r"(?m)^\s*report:\s+\S+", brief):
         deny.append("派工訊息裡沒有 `lane.sh new`（實作）或 `lane.sh review`（審查）印出的區塊：先跑它，把整個區塊貼進派工訊息本身（只寫簡報檔的路徑不算），代理才知道在哪裡做、報告寫到哪裡。")

@@ -77,7 +77,10 @@ class Dispatch(unittest.TestCase):
         self.assertIn("不用問使用者", said)
         self.assertNotIn("通知使用者", said)                                      # the 5 hours: no reset is worth it
         self.assertEqual(self.call("general-purpose", prompt="build it\n" + BLOCK)[0], "deny")
-        self.assertEqual(self.call("lean-dev-flow:reviewer"), (None, ""))        # writes no code: not even asked
+        what, said = self.call("lean-dev-flow:reviewer", session_id="r")         # writes no code: never refused, but it can use up the rest
+        self.assertEqual(what, "say")
+        self.assertIn("CronCreate", said)
+        self.assertEqual(self.call("lean-dev-flow:reviewer", session_id="r"), (None, ""))
         self.assertEqual(self.call("general-purpose", prompt="build it"), (None, ""))  # no lane: it writes no code here
         self.usage(10, seven=97)
         self.assertEqual(self.call()[0], "deny")
@@ -138,7 +141,7 @@ class Dispatch(unittest.TestCase):
         what, said = self.call()
         self.assertEqual(what, "say")
         self.assertIn("每週額度已用 90%：通知使用者一次", said)
-        self.assertIn("工作不停", said)
+        self.assertIn("進行中的工作不停", said)
         self.usage(10, seven=96)
         self.assertEqual(self.call(), (None, ""))
         self.usage(10, seven=98)
@@ -160,6 +163,14 @@ class Dispatch(unittest.TestCase):
         self.assertIn(at(15, 3), said)                                           # both are nearly used up: one for each
         self.assertIn("recurring false", said)
         self.assertEqual(self.call(), (None, ""))
+        ago = now - datetime.timedelta(hours=1)                                  # no date and past for today: tomorrow; another reset: said again
+        with open(os.path.join(self.dir, "usage.txt"), "w") as f:
+            f.write("Current session: 80%% used · resets %s\nCurrent week (all models): 80%% used · resets 3pm\n" % ago.strftime("%I:%M%p").lower())
+        t = ago + datetime.timedelta(days=1, minutes=3)
+        what, said = self.call()
+        self.assertEqual(what, "say")
+        self.assertIn("cron「%d %d %d %d *」" % (t.minute, t.hour, t.day, t.month), said)
+        self.assertNotIn("每週額度", said)
         for i, (text, cron) in enumerate((("Dec 29, 7am (UTC)", "3 7 29 12 *"), ("Dec 24, 4:50pm (UTC)", "53 16 24 12 *"), ("Jan 1 at 12am", "3 0 1 1 *"),
                                           ("Jul 31, 11:59pm", "2 0 1 8 *"), ("Mar 5, 12:10pm", "13 12 5 3 *"),
                                           ("in a while", "看 /usage 的重置時間"), ("Foo 9, 7am", "看 /usage 的重置時間"), ("Jun 31, 7am", "看 /usage 的重置時間"))):
@@ -201,7 +212,6 @@ class Dispatch(unittest.TestCase):
             self.assertIn("讀不到額度", said)
             self.assertIn("不要請使用者貼", said)
             self.assertEqual(self.call(env=env), (None, ""), name)               # once
-        self.assertEqual(self.call("lean-dev-flow:reviewer", env={"FAKE_USAGE": "/nonexistent"}), (None, ""))
 
     def test_a_fix_in_a_reviewed_lane_is_not_refused(self):
         self.usage(98)
@@ -218,9 +228,10 @@ class Dispatch(unittest.TestCase):
                              ("", "do it\n" + BLOCK), ("Explore", "  branch:\tlane-x\n")):
             self.assertEqual(self.call(kind, prompt=prompt)[0], "deny", (kind, prompt))
         for kind, prompt in (("general-purpose", "read docs/x.md and sum it up"),
-                             ("Explore", "find where branch names are made"), ("general-purpose", "branch: main\n"),
-                             ("lean-dev-flow:reviewer", BLOCK), ("lean-dev-flow:reviewer", REVIEW_PLAN)):
+                             ("Explore", "find where branch names are made"), ("general-purpose", "branch: main\n")):
             self.assertEqual(self.call(kind, prompt=prompt), (None, ""), (kind, prompt))
+        for prompt in (BLOCK, REVIEW_PLAN):
+            self.assertNotEqual(self.call("lean-dev-flow:reviewer", prompt=prompt)[0], "deny", prompt)
 
     def test_the_block_of_review_plan_passes_the_brief_check(self):
         self.assertEqual(self.call("lean-dev-flow:reviewer", prompt=REVIEW_PLAN), (None, ""))
