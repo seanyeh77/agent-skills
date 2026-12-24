@@ -34,8 +34,8 @@ def problems(text):
     out += ["line %d has %d characters, at most 72 (but for a URL)" % (i, len(l)) for i, l in enumerate(lines[1:], 2) if len(l) > 72 and "://" not in l and l in said][:3]
     if FOREIGN.search(NAMES.sub("", "\n".join(said))):
         out.append("write it in English; put the name of a file or a text on the screen in `backticks` or \"quotes\"")
-    if m and m[3] and not re.search(r"(?m)^BREAKING[ -]CHANGE: \S", text):
-        out.append("a type with ! needs a footer BREAKING CHANGE: what users must do")
+    if m and bool(m[3]) != bool(re.search(r"(?m)^BREAKING[ -]CHANGE: \S", text)):
+        out.append("a breaking change needs both: ! after the type and a footer BREAKING CHANGE: what users must do")
     if m and m[1] == "revert" and not re.search(r"(?m)^Refs: \S", text):
         out.append("a revert needs a footer Refs: <commit>")
     return out

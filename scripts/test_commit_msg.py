@@ -33,7 +33,7 @@ class CommitMsg(unittest.TestCase):
         for text, why in (("add x", "<type>(<scope>)"), ("feature: x", "<type>(<scope>)"), ("feat:x", "<type>(<scope>)"), ("feat(): x", "<type>(<scope>)"),
                           ("lean-dev-flow 1.35.0：寫註解的規則", "<type>(<scope>)"), ("fix: Add x", "small letter"), ("fix: x.", "full stop"),
                           ("fix: " + "x" * 68, "73 characters"), ("fix: a\nb", "empty line"), ("fix: a\n\n" + "x " * 40, "line 3 has 79"),
-                          ("feat!: x", "BREAKING CHANGE"), ("revert: x", "Refs"), ("fix: a\n\nNote: " + "x " * 40 + "\n\nend", "line 3 has"), ("fix: 修正 x", "in English"), ("fix: a\n\n因為壞了", "in English")):
+                          ("feat!: x", "BREAKING CHANGE"), ("feat: x\n\nBREAKING CHANGE: use v2", "! after the type"), ("revert: x", "Refs"), ("fix: a\n\nNote: " + "x " * 40 + "\n\nend", "line 3 has"), ("fix: 修正 x", "in English"), ("fix: a\n\n因為壞了", "in English")):
             self.assertIn(why, self.say(text), text)
 
     def test_in_a_repository(self):
