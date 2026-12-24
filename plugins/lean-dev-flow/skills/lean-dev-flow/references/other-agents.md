@@ -20,7 +20,7 @@ $L rm 名稱
 
 | 這份 skill 說的 | Codex | 沒有對應工具時 |
 |---|---|---|
-| 派 `lean-dev-flow:implementer`、`:reviewer` | `spawn_agent`，`fork_turns: "none"`；派工訊息第一行寫「先讀 <外掛資料夾>/agents/implementer.md（或 reviewer.md），照它做」，後面貼 `lane.sh` 的區塊和簡報 | 自己照 `agents/implementer.md` 做完一段並提交；審查開一個新的對話，只給它 `agents/reviewer.md` 和 `lane.sh review` 的區塊 |
+| 派 `lean-dev-flow:implementer`、`:reviewer` | `spawn_agent`，`fork_turns: "none"`；派工訊息第一行寫「先讀 <外掛資料夾>/agents/implementer.md（或 reviewer.md），照它做；和區塊不同時照區塊」，後面貼 `lane.sh` 的區塊和簡報 | 自己照 `agents/implementer.md` 做完一段並提交；審查開一個新的對話，只給它 `agents/reviewer.md` 和 `lane.sh review` 的區塊 |
 | 用 SendMessage 交回意見 | `followup_task` | 在原來的對話接著修 |
 | 等背景工作的通知 | `wait_agent` 等代理；長指令不放背景，直接跑，等同一個指令結束（見「背景工作」） | 指令結束後背景程序還在就用 `scripts/bg.sh`，不在就直接跑 |
 | 用選項視窗問 | 直接在回覆裡問，附建議 | 同左 |
@@ -58,8 +58,8 @@ enabled = true
 沙箱裡每個指令有自己的行程空間，指令一結束，它放在背景的程序就被結束。所以：
 
 - `scripts/bg.sh run` 和 `wait` 分成兩個指令沒有用，`wait` 會說「it was killed」。長指令直接跑，等同一個指令結束。擋下等法的 hook 叫你改用 `bg.sh` 時也一樣。
-- `lane.sh review` 會說整套檢查在旁邊跑，其實已經被結束，它的 log 不算數，審查者不用附最後一行。檢查在 `lane.sh merge` 時才跑：直接跑、等它結束，不放背景。
-- 高風險審查的 `mutate.py` 直接跑，不經過 `bg.sh`，它最後每個檔印一行 `K of N caught`，加總後在報告第 4 行寫 `放錯 K/N`。
+- `lane.sh` 認得出自己在 Codex 裡（`CODEX_THREAD_ID`），印的指示已經照這裡改過：不放背景，整套檢查只在 `lane.sh merge` 時跑。照它印的做，和其他地方寫的不同時以它為準。
+- 高風險審查：`mutate.py` 最後每個檔印一行 `K of N caught`，加總後在報告第 4 行寫 `放錯 K/N`。
 
 ### 記憶體
 
@@ -69,7 +69,7 @@ enabled = true
 
 | 這份 skill 說的 | 為什麼 | 在 Codex |
 |---|---|---|
-| 一次最多等 4 分鐘、代理不跑超過 5 分鐘的指令 | Claude 的代理停 5 分鐘以上，整個脈絡重新付費 | OpenAI API 的快取約 30 分鐘（用 ChatGPT 帳號登入時是否相同，文件沒寫）：相關的測試和實跑可以直接跑到 30 分鐘。整套檢查仍然只由 `lane.sh merge` 跑 |
+| 一次最多等 4 分鐘、代理不跑超過 5 分鐘的指令 | Claude 的代理停 5 分鐘以上，整個脈絡重新付費 | OpenAI API 的快取約 30 分鐘（用 ChatGPT 帳號登入時是否相同，文件沒寫）：相關的測試和實跑可以直接跑到 30 分鐘，`lane.sh` 印的也是這個數字 |
 | 額度用到 75% 提醒、97% 停 | hook 讀 Claude 的 `/usage` | 沒有 hook：派代理前請使用者看 `/status`，同樣照 `額度到上限：` 那一行做 |
 | 審查代理用 `sonnet` | Claude 的模型名稱 | 不指定，用這次對話的模型 |
 

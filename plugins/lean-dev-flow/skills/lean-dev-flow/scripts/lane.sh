@@ -36,7 +36,7 @@ set -euo pipefail
 verdict= # how the check went. Only its own run sets this: there the reason to stop becomes the last line of its log
 die(){ if [ -n "$verdict" ]; then verdict="no result: $(printf %s "$*" | tr '\n' ' ')"; else echo "lane.sh: $*" >&2; fi; exit 1; }
 usage(){ sed -n -e '2s/^# *//p' -e '3,40{/^#   lane\.sh /s/^# *//p;}' "$0" >&2; exit 1; }
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P); references=${here%/*}/references
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P); references=${here%/*}/references; codex=${CODEX_THREAD_ID:+1} # in Codex: its sandbox ends what a command leaves in the background, and its prompt cache lasts longer (references/other-agents.md)
 gitbin=$(type -P git) || die "git is not installed"
 git(){ "$gitbin" "$@" 6<&- 7>&- 8>&- 9>&-; } # 8 and 9 hold our locks, 7 is the line to keeper(): what git leaves in the background (gc, a file system monitor) must not keep them
 common=$(cd "$(git rev-parse --git-common-dir)" && pwd -P) || die "not in a git repository"
@@ -145,7 +145,7 @@ new(){
   temp:     $root/$n/tmp (export TMPDIR to it, write to no shared temp folder)
   port:     $(cat "$root/$n/port")
   report:   $root/$n/report.md (write the hand-back here as well)
-  waiting:  $here/bg.sh run NAME COMMAND..., then $here/bg.sh wait NAME (returns when it ends, or after 110 s: wait again). No command of over 5 minutes, not the whole check, not the full smoke test (unless the brief is to change it): commit and hand back, they run beside the review or at the merge"
+  waiting:  $([ -n "$codex" ] && echo "run a long command directly and wait until it ends: what is left in the background is killed. No command of over 30 minutes" || echo "$here/bg.sh run NAME COMMAND..., then $here/bg.sh wait NAME (returns when it ends, or after 110 s: wait again). No command of over 5 minutes"), not the whole check, not the full smoke test (unless the brief is to change it): commit and hand back, they run $([ -n "$codex" ] || echo "beside the review or ")at the merge"
     [ -z "$plan" ] || echo "  done:     every item under 驗收題目 or Review Focus in $plan answered with a command and its result; what only the whole program running can show: name the step of the check that does, do not start it yourself"
     if [ -n "$lane_setup" ]; then echo "  setup:   ran in this worktree: $lane_setup"; else echo "  setup:   none (no lane_setup in dev.json)"; fi
     if [ -n "$lane_probe" ]; then echo "  probe:   passed: $lane_probe"; else echo "  probe:   none (no lane_probe in dev.json)"; fi
@@ -338,8 +338,8 @@ start_check(){ # starts the check of the lanes NAME=COMMIT ($2...) merged into t
     cd "$1" && BG_DIR=${log%/*} bash "$here/bg.sh" run "$id" bash "$here/lane.sh" merge --ahead "${@:2}" 9>&- > /dev/null )
 }
 alive(){ [ ! -e "${1%.log}.rc" ] && [ -e "$1" ] && ! (exec 8>> "$1"; lock 8) 2>/dev/null; } # does the check with log $1 still run?
-beside(){ # starts the check of the lanes NAME=COMMIT ($2...) for checkout $1, and prints its log. Exit 1: none, as no branch or a lane is checked out there
-  local b log rc=0; b=$(git -C "$1" symbolic-ref -q --short HEAD) && ! a_lane "$b" || return 1
+beside(){ # starts the check of the lanes NAME=COMMIT ($2...) for checkout $1, and prints its log. Exit 1: none, as no branch or a lane is checked out there, or in Codex
+  local b log rc=0; [ -z "$codex" ] && b=$(git -C "$1" symbolic-ref -q --short HEAD) && ! a_lane "$b" || return 1
   start_check "$@" || rc=$?; [ $rc = 0 ] || [ $rc = 10 ] || return 1
   echo "$log"
 }
@@ -380,7 +380,7 @@ ahead(){ # the check in a run of its own (start_check): the lanes NAME=COMMIT...
 }
 
 review(){
-  local n base last head plan high= to=$repo log= some= sent= lane_setup= go=() new= wait= f what tests
+  local one= plant bg n base last head plan high= to=$repo log= some= sent= lane_setup= go=() new= wait= f what tests
   if [ "${1:-}" = --plan ]; then # a plan before any lane: nothing to diff, a report folder of its own
     [ $# = 3 ] || usage; plan=$2 n=$3
     [[ $n =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || die "name $n: letters, digits, - and _ only"
@@ -398,7 +398,7 @@ review(){
     last=$(last_reviewed "$n"); head=$(tip "lane-$n"); f=$root/$n/review-${head:0:12}.md; [ -z "$(settings "$root/$n/tree" check 2>/dev/null; echo "$check")$(settings "$to" check 2>/dev/null; echo "$check")" ] || some=1
     if [ "$head" = "$(cat "$root/$n/base")" ]; then wait+=" $n"; elif [ "$last" != "$head" ]; then go+=("$n=$head") new=1; elif [[ $(counts "$f" 2>/dev/null) = "0 "* ]]; then go+=("$n=$head"); fi
   done
-  if [ -z "$new" ]; then :; elif [ -n "$wait" ]; then sent="lane.sh merge $* (not before each of them has a review that says so)"; elif [ -n "$some" ] && log=$(beside "$to" "${go[@]}"); then sent="lane.sh merge ${go[*]%%=*}"; fi
+  if [ -z "$new" ]; then :; elif [ -n "$wait" ]; then sent="lane.sh merge $* (not before each of them has a review that says so)"; elif [ -n "$some" ] && { log=$(beside "$to" "${go[@]}") || [ -n "$codex" ]; }; then one=1 sent="lane.sh merge ${go[*]%%=*}"; fi
   for n in "$@"; do
     [ -z "$high" ] || : > "$root/$n/high"; risky "$n"; base=$(cat "$root/$n/base"); last=$(last_reviewed "$n"); head=$(tip "lane-$n")
     [ "$head" != "$base" ] || { echo "lane $n: no commit yet, so no check starts. When it has one: lane.sh review $* again. If the others go in without it: review them without $n now"; continue; }
@@ -412,11 +412,11 @@ review(){
   check:    $(if [ -n "$log" ]; then echo "the whole check runs beside this review$([ ${#go[@]} = 1 ] || echo " (one for ${go[*]%%=*} merged together)"): do not wait for it, do not run it or start the whole program yourself. Add the last line of $log to your hand-back; a failure that this diff did not cause is no item"
     else echo "the whole check does not run now, but before this goes into the main branch: do not run it or start the whole program yourself"; fi)"
     [ ! -s "$root/$n/plan" ] || echo "  done:     every item under 驗收題目 or Review Focus in $(cat "$root/$n/plan") checked again"
-    [ ! -e "$root/$n/high" ] || echo "  verify:   high risk: plant 3 or more mistakes of your own in $(faster "$n" && echo "the program, where the tests that this diff moves, splits, merges, runs side by side or not each time are to notice them; of a step that needs containers, compare the checks one by one before and after: each counts as one of N, one that is still made as one of K" || echo "this diff"), without reading the implementer's list (BG_DIR=$(printf %q "$root/$n/tmp") $here/bg.sh run plant-${head:0:12} python3 ${here%/*}/templates/scripts/mutate.py LIST.json --at ${head:0:12}${lane_setup:+ --setup $(printf %q "$lane_setup")}, run in the worktree, the list in $root/$n/tmp: read the diff meanwhile, then BG_DIR=$(printf %q "$root/$n/tmp") $here/bg.sh wait plant-${head:0:12}; the same again while it says still running, and read its whole log: it shows only the end; it runs on its own copy of that commit, also while the implementer goes on in the worktree); line 4 of the report: 放錯 K/N (N planted, K caught); each one the tests did not catch is an item 應修 (a test is missing). 擋合併 is only for what the program itself does wrong"
-    [ -n "$log$wait" ] || sent+="${sent:+, or }lane.sh merge $n"
+    plant="python3 ${here%/*}/templates/scripts/mutate.py LIST.json --at ${head:0:12}${lane_setup:+ --setup $(printf %q "$lane_setup")}" bg="BG_DIR=$(printf %q "$root/$n/tmp") $here/bg.sh"; [ ! -e "$root/$n/high" ] || echo "  verify:   high risk: plant 3 or more mistakes of your own in $(faster "$n" && echo "the program, where the tests that this diff moves, splits, merges, runs side by side or not each time are to notice them; of a step that needs containers, compare the checks one by one before and after: each counts as one of N, one that is still made as one of K" || echo "this diff"), without reading the implementer's list ($([ -n "$codex" ] && echo "$plant, run in the worktree, the list in $root/$n/tmp, directly: wait until it ends" || echo "$bg run plant-${head:0:12} $plant, run in the worktree, the list in $root/$n/tmp: read the diff meanwhile, then $bg wait plant-${head:0:12}; the same again while it says still running, and read its whole log: it shows only the end"); it runs on its own copy of that commit, also while the implementer goes on in the worktree); line 4 of the report: 放錯 K/N (N planted, K caught); each one the tests did not catch is an item 應修 (a test is missing). 擋合併 is only for what the program itself does wrong"
+    [ -n "$one$wait" ] || sent+="${sent:+, or }lane.sh merge $n"
   done
   [ -z "$sent" ] || beside_plan "$to"
-  [ -z "$sent" ] || echo "Send the review now (not again where one of the same commit is under way), without waiting for a check. As soon as it says 擋合併 0 and 應修 0, in the background (timeout 3600000): $sent. 小問題 go into the next piece: one more commit here, and the whole check runs again"
+  [ -z "$sent" ] || echo "Send the review now (not again where one of the same commit is under way), without waiting for a check. As soon as it says 擋合併 0 and 應修 0, $([ -n "$codex" ] && echo "directly, and wait until it ends" || echo "in the background (timeout 3600000)"): $sent. 小問題 go into the next piece: one more commit here, and the whole check runs again"
   [ -n "$some" ] || echo "dev.json has no \"check\", so lane.sh merge will refuse. $example"
 }
 
@@ -498,8 +498,8 @@ merge(){
     for c in "${commits[@]}"; do n=${c#* }; echo "merged ${n% *} into $into (${c:0:9})${nocheck:+, without check: $nocheck}"; done; exit 0 ) || die "$into could not move to the merged result, nothing merged: $again"
   [ -z "${limit:-}" ] || [ "$limit" -le "$old" ] || echo "check_minutes in dev.json went from $old to $limit with this merge: tell the user"
   [ -z "${limit:-}" ] || [ "$was" = "$check" ] || echo "check in dev.json went from ${was:-none} to ${check:-none} with this merge: tell the user"
-  ! a_lane "$into" || ! log=$(beside "$main" "${into#lane-}=$at") \
-    || echo "the check of lane ${into#lane-} runs on its own, nobody waits for it: $log. With all lanes in: cd $(printf %q "$main") && lane.sh merge ${into#lane-}"
+  ! a_lane "$into" || ! { log=$(beside "$main" "${into#lane-}=$at") || [ -n "$codex" ]; } \
+    || echo "${log:+the check of lane ${into#lane-} runs on its own, nobody waits for it: $log. }With all lanes in: cd $(printf %q "$main") && lane.sh merge ${into#lane-}"
   a_lane "$into" || beside_plan "$repo"
   echo "next: lane.sh rm ${merged[*]}"; [ "${state:-}" != passed ] || slow || true
 }
