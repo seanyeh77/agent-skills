@@ -6,7 +6,9 @@
 #   lane.sh review --plan FILE NAME             prints the block for a review of a plan before any lane (read only), its report file
 #   lane.sh merge [--no-review WHY] [--no-check WHY] NAME...   merges them here together once each has a review that says 擋合併 0 and the check passed on exactly the merged files; it waits for that check, so run it in the background. Stopped halfway, the same command goes on where it was
 #   lane.sh status                              one line per lane with the next command, its check, files that two or more lanes change, merges without review or by hand, what piled up (old branches, build cache, programs left running); saved as status.md
-# A lane called task-3, or x-task-3-4, does these tasks of its plan: review and merge then print which others can start beside it.
+# A lane called task-3, or x-task-3-4, does these tasks of its plan: review, merge and status then print which groups of the list (plan_slice.py) can start now. A lane has one of the
+# places until its review says 擋合併 0 and 應修 0; one that waits for the user has none: write what for, one line, in <lane>/waiting. "lanes" in dev.json: places to begin with ("4"); the file places beside
+# the lanes: the number now. "plans": the plan files, with spaces between, the most important first.
 # --plan names the plan. It must have a section 驗收題目 or Review Focus (the questions the review will ask, written before the work) with
 # at least one item: every block then tells its agent to answer them, so the implementer and the reviewer get the same.
 # A review file is review-<first 12 characters of the commit reviewed>.md in the lane folder, and its first three lines are
@@ -193,10 +195,14 @@ overlap(){ # the files that two or more lanes change, and these lanes (exit 1 if
   local shared; shared=$(touched | awk -F '\t' '{ lanes[$1] = lanes[$1] " " $2; n[$1]++ } END { for (f in n) if (n[f] > 1) print f ":" lanes[f] }' | sort)
   [ -z "$shared" ] || { echo "$shared"; return 1; }
 }
-beside_plan(){ # prints which tasks of their plans can perhaps start beside the lanes NAME=COMMIT ($2...), from branch $1. A hint: when it fails it says nothing
-  local n; { for n in "${@:2}"; do cat "$root/${n%%=*}/plan" || true; done | sort -u | while IFS= read -r n; do
-    touched < /dev/null | python3 -I "$here/plan_slice.py" "$n" --next "$root" "$1" "${@:2}"; done; } 2>/dev/null || true
+beside_plan(){ # prints which groups of the plans ("plans" in dev.json of checkout $1, else those of the lanes) can start now, from the branch there. A hint: when it fails it says nothing, with $2 that it failed
+  ( plans= lanes= list=() all=(); settings "$1" plans lanes
+    for n in "$root"/*/base; do n=${n%/base}; n=${n##*/}; ! c=$(tip "lane-$n") || all+=("$n=$c"); done
+    if [ -n "$plans" ]; then read -r -a list <<< "$plans"; for n in "${!list[@]}"; do [[ ${list[$n]} = /* ]] || list[$n]=$1/${list[$n]}; [ -f "${list[$n]}" ] || echo "\"plans\" in dev.json: no file ${list[$n]}"; done
+    else while IFS= read -r n; do list+=("$n"); done < <(cat "$root"/*/plan | sort -u); [ ${#list[@]} -gt 0 ] || exit 0; fi
+    touched < /dev/null | python3 -I "$here/plan_slice.py" "${list[@]}" --next "$root" "$(git -C "$1" symbolic-ref -q --short HEAD || git -C "$1" rev-parse --short=12 HEAD)" "$(cat "$root/places" || echo "${lanes:-4}")" "$1" ${all[@]+"${all[@]}"} ) 2>/dev/null || [ -z "${2:-}" ] || echo "算不出現在能開哪一段：跑 plan_slice.py 看原因，或看 $root/places 是不是數字"
 }
+failed_reviews(){ local f c k=0; for f in "$root/$1"/review-*.md; do ! c=$(counts "$f" 2>/dev/null) || [[ $c == "0 0 "* ]] || k=$((k+1)); done; echo $k; } # how many reviews of lane $1 left something to mend
 last_reviewed(){ # the newest commit of lane $1 that has a review file, else its base
   local n=$1 f sha best count=-1 c; best=$(cat "$root/$n/base")
   for f in "$root/$n"/review-*.md; do
@@ -374,7 +380,7 @@ ahead(){ # the check in a run of its own (start_check): the lanes NAME=COMMIT...
 }
 
 review(){
-  local n base last head plan high= to=$repo log= some= sent= lane_setup= pairs=() go=() new= wait= f what tests
+  local n base last head plan high= to=$repo log= some= sent= lane_setup= go=() new= wait= f what tests
   if [ "${1:-}" = --plan ]; then # a plan before any lane: nothing to diff, a report folder of its own
     [ $# = 3 ] || usage; plan=$2 n=$3
     [[ $n =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || die "name $n: letters, digits, - and _ only"
@@ -397,19 +403,19 @@ review(){
     [ -z "$high" ] || : > "$root/$n/high"; risky "$n"; base=$(cat "$root/$n/base"); last=$(last_reviewed "$n"); head=$(tip "lane-$n")
     [ "$head" != "$base" ] || { echo "lane $n: no commit yet, so no check starts. When it has one: lane.sh review $* again. If the others go in without it: review them without $n now"; continue; }
     [ "$last" != "$head" ] || { echo "lane $n: nothing new since the review of ${head:0:12}"; continue; }
-    what="a fix: review only this diff and the callers it touches"; f=$root/$n/review-${last:0:12}.md; [ -e "$root/$n/high" ] || [[ $(counts "$f" 2>/dev/null) != "0 "* ]] || ! only_tests "$tests" "$last" "$head" \
+    : > "$root/$n/handed"; what="a fix: review only this diff and the callers it touches"; f=$root/$n/review-${last:0:12}.md; [ -e "$root/$n/high" ] || [[ $(counts "$f" 2>/dev/null) != "0 "* ]] || ! only_tests "$tests" "$last" "$head" \
       || what="a fix of tests alone: is each item of $f done, would its test fail on that mistake? Another test that is missing is a 小問題 now"
     echo "review lane $n (read only: change nothing in it)
   worktree: $root/$n/tree
   diff:     git -C $root/$n/tree diff ${last:0:12}..${head:0:12}$([ "$last" = "$base" ] || echo "   ($what)")
-  report:   $root/$n/review-${head:0:12}.md (first three lines, one per line: 擋合併 N, 應修 N, 小問題 N; lane.sh merge reads them)
+  report:   $root/$n/review-${head:0:12}.md (first three lines, one per line: 擋合併 N, 應修 N, 小問題 N; lane.sh merge reads them)$(case $(failed_reviews "$n") in (0|1) ;; (2) printf '\n  round:    3, the last one: only what the last review left. Still 擋合併 or 應修 then: the user is asked' ;; (*) printf '\n  round:    more than 3: only with an answer of the user' ;; esac)
   check:    $(if [ -n "$log" ]; then echo "the whole check runs beside this review$([ ${#go[@]} = 1 ] || echo " (one for ${go[*]%%=*} merged together)"): do not wait for it, do not run it or start the whole program yourself. Add the last line of $log to your hand-back; a failure that this diff did not cause is no item"
     else echo "the whole check does not run now, but before this goes into the main branch: do not run it or start the whole program yourself"; fi)"
     [ ! -s "$root/$n/plan" ] || echo "  done:     every item under 驗收題目 or Review Focus in $(cat "$root/$n/plan") checked again"
     [ ! -e "$root/$n/high" ] || echo "  verify:   high risk: plant 3 or more mistakes of your own in $(faster "$n" && echo "the program, where the tests that this diff moves, splits, merges, runs side by side or not each time are to notice them; of a step that needs containers, compare the checks one by one before and after: each counts as one of N, one that is still made as one of K" || echo "this diff"), without reading the implementer's list (BG_DIR=$(printf %q "$root/$n/tmp") $here/bg.sh run plant-${head:0:12} python3 ${here%/*}/templates/scripts/mutate.py LIST.json --at ${head:0:12}${lane_setup:+ --setup $(printf %q "$lane_setup")}, run in the worktree, the list in $root/$n/tmp: read the diff meanwhile, then BG_DIR=$(printf %q "$root/$n/tmp") $here/bg.sh wait plant-${head:0:12}; the same again while it says still running, and read its whole log: it shows only the end; it runs on its own copy of that commit, also while the implementer goes on in the worktree); line 4 of the report: 放錯 K/N (N planted, K caught); each one the tests did not catch is an item 應修 (a test is missing). 擋合併 is only for what the program itself does wrong"
-    [ -n "$log$wait" ] || sent+="${sent:+, or }lane.sh merge $n"; pairs+=("$n=$head")
+    [ -n "$log$wait" ] || sent+="${sent:+, or }lane.sh merge $n"
   done
-  [ -z "$sent" ] || beside_plan "$(git -C "$to" symbolic-ref -q --short HEAD || git -C "$to" rev-parse --short=12 HEAD)" "${pairs[@]}"
+  [ -z "$sent" ] || beside_plan "$to"
   [ -z "$sent" ] || echo "Send the review now (not again where one of the same commit is under way), without waiting for a check. As soon as it says 擋合併 0 and 應修 0, in the background (timeout 3600000): $sent. 小問題 go into the next piece: one more commit here, and the whole check runs again"
   [ -n "$some" ] || echo "dev.json has no \"check\", so lane.sh merge will refuse. $example"
 }
@@ -470,7 +476,7 @@ merge(){
     case $rc in 0) ran=$start ;; 10) ran= ;; *) die "the check could not be started, nothing merged" ;; esac
     echo "waiting for the check: $check. Its log: $log. When this command is stopped, the same one finds it again: $again"
     for c in "${commits[@]}"; do c=${c#* }; echo "  what builds on lane ${c% *} can start now: lane.sh new --plan FILE ${c#* } NAME"; done
-    beside_plan "$into" "${pairs[@]}"
+    beside_plan "$repo"
     now=$start; while alive "$log"; do
       c=$(tail -n 1 "$log") || c=; [ "$c" = "$said" ] || { said=$c; echo "  $c"; }
       sleep "$tick"; unchanged; c=$(tip "$into") || c=; [ "$c" = "$now" ] || { now=$c moved=$((moved + 1)); }
@@ -494,6 +500,7 @@ merge(){
   [ -z "${limit:-}" ] || [ "$was" = "$check" ] || echo "check in dev.json went from ${was:-none} to ${check:-none} with this merge: tell the user"
   ! a_lane "$into" || ! log=$(beside "$main" "${into#lane-}=$at") \
     || echo "the check of lane ${into#lane-} runs on its own, nobody waits for it: $log. With all lanes in: cd $(printf %q "$main") && lane.sh merge ${into#lane-}"
+  a_lane "$into" || beside_plan "$repo"
   echo "next: lane.sh rm ${merged[*]}"; [ "${state:-}" != passed ] || slow || true
 }
 
@@ -556,10 +563,11 @@ status(){
       if [ "$ahead" = 0 ]; then state="no commit yet"
       elif git merge-base --is-ancestor "$head" HEAD; then state="merged: lane.sh rm $n"
       elif [ -s "$f" ] && c=$(counts "$f"); then
-        if [ "${c%% *}" = 0 ]; then state="reviewed, 擋合併 0: lane.sh merge $n"; else state="擋合併 ${c%% *}: back to its agent, then lane.sh review $n"; fi
+        if [ "${c%% *}" = 0 ]; then state="reviewed, 擋合併 0: lane.sh merge $n"; elif [ "$(failed_reviews "$n")" -gt 2 ]; then state="擋合併 ${c%% *} after 3 rounds: ask the user"; else state="擋合併 ${c%% *}: back to its agent, then lane.sh review $n"; fi
       elif c=$(collected "$n" "$head"); then state="collects $c, each reviewed: lane.sh merge $n"
       else state="needs review: lane.sh review $n"; fi
       [ -z "$(git -C "$tree" status --porcelain --untracked-files=normal)" ] || state="$state; uncommitted work"
+      [ ! -s "$root/$n/waiting" ] || state="等你：$(head -n 1 "$root/$n/waiting") (answered: rm $(printf %q "$root/$n/waiting")); $state"
       printf '%-16s %s %2d commit(s)  %s\n' "$n" "${head:0:9}" "$ahead" "$state"
       log=; for c in "$root"/*/check-*.log; do ! grep -q "${head:0:12}" "$c" 2>/dev/null || [ "$log" -nt "$c" ] || log=$c; done
       c=; [ -z "$log" ] || c=$(tail -n 1 "$log"); case $c in ""|passed*|"failed: "*|"no result: "*) ;; *) alive "$log" || c="cut off, lane.sh merge $n runs it again: $c" ;; esac
@@ -568,6 +576,7 @@ status(){
       [ ! -s "$root/$n/report.md" ] || echo "    report: $root/$n/report.md"
     done
     c=$(overlap) || { echo "changed by two or more lanes:"; printf '%s\n' "$c" | sed 's/^/  /'; }
+    beside_plan "$main" say
     [ ! -s "$root/unreviewed.log" ] || { echo "merged without review:"; sed 's/^/  /' "$root/unreviewed.log"; }
     hands
     c=$(debt) || c="$c (the rest could not be looked at)"; [ -z "$c" ] || { echo "piled up:"; printf '%s\n' "$c" | sed 's/^/  /'; }

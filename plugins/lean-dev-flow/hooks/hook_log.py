@@ -22,9 +22,7 @@ def kind(out):
     h = d.get("hookSpecificOutput") or {}
     if h.get("permissionDecision") == "deny":
         return "deny"
-    if h.get("additionalContext") or d.get("systemMessage"):
-        return "say"
-    return None
+    return "say" if h.get("additionalContext") or d.get("systemMessage") else None
 
 
 def note(hook, what, session):

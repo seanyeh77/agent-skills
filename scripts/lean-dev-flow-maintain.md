@@ -48,8 +48,7 @@ git log --no-merges --format= --name-only <開工前的 commit>..HEAD | sort | u
 | tools | 前景指令在跑 | 能不能放背景、拆開或變快；哪個指令最久，看 nobody wrote 下面的清單 |
 | background | 沒事做，在等背景工作 | 有沒有可以同時做的事 |
 | user, after a question | 停在問題上等使用者 | 能不能在工作開始前先問 |
-| nobody wrote | 沒有任何模型在寫，只剩指令或背景工作在跑，佔扣掉使用者後的比例（一次回答超過 20 分鐘算使用者不在） | 目標 25%。下面列出時間花在哪些指令，從第一個指令開始縮短（nothing ran 是額度用完或等代理啟動，不是指令）（`faster-checks.md`）；同一時間有沒有別的段可以寫 |
-| context | 有幾次回答時對話內容超過 15 萬 token | 讀檔能不能交給代理 |
+| nobody wrote | 沒有任何模型在寫，只剩指令或背景工作在跑，佔扣掉使用者後的比例（一次回答超過 20 分鐘算使用者不在） | 下面列出時間花在哪些指令，從第一個指令開始縮短（nothing ran 是額度用完或等代理啟動，不是指令）（`faster-checks.md`）；同一時間有沒有別的段可以寫 |
 | at once | 代理同時進行的程度，1.0 是完全排隊 | 有沒有互不依賴卻排隊的工作 |
 | reviews of the same file、同一個檔案 3 個以上的 commit | 同一個地方一直重做 | 回到設計，拿掉一直出錯的那個判斷 |
 

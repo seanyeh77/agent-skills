@@ -43,7 +43,7 @@ cck trigger install --plugins-from seanyeh77-skills   # 查看用 cck trigger st
 
 `lean-dev-flow` 另外裝了幾個 hook，都只讀寫本機的檔案，不對外傳送，需要 `python3`，沒有就不動作。每個都可以用環境變數設 `off` 關閉：
 
-- 開始或 `/clear` 時，載入的 skill 若比本機的另一份舊，印一行說明怎麼更新。在環境變數 `LEAN_DEV_FLOW_SOURCE` 填這個 repo 的 clone 路徑，也會和它的 `origin/main` 比；設 `off` 可關閉。本機還沒有任何一份新版時，它不會知道，所以沒設定過這個 marketplace 的自動更新時，也會提醒一次（每台機器一次，記在 `~/.claude/lean-dev-flow-auto-update-said`；自己關掉的不提醒）。
+- 開始或 `/clear` 時，載入的 skill 若比本機的另一份舊，印一行說明（`LEAN_DEV_FLOW_SOURCE`）。它不找本機還沒有的新版，那由 `all` 做。
 - 擋下不會結束的等法（`LEAN_DEV_FLOW_WAIT`）。
 - 外掛的代理交回超過 1500 字、沒有報告檔、缺題或報告沒提到 lane 的決定檔時退回，最多兩次（`LEAN_DEV_FLOW_HANDBACK`；只在 auto 模式有作用）。
 - 派代理前檢查：額度九成以上照計畫裡「額度到上限：繼續／關鍵路徑／等重置」那一行做（沒寫就不派新的實作代理，用滿一律不派），外掛代理的簡報要有 `lane.sh` 的區塊（`LEAN_DEV_FLOW_DISPATCH`）。額度是派實作代理前跑 `claude -p /usage` 讀的（約 4 秒，和對話裡的 `/usage` 同一份數字）。

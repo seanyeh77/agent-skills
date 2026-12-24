@@ -117,13 +117,10 @@ class Agents(unittest.TestCase):
                 return subprocess.run([sys.executable, SCRIPT, d + "/t.jsonl", *args], cwd=d, capture_output=True, text=True, check=True).stdout
             out = stats()
             self.assertIn("agents: 3, 11:00 of work", out)
-            self.assertIn("\nread from the cache: 0.20M by this conversation, 0.00M by its agents\n", out)
-            self.assertIn("context at the first answer: 1011", out)
-            self.assertIn("1 of 2 answers above 150k", out)
             self.assertRegex(out, r"(?m)^nobody wrote 2:00 .*\nnot read: agent-4.jsonl .*; what it wrote counts as time in which nobody wrote$")
             last = out.splitlines()[-1]
             self.assertTrue(last.startswith("dev-flow-log: wall 30:00 = model "), last)
-            for part in ("agents 3", "cache read 0.20M", "nobody wrote 2:00 (7%), most: 2:00 nothing ran; agents not read: 1"):
+            for part in ("agents 3", "nobody wrote 2:00 (7%), most: 2:00 nothing ran; agents not read: 1"):
                 self.assertIn(part, last)
             self.assertNotIn("per task", last)
 
@@ -319,16 +316,6 @@ class WhatRan(unittest.TestCase):
         top = [("7:00", "c42"), ("6:00", "c35"), ("5:00", "c28"), ("4:00", "c21"), ("3:00", "c14")]
         self.items([*top, ("3:00", "2 others")], main(7))
         self.items([*top[2:], ("2:00", "c7"), ("1:00", "c0")], main(5))
-
-    def test_the_goal_of_a_quarter(self):
-        def main(minutes):      # of 40 minutes without the user
-            return [ev(0, "user", "go"), call(1, "a", description="check"), result(1 + minutes, "a"), ev(26, "assistant", text("so far")), ev(40, "assistant", text("ok"))]
-        above = "\n  above 25%%, %s less would reach it: commands ran in %s (make them shorter, or write while they run), nothing in %s\n"
-        self.assertIn(above % ("13:20", "20:00", "0:00"), run(main(20)))      # then 6:40 of 26:40
-        self.assertIn(above % ("1:20", "11:00", "0:00"), run(main(11)))
-        self.assertNotIn("above", run(main(10)))
-        waited = [ev(0, "user", "go"), ev(1, "assistant", text("An agent is on it.")), ev(21, "user", "<task-notification>")]
-        self.assertIn(above % ("19:40", "0:00", "20:00"), run(waited))        # no command can give that
 
     def test_the_name_of_a_command_without_a_description(self):
         for command, want in (("cd /a/b c.txt", "cd b c.txt"), ("cd /a/b && export X=/c/d; python3 /e/f/check.py\n  --all 'x/y z'", "python3 check.py --all 'y z'"),

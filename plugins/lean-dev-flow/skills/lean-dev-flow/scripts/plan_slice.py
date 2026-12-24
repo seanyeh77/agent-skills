@@ -1,33 +1,32 @@
 #!/usr/bin/env python3
-"""Cuts plans into waves of tasks for agents by what each task needs and the files it changes, not by feel.
+"""Cuts plans into one list of groups, one agent each, by what each task needs and the files it changes, not by feel.
 
     plan_slice.py PLAN.md... [--max 3] [--out DIR]
 
-Reads every "### Task N" section, the backticked paths on its Create:, Modify: and Test: lines (under **Files:**), and its
-line "- Needs: Task 3, api#18" (or 需要：): the tasks whose result it cannot do without, api#18 being Task 18 of the one
-given plan with "api" in its file name; "none" or 無 when there is none. Give all plans of the project at once.
-It also reads the tasks named on the line "- Consumes:" (Task 3, Task 3、4, Task 3–5, api#18), so that a need written there
-is not forgotten on the Needs line: a task with no Needs line waits for them; a task with one must wait for each (itself
-or through others) or name it in a note there, as in "- Needs: Task 1 (Task 6: a stand-in will do)", else nothing is cut.
-Notes in brackets are dropped; a short path after a full one (`src/x.ts` after `packages/a/package.json`) is taken as inside
-the same package; `{a,b}` is expanded.
-A task that ends in something that runs says so: "- 實跑：`command` → what it prints" (or Real run:), the real program, not a test. Without one in the first wave nothing is cut.
-Prints the files that two or more tasks change (create or modify), the tasks with no Files or no Needs line, the longest
-chain (the tasks that can only be done one after another), then waves: a task goes in a later wave than the tasks it
-needs and than every earlier task it shares a file with (a folder counts as every file in it); a task with no Files waits
-for all before it in its plan and holds up all after it. Only the tasks of one wave can be done at the same time. Each
-wave is cut into groups of at most --max tasks of one plan, one per agent, with the tasks each group waits for.
---out DIR writes one file per group (wave-1-group-1.md, ...): its plan up to the first task, then the group's tasks.
-Exit code 1 when a plan has no tasks, a Needs line cannot be read, names no task or goes round in a circle, a task
-uses a task it does not wait for, or the first wave has no real run.
+Give all plans of the project at once, the most important first. Reads every "### Task N" section: the backticked paths on its Create:, Modify:
+and Test: lines (under **Files:**; {a,b} is expanded, a short path after a full one is taken as inside the same package) and its line
+"- Needs: Task 3, api#18" (or 需要：), the tasks whose result it cannot do without, api#18 being Task 18 of the one given plan with "api" in its
+file name; "none" or 無 when there is none. Notes in brackets are dropped. The line "- Consumes:" is read too: a task with no Needs line waits
+for the tasks named there; one with Needs must wait for each or name it in a note, as in "- Needs: Task 1 (Task 6: a stand-in will do)", else nothing is cut.
+  - 等：<what>                     in a task: it cannot begin before something outside the plans is there (a decision, a release); delete it then
+  - 實跑：`command` → <prints>    in a task: it ends in the real program (or Real run:). Nothing is cut when no group that can start at once has one
+Lines before the first task: 能用：<name>，Task 1–6 (a thing the user can try; one line each, the first wanted first), 第一版：Task 7、8 (what the
+first usable version needs), 已完成：Task 1–3 (left out).
+Tasks that wait for each other (a need, or the same file) share a group, at most --max of one plan; unrelated tasks do not. Not mixed: the
+first version with the rest, two usable things, a task with 等. Order: the first version, the plans as given, the usable things as written,
+then what the longest chain hangs on. A free place takes the first group that can start: lane.sh review, merge and status say which.
+--out DIR writes one file per group (01-task-7-8.md, ...): its plan up to the first task, then the group's tasks.
+Exit code 1 when a plan has no tasks, a line cannot be read, names no task or goes round in a circle, or a task uses one it does not wait for.
 """
-import argparse, glob, os, re, shlex, sys
+import argparse, contextlib, glob, os, re, shlex, subprocess, sys
 
 TASK = re.compile(r"(?m)^###\s+Task\s+([0-9A-Za-z_]+(?:\.\d+)*|\S).*$")   # 11a or "one" is read too: tasks() stops at it
 FILES = re.compile(r"(?m)^\s*[-*]\s*(Create|Modify|Test)\s*:(.*)$")
 LINE = re.compile(r"(?m)^([ \t]*)[-*]\s*\**(Needs|需要|Consumes)\**\s*[:：](.*(?:\n(?!\1[-*]\s|#|\*\*|\s*$).*)*)")   # up to the next item, heading or empty line
 REF = re.compile(r"Task\s*(\d+(?:\s*[、,，]\s*[1-9]\d*(?![\d.#]))*)(?:\s*[–—-]\s*(\d+))?|([\w.-]+)#(\d+)")   # not the 05 of "Task 3、05 的 x"
 RUN = re.compile(r"(?m)^\s*[-*]\s*\**(?:實跑|Real run)\**\s*[:：]\**\s*`[^`\n]+`[^\n]*?(?:→|->)[ \t]*\S")
+HOLD = re.compile(r"(?m)^\s*[-*]\s*\**等\**\s*[:：]\**\s*(\S.*)$")
+HEAD = r"(?m)^\s*(?:[-*]\s*)?\**%s\**\s*[:：]\**(.*)$"
 FENCE = re.compile(r"(?ms)^\s*(```|~~~).*?^\s*\1")   # an example in a block of code says nothing about this plan
 NOTE = re.compile(r"[（(][^（）()]*[）)]")
 
@@ -38,10 +37,6 @@ def braces(p):
     if not m:
         return [p]
     return [q for part in m[1].split(",") for q in braces(p[:m.start()] + part.strip() + p[m.end():])]
-
-
-def pathlike(p):
-    return not re.search(r"[\s=]", p) and ("/" in p or bool(re.search(r"\.[A-Za-z0-9]+$", p)))
 
 
 INSIDE = ("src", "test", "tests", "__tests__", "lib", "scripts", "bin")   # folders a short path starts with
@@ -75,7 +70,7 @@ def files_of(body):
         for raw in re.findall(r"`([^`]+)`", bare(line)):
             raw = re.sub(r":[\d,-]+$", "", raw.strip())
             raw = raw[2:] if raw.startswith("./") else raw
-            if not pathlike(raw):
+            if re.search(r"[\s=]", raw) or "/" not in raw and not re.search(r"\.[A-Za-z0-9]+$", raw):   # no path
                 continue
             for p in braces(raw):
                 q = resolve(p, full)
@@ -89,8 +84,6 @@ def files_of(body):
 def tasks(text):
     """(text before the first task, [(name, text, {path: kind}, has a Files line)])."""
     found = list(TASK.finditer(text))
-    if not found:
-        return text, []
     out = []
     names = [m[1] for m in found]
     if len(set(names)) < len(names) or not all(n.isdigit() for n in names):
@@ -100,7 +93,7 @@ def tasks(text):
         after = re.compile(r"(?m)^#{1,3}\s").search(text, m.end(), end)   # a heading that is not part of the task
         body = text[m.start():after.start() if after else end]
         out.append(("Task " + m[1], body.rstrip() + "\n", files_of(body), bool(FILES.search(body))))
-    return text[:found[0].start()], out
+    return text[:found[0].start()] if found else text, out
 
 
 def overlap(xs, ys):
@@ -153,11 +146,11 @@ def way(waits, a, b):
                 paths.append(path + [n])
 
 
-def order(items, needs):
+def order(items, needs, strict=True):
     """{task: the tasks it waits for}: what it needs, and the earlier tasks it shares files with unless they wait for it."""
     waits = {t["name"]: set(needs[t["name"]]) for t in items}
     for name in waits:
-        for n in waits[name] - set(waits):
+        for n in waits[name] - set(waits) if strict else ():
             sys.exit("%s needs %s (Needs, or Consumes without a Needs line), which is in none of these plans" % (name, n))
     circles = {frozenset(w): " > ".join(reversed(w)) for w in (way(waits, n, n) for n in reversed(list(waits))) if w}   # named from its first task
     if circles:
@@ -171,32 +164,139 @@ def order(items, needs):
     return waits
 
 
-def beside(path, root, branch, waiting, touched):
-    """For lane.sh: a hint which tasks of plan PATH can start now, beside the lanes WAITING (NAME=COMMIT) for BRANCH. ROOT is the folder of the
-    lanes, TOUCHED the files they changed. The name of a lane says which tasks it does: task-3, or x-task-3-4 for two."""
-    numbers = lambda lane: set(re.findall(r"\d+", (re.search(r"(?:^|-)task-\d+(-\d+)*$", lane) or [""])[0]))
-    found = tasks(open(path, encoding="utf-8").read())[1]
-    lanes = [p.split("/")[-2] for p in glob.glob(glob.escape(root) + "/*/base")]
-    ours = sorted(p.split("/")[-2] for p in glob.glob(glob.escape(root) + "/*/plan") if open(p, encoding="utf-8").read().strip() == path)
-    log = open(root + "/merges.log", encoding="utf-8") if os.path.exists(root + "/merges.log") else []
-    merged = set().union(*(numbers(line.split()[2]) for line in log if line.rstrip("\n").split(" ", 5)[5:] == [path]))
-    bases = [(branch, merged)] + [(w.split("=")[1][:12], merged | numbers(w.split("=")[0])) for w in waiting if w.split("=")[0] in ours]
-    taken, can = merged.union(*map(numbers, lanes)), []
-    for name, body, files, _ in found:
-        try:
-            n, needs = name.split()[1], needs_of(body, "Task ", ["Task "])
-        except SystemExit:   # a line it cannot read, or a task of another plan: only this task is left out
+def cut(items, waits, done, most):
+    """The list: [[name]], first the most wanted. A group begins with a task that waits only for DONE and groups before it; then comes what waits
+    for one of the group (in a plan with 能用: with what that one still needs itself). So no two groups wait for each other. What can never begin is left out."""
+    at, seen, out, done = {t["name"]: t for t in items}, {}, [], set(done)
+    behind = {n: [m for m in at if n in waits[m]] for n in at}
+    def rank(n):   # as wanted as what waits for it, and how long a chain does
+        if n not in seen:
+            t, later = at[n], [(m, rank(m)) for m in behind[n] if m not in done]
+            seen[n] = (min([t["late"]] + [r[0] for _, r in later]), t["order"], min([t["use"]] + [r[2] for m, r in later if at[m]["plan"] == t["plan"]]),
+                       -1 + min([0] + [r[3] for _, r in later]), list(at).index(n))
+        return seen[n]
+    def bring(n, group):   # n after all it still waits for, or None when that is something else
+        got = []
+        for m in [*sorted(m for m in waits[n] if m not in done and m not in group), n]:
+            if m not in at or at[m]["hold"] or rank(m)[:3] != rank(group[0])[:3]:
+                return None
+            more = bring(m, group + got) if m != n else [n]
+            if more is None:
+                return None
+            got += more
+        return got
+    while True:
+        free = [n for n in at if n not in done and waits[n] <= done]
+        if not free:
+            for n in seen:
+                at[n]["late"] = seen[n][0]   # what the first version needs is of it
+            return out
+        group = [min(free, key=rank)]
+        while not at[group[0]]["hold"]:
+            more = [b for n in at if n not in done and n not in group and waits[n] & set(group) for b in [bring(n, group)] if b and len(group) + len(b) <= most and (len(b) == 1 or at[n]["things"])]
+            if not more:
+                break
+            group += min(more, key=lambda b: (len(b), rank(b[-1])))
+        out.append(group)
+        done |= set(group)
+
+
+def load(paths, strict=True):
+    """(labels, {label: text before the first task}, items, needs, uses, said, done). Not STRICT (a hint): a line it cannot read only keeps its task back."""
+    stems = [os.path.splitext(os.path.basename(p))[0] for p in paths]
+    same = next((i for i, c in enumerate(zip(*stems)) if len(set(c)) > 1), 0)   # 2026-01-01-app-06-api, ...-07-web: 06-api, 07-web
+    start = len(re.sub(r"[^-_.]*$", "", stems[0][:same]))
+    labels = ["Task "] if len(stems) == 1 else [s[start:] + "#" for s in stems]
+    if len(set(labels)) < len(labels):
+        sys.exit("two plans with the same file name")
+    heads, items, needs, uses, said, done = {}, [], {}, {}, {}, set()
+    for i, (path, label) in enumerate(zip(paths, labels)):
+        with open(path, encoding="utf-8") as f:
+            heads[label], found = tasks(f.read())
+        if not found and strict:
+            sys.exit("%s: no \"### Task N\" sections" % path)
+        head, known = FENCE.sub("", heads[label]), {label + t[0].split()[1] for t in found}
+        first, ready, *things = [named(" ".join(re.findall(HEAD % k, head)), label, labels) for k in ("第一版", "已完成")] + [named(x, label, labels) for x in re.findall(HEAD % "能用", head)]
+        wrong = [n for n in set().union(first, ready, *things) if n.startswith(label) and n not in known]
+        if strict and (wrong or not all(things) or not first and re.search(HEAD % "第一版", head)):
+            sys.exit("%s: 能用, 第一版 or 已完成 names no task of it: %s" % (path, ", ".join(sorted(wrong)) or "write Task 3, Task 3、4 or Task 3–5"))
+        done |= ready
+        for name, body, files, has in found:
+            name, lines, clean = label + name.split()[1], LINE.findall(body), FENCE.sub("", body)
+            hold = HOLD.search(clean)
+            items.append({"name": name, "plan": label, "order": i, "path": path, "body": body, "files": files if has else {}, "run": bool(RUN.search(clean)), "hold": hold and hold[1].strip(),
+                          "late": name not in first, "things": len(things), "use": next((k for k, x in enumerate(things) if name in x), len(things))})
+            try:
+                needs[name] = needs_of(body, label, labels)
+            except SystemExit:
+                if strict:
+                    raise
+                needs[name] = {"?"}
+            uses[name] = named(" ".join(l for _, k, l in lines if k == "Consumes"), label, labels) - {name}
+            said[name] = named(" ".join(l for _, k, l in lines if k != "Consumes"), label, labels)
+    return labels, heads, items, needs, uses, said, done
+
+
+def beside(paths, root, branch, places, here, lanes, touched, most):
+    """For lane.sh: prints the first groups that can start now. ROOT: the folder of the lanes; HERE: this checkout; LANES: {name: commit} of all there are; TOUCHED: [(file,
+    lane)]. The name of a lane says which tasks of its plan it does: task-3, or x-task-3-4 for two."""
+    def read(*path):
+        with contextlib.suppress(OSError), open(os.path.join(root, *path), encoding="utf-8") as f:
+            return f.read().strip()
+        return ""
+    git = lambda *a: subprocess.run(["git", "-C", here, *a], capture_output=True, text=True, check=True).stdout
+    trees = sorted(map(os.path.realpath, re.findall(r"(?m)^worktree (.*)$", git("worktree", "list", "--porcelain"))), key=len, reverse=True)   # one can be in another
+    tops = re.compile("(%s/[^/]+/tree|%s)/" % (re.escape(os.path.realpath(root)), "|".join(map(re.escape, trees))))
+    def key(path):   # the same plan in another worktree is the same plan
+        m = tops.match(os.path.realpath(path))
+        return os.path.realpath(path)[m.end() if m else 0:]
+    paths = {key(p): p for p in paths if os.path.isfile(p) and tasks(open(p, encoding="utf-8").read())[1]}
+    if not paths:
+        return
+    labels, _, items, needs, uses, _, done = load(list(paths.values()), False)
+    waits, label = order(items, {n: uses[n] if needs[n] is None else needs[n] for n in needs}, False), dict(zip(paths, labels))
+    def does(lane, path):
+        return {label[key(path)] + n for n in re.findall(r"\d+", (re.search(r"(?:^|-)task-\d+(-\d+)*$", lane) or [""])[0])} if key(path) in label else set()
+    log = [line.split(" ", 5) for line in read("merges.log").splitlines()]
+    here_in = set(git("rev-list", branch).split())
+    done = done.union(*(does(x[2], x[5]) for x in log if len(x) == 6 and x[1] in here_in))
+    away = set().union(*(does(x[2], x[5]) for x in log if len(x) == 6)) - done   # merged, but into another branch: not here yet
+    lanes = {n: c for n, c in lanes.items() if [n, c[:12]] not in [x[2:4] for x in log]}
+    mine = {n: does(n, read(n, "plan")) - done for n in lanes}
+    owner = {t: n for n in lanes for t in mine[n]}
+    seen = {n: any(map(os.path.getsize, glob.glob(glob.escape(root + "/" + n) + "/review-*.md"))) for n in lanes}
+    passed = {n for n, c in lanes.items() if re.match(r"擋合併[:：]? *0+ *\n應修[:：]? *0+ *(\n|$)", read(n, "review-%s.md" % c[:12])) and (not os.path.exists("%s/%s/high" % (root, n)) or re.match(r"(?:.*\n){3}放錯[:：]? *\d+/0*([3-9]|[1-9]\d+) *(\n|$)", read(n, "review-%s.md" % c[:12])))}
+    changes = {n: [f for f, l in touched if l == n] + [f for t in items if t["name"] in mine[n] for f in t["files"]] for n in lanes}
+    def under(ts):   # the lanes with what these tasks wait for, directly or not
+        found, todo = set(), [t for n in ts for t in waits.get(n, ()) if t not in ts]
+        while todo:
+            lane = owner.get(todo.pop())
+            if lane and lane not in found:
+                found.add(lane)
+                todo += [t for n in mine[lane] for t in waits.get(n, ())]
+        return found
+    at, can, stay = {t["name"]: t for t in items}, [], []
+    plain = [re.sub(r"[^A-Za-z0-9]+", "-", l).strip("-") for l in labels]
+    prefix = {l: "" if len(labels) == 1 else (p if p and plain.count(p) == 1 else "p%d" % i) + "-" for i, (l, p) in enumerate(zip(labels, plain), 1)}
+    room = places - sum(n not in passed and not read(n, "waiting") for n in lanes)
+    for group in cut(items, waits, done | away | set(owner), most):
+        need, below, files = set().union(*(waits[t] for t in group)) - set(group) - done, under(group), [f for t in group for f in at[t]["files"]]
+        base = branch if not below else next((lanes[n][:12] for n in sorted(below) if below <= under(mine[n]) | {n}), None)
+        others = [n for n in lanes if overlap(files, changes[n]) and not (n in passed and n in below)]
+        why = ("等：" + at[group[0]]["hold"] if at[group[0]]["hold"] else "沒有寫 Files" if not all(at[t]["files"] for t in group)
+               else "等 " + "、".join(t + "（併在別的分支）" * (t in away) for t in sorted(need - set(owner))) if need - set(owner)
+               else "等這幾段送審：" + "、".join(sorted(late)) if (late := [n for n in below if not seen[n] and not os.path.exists("%s/%s/handed" % (root, n))])
+               else "等其中一段的審查：" + "、".join(sorted(n for n in below if not seen[n])) if sum(not seen[n] for n in below) > 1
+               else "等 %s 先合併一段" % "、".join(sorted(below)) if not base else "和 %s 改同一個檔" % "、".join(others) if others
+               else "" if len(can) < room else "等位子")
+        if why:
+            stay.append("  %s：%s" % (", ".join(group), why))
             continue
-        if needs is None:
-            needs = named(" ".join(l for _, k, l in LINE.findall(body) if k == "Consumes"), "Task ", ["Task "]) - {name}
-        base = next((b for b, done in bases if {x.split()[1] for x in needs} <= done), None)
-        if base and files and n not in taken and not overlap(files, touched):
-            command = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "lane.sh"), "new", "--plan", path, base, "task-" + n]
-            can.append("  %s\n    %s" % (body.splitlines()[0].lstrip("# "), " ".join(map(shlex.quote, command))))
-    if found:
-        print("\n".join(["計畫裡可能現在就能同時做的（看編號、Needs 和檔案；派出前確認：還沒做過、沒有人在做、彼此不改同一個檔）："] + can if can else ["計畫裡沒有可以同時做的"]))
-        if not all(map(numbers, ours)):
-            print("  看不出在做哪個 task 的 lane：%s（名稱寫成 task-3 就看得出來）" % "、".join(l for l in ours if not numbers(l)))
+        command = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "lane.sh"), "new", "--plan", at[group[0]]["path"], base, prefix[at[group[0]]["plan"]] + "task-" + "-".join(re.split(r"[ #]", t)[-1] for t in group)]
+        can.append("  %s\n    %s" % ("; ".join(at[t]["body"].splitlines()[0].lstrip("# ") for t in group), " ".join(map(shlex.quote, command))))
+    print("計畫裡現在能開的，照先後（位子 %d 個，空 %d 個）：\n%s" % (places, max(room, 0), "\n".join(can)) if can else "計畫裡現在沒有能開的（位子 %d 個，空 %d 個）%s" % (places, max(room, 0), "\n" + "\n".join(stay) if stay else ""))
+    if any(not mine[n] and key(read(n, "plan")) in label for n in lanes):
+        print("  看不出在做哪個 task 的 lane：%s（名稱寫成 task-3 就看得出來）" % "、".join(n for n in lanes if not mine[n] and key(read(n, "plan")) in label))
 
 
 def main():
@@ -204,32 +304,11 @@ def main():
     ap.add_argument("plans", nargs="+", metavar="PLAN")
     ap.add_argument("--max", type=int, default=3, choices=range(1, 100), metavar="N")
     ap.add_argument("--out")
-    ap.add_argument("--next", nargs="+", help=argparse.SUPPRESS)   # lane.sh: ROOT BRANCH NAME=COMMIT..., the touched files on stdin
+    ap.add_argument("--next", nargs="+", help=argparse.SUPPRESS)   # lane.sh: ROOT BRANCH PLACES CHECKOUT NAME=COMMIT..., the touched files on stdin
     a = ap.parse_args()
     if a.next:
-        return beside(a.plans[0], *a.next[:2], a.next[2:], [line.split("\t")[0] for line in sys.stdin])
-    stems = [os.path.splitext(os.path.basename(p))[0] for p in a.plans]
-    same = next((i for i, c in enumerate(zip(*stems)) if len(set(c)) > 1), 0)   # 2026-01-01-app-06-api, ...-07-web: 06-api, 07-web
-    cut = len(re.sub(r"[^-_.]*$", "", stems[0][:same]))
-    labels = ["Task "] if len(stems) == 1 else [s[cut:] + "#" for s in stems]
-    if len(set(labels)) < len(labels):
-        ap.error("two plans with the same file name")
-    heads, items, needs, uses, said = {}, [], {}, {}, {}
-    for path, label in zip(a.plans, labels):
-        with open(path, encoding="utf-8") as f:
-            heads[label], found = tasks(f.read())
-        if not found:
-            print("%s: no \"### Task N\" sections" % path)
-            return 1
-        for name, body, files, has in found:
-            name = label + name.split()[1]
-            items.append({"name": name, "plan": label, "body": body, "files": files if has else {}})
-            needs[name] = needs_of(body, label, labels)
-            lines = LINE.findall(body)
-            uses[name] = named(" ".join(l for _, k, l in lines if k == "Consumes"), label, labels) - {name}
-            said[name] = named(" ".join(l for _, k, l in lines if k != "Consumes"), label, labels)
-            items[-1].update(run=bool(RUN.search(FENCE.sub("", body))))
-
+        return beside(a.plans, *a.next[:2], int(a.next[2]), a.next[3], dict(x.split("=") for x in a.next[4:]), [line.rstrip("\n").split("\t") for line in sys.stdin], a.max)
+    labels, heads, items, needs, uses, said, done = load(a.plans)
     users = {}
     for t in items:
         for p, kind in t["files"].items():
@@ -238,54 +317,41 @@ def main():
     print("files changed by two or more tasks:" + ("" if shared else " none"))
     for p in sorted(shared):
         print("  %s: %s" % (p, ", ".join("%s (%s)" % u for u in shared[p])))
-    for line, names, why in (("Files", [t["name"] for t in items if not t["files"]], "they could change anything: each gets a wave of its own in its plan, not against the other plans: give it Files first"),
+    for line, names, why in (("Files", [t["name"] for t in items if not t["files"]], "they could change anything: each waits for all before it in its plan and holds up all after it: give it Files first"),
                              ("Needs", [n for n in needs if needs[n] is None], "they wait for the tasks their Consumes line names and for shared files: any other result they use is not seen")):
         print("tasks without %s: %s" % (line, ", ".join(names) + "\n  " + why if names else "none"))
-
-    waits, wave, last = order(items, {n: uses[n] if needs[n] is None else needs[n] for n in needs}), {}, {}
+    waits = order(items, {n: uses[n] if needs[n] is None else needs[n] for n in needs})
     missing = ["%s uses %s" % (n, u) for n in needs for u in sorted(uses[n] - said[n]) if not way(waits, n, u)]
     if missing:
         print("used (Consumes) but not waited for: %s\n  two agents would do them at the same time. Add it to Needs, or name it in a note on the Needs line when a\n"
               "  stand-in will do: - Needs: Task 1 (Task 6: stand-in). Nothing is cut until then." % "; ".join(missing))
         return 1
-    while len(wave) < len(items):
-        for t in waits:
-            if t not in wave and all(n in wave for n in waits[t]):
-                last[t] = max(sorted(waits[t]), key=wave.get, default=None)
-                wave[t] = 1 + wave.get(last[t], 0)
-    chain = [max(wave, key=wave.get)]
-    while last[chain[0]]:
-        chain.insert(0, last[chain[0]])
-    print("longest chain: %d of %d tasks: %s" % (len(chain), len(items), " > ".join(chain)))
+    at, long = {t["name"]: t for t in items if t["name"] not in done}, {}
+    def chain(n):
+        if n not in long:
+            long[n] = max((chain(m) for m in sorted(waits[n]) if m in at), key=len, default=[]) + [n]
+        return long[n]
+    longest = max(map(chain, at), key=len, default=[])
+    print("longest chain: %d of %d tasks: %s" % (len(longest), len(at), " > ".join(longest)))
     print("  however many agents, it takes the time of these one after another: ask of each > whether it is real")
-    dry = [w for w in range(1, max(wave.values()) + 1) if not any(t["run"] for t in items if wave[t["name"]] == w)]
-    if 1 in dry:
-        sys.exit("no real run in the first wave (%s): nothing is cut. Cut the plan along one path that runs, however thin, not by part, and end\n  a task of the first wave with: - 實跑：`command` → what it prints (the real program, not a test).\n  Nothing to run at all (documents only): do not cut it, lane.sh new --no-plan WHY" % ", ".join(t["name"] for t in items if wave[t["name"]] == 1))
-    print("start the group with the real run (%s) with the first" % ", ".join(t["name"] for t in items if t["run"] and wave[t["name"]] == 1))
-    print("waves without a real run (what they add is not proven until a later one): " + (", ".join(map(str, dry)) or "none"))
+    groups = cut(items, waits, done, a.max)
+    now = [g for g in groups if not at[g[0]]["hold"] and set().union(*(waits[t] for t in g)) <= done | set(g)]
+    if groups and not any(at[t]["run"] for g in now for t in g):
+        sys.exit("no real run in the groups that can start at once (%s): nothing is cut. Cut the plan along one path that runs, however thin, not by part, and end\n  a task there with: - 實跑：`command` → what it prints (the real program, not a test).\n  Nothing to run at all (documents only): do not cut it, lane.sh new --no-plan WHY" % ("; ".join(", ".join(g) for g in now) or "none"))
     if not all(re.search(r"(?m)^\s*(?:[-*]\s*)?\**額度到上限\**[ \t]*[:：]\**[ \t]*(繼續|關鍵路徑|等重置)[ \t]*(?:[（(。].*)?$", FENCE.sub("", h)) for h in heads.values()):   # hooks/dispatch_guard.py reads it
         print("no line 額度到上限：繼續, 關鍵路徑 or 等重置 before the first task: ask with the design, or a full quota stops the work to ask")
-    out = []
-    for w in range(1, max(wave.values()) + 1):
-        print("wave %d: %s" % (w, ", ".join(t["name"] for t in items if wave[t["name"]] == w)))
-        g = 0
-        for label in labels:
-            part = [t for t in items if wave[t["name"]] == w and t["plan"] == label]
-            for k in range(0, len(part), a.max):
-                g, group = g + 1, part[k:k + a.max]
-                out.append((w, g, label, group))
-                print("  group %d: %s" % (g, ", ".join(t["name"] for t in group)))
-                after = set().union(*(waits[t["name"]] for t in group))
-                if after:
-                    print("    after: " + ", ".join(t["name"] for t in items if t["name"] in after))
-
+    print("the list, a group for one agent each; a free place takes the first that can start:")
     if a.out:
         os.makedirs(a.out, exist_ok=True)
-        for w, g, label, group in out:
-            with open(os.path.join(a.out, "wave-%d-group-%d.md" % (w, g)), "w", encoding="utf-8") as f:
-                f.write(heads[label].rstrip() + "\n\n" + "\n".join(t["body"] for t in group))
-        print("written to %s: start a group as soon as the tasks after its \"after:\" are merged, not when the whole wave is" % a.out)
-    return 0
+    for i, g in enumerate(groups, 1):
+        after = [t["name"] for t in items if t["name"] in set().union(*(waits[n] for n in g)) - set(g) - done]
+        print("%2d. %s%s%s" % (i, ", ".join(g), "" if at[g[0]]["late"] else "  [第一版]", "  [now]" if g in now else ""))
+        for what in ["after: " + ", ".join(after)] * bool(after) + ["等：%s" % at[g[0]]["hold"]] * bool(at[g[0]]["hold"]):
+            print("    " + what)
+        if a.out:
+            with open(os.path.join(a.out, "%02d-%s.md" % (i, "-".join(re.sub(r"[^\w.]+", "-", n if k == 0 else re.split(r"[ #]", n)[-1]).lower() for k, n in enumerate(g)))), "w", encoding="utf-8") as f:
+                f.write(heads[at[g[0]]["plan"]].rstrip() + "\n\n" + "\n".join(at[t]["body"] for t in g))
+    return print("start a group as soon as what it waits for is handed in for review (at most one of them not reviewed yet), not when it is merged") or 0
 
 
 if __name__ == "__main__":
