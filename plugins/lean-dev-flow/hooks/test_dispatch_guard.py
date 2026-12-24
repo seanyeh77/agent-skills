@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """python3 test_dispatch_guard.py: the hook as Claude Code calls it before the main conversation starts an agent."""
-import glob, json, os, subprocess, sys, tempfile, time, unittest
+import datetime, glob, json, os, subprocess, sys, tempfile, time, unittest
 os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dispatch_guard.py")
@@ -75,7 +75,7 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(what, "deny")
         self.assertIn("97%", said)
         self.assertIn("不用問使用者", said)
-        self.assertNotIn("按了", said)                                            # the 5 hours: no reset is worth it
+        self.assertNotIn("通知使用者", said)                                      # the 5 hours: no reset is worth it
         self.assertEqual(self.call("general-purpose", prompt="build it\n" + BLOCK)[0], "deny")
         self.assertEqual(self.call("lean-dev-flow:reviewer"), (None, ""))        # writes no code: not even asked
         self.assertEqual(self.call("general-purpose", prompt="build it"), (None, ""))  # no lane: it writes no code here
@@ -96,7 +96,10 @@ class Dispatch(unittest.TestCase):
                 f.write("# Plan\n\n%s\n\n### Task 1: x\n" % line)
             self.usage(used)
             return self.call(prompt=brief)
-        self.assertEqual(ask("- 額度到上限：繼續", 98), (None, ""))
+        what, said = ask("- 額度到上限：繼續", 98)
+        self.assertEqual(what, "say")
+        self.assertIn("CronCreate", said)
+        self.assertEqual(ask("- 額度到上限：繼續", 98), (None, ""))                 # once, the work goes on
         what, said = ask("**額度到上限**：關鍵路徑（12-22 同意）", 98)
         self.assertEqual(what, "say")
         self.assertIn("longest chain", said)
@@ -107,12 +110,14 @@ class Dispatch(unittest.TestCase):
                      "```\n額度到上限：繼續\n```", "~~~\n額度到上限：繼續\n~~~", "- 額度到上限：繼續\n- 額度到上限：等重置"):   # no answer: as before
             what, said = ask(line, 98)
             self.assertEqual(what, "deny", line)
-            self.assertIn("重置後自己接著做", said, line)
+            self.assertIn("直接接著派", said, line)
+            self.assertIn("CronCreate", said, line)                              # with every refusal
         for line in ("- 額度到上限：繼續", "- 額度到上限：關鍵路徑"):                # nothing left: an agent would only be cut off
-            self.assertEqual(ask(line, 100)[0], "deny", line)
+            what, said = ask(line, 100)
+            self.assertEqual(what, "deny", line)
+            self.assertIn("CronCreate", said, line)
         self.assertEqual(ask("```\n額度到上限：繼續\n```\n- 額度到上限：等重置", 98)[0], "deny")
         self.assertEqual(ask("```\n額度到上限：等重置\n```\n- 額度到上限：繼續", 98), (None, ""))
-        self.assertIn("照使用者選的「等重置」", ask("- 額度到上限：等重置", 80)[1])
         for mark in glob.glob(os.path.join(self.dir, "lean-dev-flow-said-*")):
             os.remove(mark)
         self.usage(80, seven=80)
@@ -133,19 +138,42 @@ class Dispatch(unittest.TestCase):
         what, said = self.call()
         self.assertEqual(what, "say")
         self.assertIn("每週額度已用 90%：通知使用者一次", said)
-        self.assertIn("照常派工", said)
+        self.assertIn("工作不停", said)
         self.usage(10, seven=96)
         self.assertEqual(self.call(), (None, ""))
         self.usage(10, seven=98)
         what, said = self.call(session_id="s2")                                  # first seen when it is too late to go on
         self.assertEqual(what, "deny")
-        self.assertIn("按了", said)
-        self.assertNotIn("照常派工", said)
+        self.assertIn("通知使用者一次", said)
+
+    def test_the_reset_wakes_the_conversation(self):
+        self.usage(80, seven=80)
+        now = datetime.datetime.now()
+        def at(hour, minute):
+            t = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            t += datetime.timedelta(days=t.replace(minute=minute - 3) < now.replace(second=0, microsecond=0))
+            return "cron「%d %d %d %d *」" % (minute, hour, t.day, t.month)
+        what, said = self.call()
+        self.assertEqual(what, "say")
+        self.assertIn("5 小時額度已用 80%", said)
+        self.assertIn(at(5, 33), said)
+        self.assertIn(at(15, 3), said)                                           # both are nearly used up: one for each
+        self.assertIn("recurring false", said)
+        self.assertEqual(self.call(), (None, ""))
+        for i, (text, cron) in enumerate((("Dec 29, 7am (UTC)", "3 7 29 12 *"), ("Dec 24, 4:50pm (UTC)", "53 16 24 12 *"), ("Jan 1 at 12am", "3 0 1 1 *"),
+                                          ("Jul 31, 11:59pm", "2 0 1 8 *"), ("Mar 5, 12:10pm", "13 12 5 3 *"),
+                                          ("in a while", "看 /usage 的重置時間"), ("Foo 9, 7am", "看 /usage 的重置時間"), ("Jun 31, 7am", "看 /usage 的重置時間"))):
+            with open(os.path.join(self.dir, "usage.txt"), "w") as f:
+                f.write("Current session: 12%% used · 1h 24m of 5h · resets 5:30am\nCurrent week (all models): 97%% used · day 3 of 7 · resets %s\n" % text)
+            what, said = self.call(session_id="w%d" % i)
+            self.assertEqual(what, "deny", text)                                 # the check itself goes on
+            self.assertIn("cron「" + cron, said, text)
+            self.assertNotIn("5 小時額度", said)
 
     def test_usage_warning_once(self):
         self.usage(80)
         self.assertNotIn("第一版", self.call()[1])                                 # only the 5 hours
-        self.usage(80, seven=80)
+        self.usage(10, seven=80)
         what, said = self.call()
         self.assertEqual(what, "say")
         self.assertIn("80%", said)

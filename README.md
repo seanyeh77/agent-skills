@@ -46,7 +46,7 @@ cck trigger install --plugins-from seanyeh77-skills   # 查看用 cck trigger st
 - 開始或 `/clear` 時，載入的 skill 若比本機的另一份舊，印一行說明（`LEAN_DEV_FLOW_SOURCE`）。它不找本機還沒有的新版，那由 `all` 做。
 - 擋下不會結束的等法（`LEAN_DEV_FLOW_WAIT`）。
 - 外掛的代理交回超過 1500 字、沒有報告檔、缺題或報告沒提到 lane 的決定檔時退回，最多兩次（`LEAN_DEV_FLOW_HANDBACK`；只在 auto 模式有作用）。
-- 派代理前檢查：額度用到 97% 起先不派新的實作代理，重置後接著做（計畫寫「額度到上限：繼續」或「關鍵路徑」時到用滿才停），每週用到 90% 時提醒一次可以用額度重置，外掛代理的簡報要有 `lane.sh` 的區塊（`LEAN_DEV_FLOW_DISPATCH`）。額度是派實作代理前跑 `claude -p /usage` 讀的（約 4 秒，和對話裡的 `/usage` 同一份數字）。
+- 派代理前檢查：額度用到 97% 起先不派新的實作代理，重置後接著做（計畫寫「額度到上限：繼續」或「關鍵路徑」時到用滿才停），用到 75% 起請 Claude 用 `CronCreate` 排好重置後自己接著做（對話要開著），每週用到 90% 時提醒一次可以用額度重置，外掛代理的簡報要有 `lane.sh` 的區塊（`LEAN_DEV_FLOW_DISPATCH`）。額度是派實作代理前跑 `claude -p /usage` 讀的（約 4 秒，和對話裡的 `/usage` 同一份數字）。
 
 上面的 hook 每次擋下或提醒時，在 `~/.claude/lean-dev-flow-hooks.log` 記一行：時間、哪個 hook、擋下或提醒、session id，不記內容。`scripts/skill_usage.py` 會統計次數。設 `LEAN_DEV_FLOW_LOG=off` 不記。
 

@@ -40,17 +40,14 @@ def lanes_root(cwd):
                        capture_output=True, text=True, timeout=3)
     if r.returncode:
         return None
-    with open(os.path.join(r.stdout.strip(), "lean-dev-flow-lanes"), encoding="utf-8") as f:
+    with contextlib.suppress(OSError), open(os.path.join(r.stdout.strip(), "lean-dev-flow-lanes"), encoding="utf-8") as f:
         root = f.read().strip()
-    return os.path.realpath(root) if root else None
+        return os.path.realpath(root) if root else None
 
 
 def keep(report, text, cwd):
     folder = os.path.dirname(os.path.abspath(report))
-    try:
-        root = lanes_root(cwd)
-    except OSError:
-        return
+    root = lanes_root(cwd)
     if not root or os.path.islink(folder) or not os.path.realpath(folder).startswith(root + os.sep):
         return
     # A new file renamed over handback.md: an existing name there (a link, a hard link) is replaced, never written through.

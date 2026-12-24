@@ -26,12 +26,10 @@ def main():
     command = ((call.get("tool_input") or {}).get("command") or "").strip()
     if call.get("tool_name") != "Bash" or "--pid" in command:
         return
-    for way, why in WAYS:
-        if way.search(command):
-            print(json.dumps({"hookSpecificOutput": {
-                "hookEventName": "PreToolUse", "permissionDecision": "deny",
-                "permissionDecisionReason": why + USE}}, ensure_ascii=False))
-            return
+    why = next((why for way, why in WAYS if way.search(command)), None)
+    if why:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                 "permissionDecisionReason": why + USE}}, ensure_ascii=False))
 
 
 if __name__ == "__main__":
