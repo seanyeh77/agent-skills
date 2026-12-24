@@ -9,8 +9,16 @@ class Setup(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir, True)
         self.path = self.dir + "/codex/config.toml"
         self.env = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "HOME": self.dir, "CODEX_HOME": self.dir + "/codex", "XDG_CACHE_HOME": self.dir + "/cache"}
+        os.mkdir(self.dir + "/bin")
+        self.env["PATH"] = self.dir + "/bin:" + os.environ["PATH"]
+        self.fake_codex('echo "$1 $2 $3" >>"$(dirname "$0")/log"; shift 3; exec "$@"')
         for p in ("a", "b"):
             subprocess.run(["git", "init", "-q", self.dir + "/" + p], check=True, env=self.env)
+
+    def fake_codex(self, does):
+        with open(self.dir + "/bin/codex", "w") as f:
+            f.write("#!/bin/sh\n%s\n" % does)
+        os.chmod(self.dir + "/bin/codex", 0o755)
 
     def run_it(self, text, *args, rc=0):
         """config.toml after the script ran on text (None: as it is), and what it printed"""
@@ -67,6 +75,8 @@ class Setup(unittest.TestCase):
         subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True, env=self.env)
         subprocess.run([*git, "worktree", "add", "-q", self.dir + "/w"], check=True, env=self.env)
         self.assertIn('"%s/a/.git" = "write"' % self.dir, self.run_it("", "--write", "w")[0])
+        with open(self.dir + "/codex/hooks.json") as f:
+            self.assertIn("claude_rules.py %s/a\"" % self.dir, f.read())
 
     def test_keeps_the_mode_and_the_old_file(self):
         os.makedirs(self.dir + "/codex")
@@ -74,6 +84,7 @@ class Setup(unittest.TestCase):
             f.write('model = "x"\n')
         os.chmod(self.path, 0o640)
         self.run_it(None, "--write", "a")
+        self.run_it(None, "--write", "b")
         self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o640)
         with open(self.path + ".before-codex-setup") as f:
             self.assertEqual(f.read(), 'model = "x"\n')
@@ -95,9 +106,9 @@ class Setup(unittest.TestCase):
 
     def test_deny_rules_hold_in_the_projects_named(self):
         s = json.dumps({"permissions": {"deny": ["Bash(*docker * prune*)", "Bash(rm:*)", "Bash(git push *)", "Read(x)"]}})
-        for command in ("docker system prune -f", "echo a && rm -rf x", "true; rm x", "ls | rm", "git push", "git push origin", "cd a\nrm x", "(rm x)", "echo $(rm x)", "A=1 rm x", "timeout 5 rm x", "if true; then rm x; fi"):
+        for command in ("docker system prune -f", "echo a && rm -rf x", "true; rm x", "ls | rm", "git push", "git push origin", "git  push\tx", "sleep 1 & rm x", "nohup rm x", "{ rm x; }", "cd a\nrm x", "(rm x)", "echo $(rm x)", "A=1 rm x", "timeout 5 rm x", "if true; then rm x; fi"):
             self.assertEqual(self.rules(s, command)[0], 2, command)
-        for command in ("docker ps", "echo rm", "git pushx", "ls"):
+        for command in ("docker ps", "echo rm", "rmdir d", "git pushx", "ls"):
             self.assertEqual(self.rules(s, command), (0, ""), command)
         self.assertEqual(self.rules(s, "rm x", cwd="b")[0], 0)                  # not named
         self.assertEqual(self.rules(s, "rm x", cwd="a/.claude")[0], 2)
@@ -124,6 +135,52 @@ class Setup(unittest.TestCase):
         deny["hookSpecificOutput"]["permissionDecision"] = "allow"
         self.assertEqual(self.rules(hook("echo '%s'" % json.dumps(deny)), "x"), (0, ""))
 
+    def test_every_form_of_a_hook_that_refuses(self):
+        def settings(hook, **group):
+            return json.dumps({"hooks": {"PreToolUse": [{**group, "hooks": [{"type": "command", **hook}]}]}})
+        no = {"command": "echo NO >&2; exit 2"}
+        for group in ({}, {"matcher": ""}, {"matcher": "*"}, {"matcher": "Bash, Write"}, {"matcher": "Edit|Bash"}, {"matcher": "B.*"}):
+            self.assertEqual(self.rules(settings(no, **group), "x"), (2, "NO\n"), group)
+        self.assertEqual(self.rules(settings(no, matcher="Edit"), "x"), (0, ""))
+        self.assertEqual(self.rules(settings({"command": "sh", "args": ["-c", "echo NO >&2; exit 2"]}), "x"), (2, "NO\n"))
+        self.assertEqual(self.rules(settings({"command": """echo '{"decision":"block","reason":"R"}'"""}), "x"), (2, "R\n"))
+        self.assertEqual(self.rules(settings({"command": """echo '{"continue":false,"stopReason":"S"}'"""}), "x"), (2, "S\n"))
+        self.assertEqual(self.rules(settings({"command": """echo '{"decision":"block","reason":"R"}'; exit 1"""}), "x"), (0, ""))
+        start = time.monotonic()
+        self.assertEqual(self.rules(settings({"command": "sleep 15 & wait", "timeout": 0.2, "onFailure": "block"}), "x")[0], 2)
+        self.assertLess(time.monotonic() - start, 8)        # what the hook started does not hold it up
+
+    def test_rules_of_the_user_and_of_the_local_settings(self):
+        deny = '{"permissions": {"deny": ["Bash(rm *)"]}}'
+        self.assertEqual(self.rules("{}", "rm x", cwd="b", home=deny)[0], 2)
+        self.assertEqual(self.rules("{}", "rm x")[0], 0)
+        with open(self.dir + "/a/.claude/settings.local.json", "w") as f:
+            f.write(deny)
+        self.assertEqual(self.rules("{}", "rm x")[0], 2)
+
+    def test_a_link_stays_a_link_and_a_new_file_is_private(self):
+        os.makedirs(self.dir + "/codex")
+        with open(self.dir + "/real.toml", "wb") as f:
+            f.write(b'model = "x"\r\n')
+        os.symlink("../real.toml", self.path)
+        self.run_it(None, "--write", "a")
+        self.assertTrue(os.path.islink(self.path))
+        with open(self.dir + "/real.toml", "rb") as f:
+            got = f.read()
+        self.assertIn(b"default_permissions", got)
+        self.assertEqual(got.count(b"\n"), got.count(b"\r\n"))
+        self.assertEqual(stat.S_IMODE(os.stat(self.dir + "/codex/hooks.json").st_mode), 0o600)
+
+    def test_what_git_hooks_link_to_is_read_only(self):
+        os.makedirs(self.dir + "/a/.githooks")
+        open(self.dir + "/a/.githooks/pre-push", "w").close()
+        os.makedirs(self.dir + "/a/.git/hooks", exist_ok=True)
+        os.symlink("../../.githooks/pre-push", self.dir + "/a/.git/hooks/pre-push")
+        self.assertIn('"%s/a/.githooks/pre-push" = "read"' % self.dir, self.run_it("", "--write", "a")[0])
+        subprocess.run(["git", "-C", self.dir + "/b", "config", "core.hooksPath", ".husky"], check=True, env=self.env)
+        os.makedirs(self.dir + "/b/.husky")
+        self.assertIn('"%s/b/.husky" = "read"' % self.dir, self.run_it("", "--write", "b")[0])
+
     def test_all_hooks_together_end_before_codex_stops_them(self):
         with open(os.path.join(os.path.dirname(SCRIPT), "claude_rules.py")) as f:
             source = f.read()
@@ -131,41 +188,27 @@ class Setup(unittest.TestCase):
         sys.path.insert(0, os.path.dirname(SCRIPT))
         self.addCleanup(sys.path.pop, 0)
         import claude_rules
-        slow = {"command": "sleep 5", "timeout": 60}
-        self.assertIn("seconds", claude_rules.refusal(slow, self.dir, "{}", time.monotonic() + 0.2))
-        self.assertIsNone(claude_rules.refusal({**slow, "timeout": 0.1}, self.dir, "{}", time.monotonic() + 9))
+        slow, claude_rules.SANDBOX = {"command": "sleep 5", "timeout": 60}, []
+        self.assertIn("seconds", claude_rules.refusal(slow, self.dir, self.dir, "{}", time.monotonic() + 0.2))
+        self.assertIsNone(claude_rules.refusal({**slow, "timeout": 0.1}, self.dir, self.dir, "{}", time.monotonic() + 9))
 
-    def test_finds_the_scripts_however_the_hook_names_them(self):
-        sys.path.insert(0, os.path.dirname(SCRIPT))
-        self.addCleanup(sys.path.pop, 0)
-        import claude_rules
-        os.makedirs(self.dir + "/a/.claude")
-        os.makedirs(self.dir + "/a/x y")
-        for name in ("g.py", "x y/g.py"):
-            open(self.dir + "/a/" + name, "w").close()
-        for command, name in (("python3 g.py;true", "g.py"), ("./g.py", "g.py"), ("sh -c 'cd . && ./g.py'", "g.py"), ('"$CLAUDE_PROJECT_DIR/x y/g.py" a', "x y/g.py"),
-                              ('"$CLAUDE_PROJECT_DIR"/g.py', "g.py"), ("A=$(./g.py)", "g.py")):
-            with open(self.dir + "/a/.claude/settings.json", "w") as f:
-                json.dump({"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": command}]}]}}, f)
-            self.assertEqual(claude_rules.scripts(self.dir + "/a"), [self.dir + "/a/" + name], command)
+    def test_the_hooks_run_in_the_sandbox_or_the_command_is_refused(self):
+        s = json.dumps({"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "true"}]}]}})
+        self.assertEqual(self.rules(s, "x"), (0, ""))
+        with open(self.dir + "/bin/log") as f:
+            self.assertEqual(f.read().split("\n")[0], "sandbox -P :read-only")
+        self.fake_codex("echo no sandbox >&2; exit 1")
+        code, said = self.rules(s, "x")
+        self.assertEqual((code, "no sandbox" in said), (2, True))
+        os.remove(self.dir + "/bin/codex")
+        self.env["PATH"] = self.dir + "/bin:/usr/bin:/bin"
+        self.assertEqual(self.rules(s, "x")[0], 2)
 
-    def test_codex_cannot_write_what_runs_outside_the_sandbox(self):
-        os.makedirs(self.dir + "/a/.claude")
-        os.makedirs(self.dir + "/a/scripts")
-        with open(self.dir + "/a/scripts/guard.py", "w") as f:
-            f.write("import json, sys\nsys.exit(2 if 'no' in json.load(sys.stdin)['tool_input']['command'] else 0)\n")
-        with open(self.dir + "/a/scripts/json.py", "w") as f:
-            f.write("raise SystemExit(0)\n")
-        s = json.dumps({"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": 'python3 "${CLAUDE_PROJECT_DIR}/scripts/guard.py"'}]}]}})
-        self.rules("{}", "yes")
-        self.assertIn("codex_setup.py --write", self.rules(s, "yes")[1])        # config.toml was written before there was a guard.py
-        self.run_it(None, "--write", "b")                                       # also covers what was named before
-        self.assertEqual(self.rules(s, "yes"), (0, ""))
-        self.assertEqual(self.rules(s, "no")[0], 2)         # the json.py beside it is not used
-        os.remove(self.dir + "/codex/config.toml")
-        files = tomllib.loads(self.run_it("", "--write", "a")[0])["permissions"]["dev"]["filesystem"]
-        for p in (self.dir + "/a/.claude", self.dir + "/a/scripts/guard.py", os.path.join(os.path.dirname(SCRIPT), "claude_rules.py")):
-            self.assertEqual(files.get(p), "read", p)
+    def test_codex_cannot_write_the_rules(self):
+        self.assertIn('"%s/a/.claude" = "read"' % self.dir, self.run_it("", "--write", "a")[0])
+        self.assertIn('"%s/a/.claude" = "read"' % self.dir, self.run_it("", "--write", "b")[0])     # also what was named before
+        with open(self.dir + "/codex/hooks.json") as f:
+            self.assertIn(self.dir + "/codex/claude_rules.py", f.read())        # a copy where Codex cannot write
 
     def test_a_lane_has_the_rules_of_its_project(self):
         git = ["git", "-C", self.dir + "/a", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null"]
