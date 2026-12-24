@@ -1,5 +1,5 @@
 {
-  "description": "At the start of a session, after /clear and after compaction, tells Claude when to notify the user (the PushNotification tool: a desktop notification, and a phone push while Remote Control is on): only when the work is really done or it needs the user to answer; not while subagents or background work it waits on are still running. It also turns on, in the user's settings.json, each of agentPushNotifEnabled, inputNeededNotifEnabled and remoteControlAtStartup that the user never set (one set on or off is left alone), and Claude says so once. Off: NOTIFY_WHEN_NEEDED=off; only the settings: NOTIFY_WHEN_NEEDED_SETTINGS=off",
+  "description": "At the start of a session, after /clear and after compaction, tells Claude when to notify the user (the PushNotification tool: a desktop notification, and a phone push while Remote Control is on): only when the work is really done or it needs the user to answer; not while subagents or background work it waits on are still running. When background work woke Claude, nothing runs any more and no notification was sent since the user last wrote, it asks Claude once before the turn ends (it looks at who started each turn and at tool names, not at what was written). It also turns on, in the user's settings.json, each of agentPushNotifEnabled, inputNeededNotifEnabled and remoteControlAtStartup that the user never set (one set on or off is left alone), and Claude says so once. Off: NOTIFY_WHEN_NEEDED=off; only the settings: NOTIFY_WHEN_NEEDED_SETTINGS=off",
   "hooks": {
     "SessionStart": [
       {
@@ -8,6 +8,17 @@
           {
             "type": "command",
             "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/rule.py\" 2>/dev/null || exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/missed.py\" 2>/dev/null || exit 0",
             "timeout": 10
           }
         ]
