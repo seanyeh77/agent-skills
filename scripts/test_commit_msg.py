@@ -24,7 +24,7 @@ class CommitMsg(unittest.TestCase):
             example = f.read().split("```\n")[3]
         self.assertTrue(example.startswith("fix(upload): "), example)
         for text in (example, "feat: add x", "feat(api)!: drop v1\n\nBREAKING CHANGE: use v2", "docs: README names the hook", "fix: API answers twice",
-                     "fix: " + "x" * 67, "Merge lane-任務", 'Revert "寫註解的規則"', "fixup! 舊的", 'Reapply "寫註解的規則"', "revert: drop x\n\nRefs: 1234567", "fix: a\n\nb\n\nSigned-off-by: 王小明 <" + "x" * 70 + "@example.com>\nCo-authored-by: A <a@b.c>", "fix: a\n\n(cherry picked from commit " + "a" * 60 + ")", "fix(web): keep `說明.md` and \"儲存\"",
+                     "fix: " + "x" * 67, "Merge lane-任務", 'Revert "寫註解的規則"', "fixup! 舊的", 'Reapply "寫註解的規則"', "revert: drop x\n\nRefs: 1234567", "fix: a\n\nb\n\nSigned-off-by: 王小明 <" + "x" * 70 + "@example.com>\nCo-authored-by: A <a@b.c>", "fix: a\n\nCc: 王小明 <a@b.c>\nThanks-to: 王小明\nLink: https://example.com/日本語", "fix: a\n\n(cherry picked from commit " + "a" * 60 + ")", "fix(web): keep `說明.md` and \"儲存\"",
                      "fix: a\n\nhttps://example.com/" + "x" * 80, "fix: a\n# 請輸入提交訊息\n", "fix: a\n\nb\n# ------------------------ >8 ------------------------\n+中文 " + "x" * 90, "",
                      "fix: café — naïve"):
             self.assertEqual(self.say(text), "", text)

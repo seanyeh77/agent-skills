@@ -7,9 +7,9 @@ import re, sys
 TYPES = "feat fix docs refactor perf test build ci style chore revert"
 FIRST = re.compile(r"(%s)(\([^()\s][^()]*\))?(!)?: \S" % TYPES.replace(" ", "|"))
 MADE = re.compile(r"Merge |(Revert|Reapply) \"|(fixup|squash|amend)! ")      # by git or lane.sh: left as they are
-NAMES = re.compile(r"`[^`\n]*`|\"[^\"\n]*\"")                       # a file or a text on the screen keeps its own language
+NAMES = re.compile(r"`[^`\n]*`|\"[^\"\n]*\"|https?://\S+")                       # a file or a text on the screen keeps its own language
 TRAILER = re.compile(r"[A-Za-z][A-Za-z-]*(: | #)\S|\(cherry picked from ")           # cannot be wrapped
-PERSON = re.compile(r"[A-Za-z-]+-by: ")                                # a name is not translated
+PERSON = re.compile(r"([A-Za-z-]+-by|Cc|Thanks-to): ")                             # a name is not translated
 FOREIGN = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef\u3000-\u303f]")
 
 

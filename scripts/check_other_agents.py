@@ -44,7 +44,7 @@ def problems(root):
                 try:
                     json.loads(m[2])            # what JSON can read, YAML can too
                 except ValueError:
-                    yield "%s: the %s has a \\ that not every YAML reader knows" % (name, m[1])
+                    yield "%s: the %s has a \\ or a tab that not every YAML reader takes" % (name, m[1])
             elif NOT_PLAIN.search(m[2]):
                 yield "%s: put the %s in double quotes" % (name, m[1])
         size = len(found.get("description", "").strip('"'))
