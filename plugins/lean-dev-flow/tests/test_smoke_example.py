@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""python3 test_smoke_example.py: the smoke example in faster-checks.md, run as it is printed, with a pretend docker."""
+"""python3 test_smoke_example.py: the smoke example in smoke.md, run as it is printed, with a pretend docker."""
 import os, re, signal, subprocess, tempfile, time, unittest
 
-DOC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "lean-dev-flow", "references", "faster-checks.md")
+DOC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "lean-dev-flow", "references", "smoke.md")
 # What is there is a file per kind, with the project in it. Like the real one, `down` takes a moment, keeps the volumes
 # without -v, and is ended by a stop signal, also when its parent ignores that. BREAK names the command that fails,
 # HANG the one that does not answer.
