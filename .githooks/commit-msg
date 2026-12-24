@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Refuses a commit message that breaks what a program can tell of references/commits.md (lean-dev-flow): the form of the first
+line, lengths, the empty line after it, English. Whether it says why is for the reader. git commit --no-verify skips this.
+Once per clone: ln -s ../../.githooks/commit-msg .git/hooks/commit-msg"""
+import re, sys
+
+TYPES = "feat fix docs refactor perf test build ci style chore revert"
+FIRST = re.compile(r"(%s)(\([^()\s][^()]*\))?!?: \S" % TYPES.replace(" ", "|"))
+MADE = re.compile(r"Merge |Revert \"|(fixup|squash|amend)! ")      # by git or lane.sh: left as they are
+NAMES = re.compile(r"`[^`\n]*`|\"[^\"\n]*\"")                       # a file or a text on the screen keeps its own language
+FOREIGN = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef\u3000-\u303f]")
+
+
+def problems(text):
+    text = re.split(r"(?m)^# -+ >8 -+$", text)[0]                   # below it: the diff of git commit -v
+    lines = "\n".join(l.rstrip() for l in text.splitlines() if not l.startswith("#")).strip("\n").split("\n")
+    first = lines[0]
+    if not first or MADE.match(first):                              # git itself stops an empty one
+        return []
+    m, out = FIRST.match(first), []
+    if not m:
+        out.append("the first line must be <type>(<scope>): <subject>, with a type of: " + TYPES)
+    elif re.match(r"[A-Z][a-z]", first[m.end() - 1:]):              # not API or README
+        out.append("the subject begins with a small letter")
+    if first.endswith("."):
+        out.append("no full stop at the end of the first line")
+    if len(first) > 72:
+        out.append("the first line has %d characters, at most 72" % len(first))
+    if len(lines) > 1 and lines[1]:
+        out.append("an empty line must follow the first line")
+    out += ["line %d has %d characters, at most 72 (but for a URL)" % (i, len(l)) for i, l in enumerate(lines[1:], 2) if len(l) > 72 and "://" not in l][:3]
+    if FOREIGN.search(NAMES.sub("", "\n".join(lines))):
+        out.append("write it in English; put the name of a file or a text on the screen in `backticks` or \"quotes\"")
+    return out
+
+
+if __name__ == "__main__":
+    with open(sys.argv[1], encoding="utf-8", errors="replace") as f:
+        found = problems(f.read())
+    if found:
+        sys.exit("commit-msg: not committed:\n  " + "\n  ".join(found)
+                 + "\nAll the rules: plugins/lean-dev-flow/skills/lean-dev-flow/references/commits.md")
