@@ -21,7 +21,7 @@ class Update(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.d = pathlib.Path(d.name).resolve()
-        self.conf, self.repo, self.state = self.d / "conf", self.d / "repo", self.d / "conf/agent-skills-update/shop"
+        self.conf, self.repo, self.state = self.d / "100%", self.d / "repo", self.d / "100%/agent-skills-update/shop"
         self.repo.mkdir()
         self.git("init", "-q", "-b", "main")
         self.commit()
@@ -125,18 +125,26 @@ class Update(unittest.TestCase):
         self.hook("--check")
         self.assertEqual(self.calls(), self.ALL[:1] + self.ALL)
 
-    def test_one_at_a_time(self):
-        import fcntl
-        self.state.mkdir(parents=True)
-        with open(self.state / "lock", "w") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
-            self.hook("--check")
-        self.assertEqual(self.calls(), [])
-
-    def test_two_started_together_do_it_once(self):
-        two = [subprocess.Popen([sys.executable, "-I", str(HOOK), "--check"], stdin=subprocess.DEVNULL, env=self.env | {"SLOW": "0.5"}) for _ in "12"]
-        self.assertEqual([p.wait(30) for p in two], [0, 0])
+    def test_a_second_one_while_the_first_is_at_it(self):
+        first = subprocess.Popen([sys.executable, "-I", str(HOOK), "--check"], stdin=subprocess.DEVNULL, env=self.env | {"SLOW": "1"})
+        self.wait(lambda: (self.state / "next").exists())
+        self.later()                                      # so that only the lock can stop the second
+        self.hook("--check")
+        self.assertIsNone(first.poll())
+        self.assertFalse((self.state / "last-error").exists())
+        self.assertEqual(first.wait(30), 0)
         self.assertEqual(self.calls(), self.ALL)
+
+    def test_one_that_cannot_even_start_does_not_stop_the_others(self):
+        d = json.loads((self.conf / "plugins/installed_plugins.json").read_text())
+        (self.d / "shut").mkdir(mode=0)
+        self.addCleanup((self.d / "shut").chmod, 0o700)
+        d["plugins"]["all@shop"][0] |= {"scope": "project", "projectPath": str(self.d / "shut")}
+        self.put("plugins/installed_plugins.json", d)
+        self.hook("--check")
+        self.assertEqual(self.calls(), [self.ALL[0], self.ALL[2]])
+        self.assertIn("Permission denied", (self.state / "last-error").read_text())
+        self.assertFalse((self.state / "done").exists())
 
     def test_one_that_fails_does_not_stop_the_others(self):
         self.hook("--check", BREAK="all@shop")

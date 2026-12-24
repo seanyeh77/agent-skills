@@ -18,7 +18,7 @@ import contextlib, fcntl, glob, json, os, re, shutil, subprocess, sys, time
 
 EVERY_S, AFTER_FAILURE_S, KEEP_S = 60, 600, 30 * 86400
 CONF = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
-STATE = CONF + "/agent-skills-update/%s"   # of one marketplace. next: not before this time; done: the commit handled last; SESSION.json: versions it heard of
+STATE = CONF + "/agent-skills-update/"   # and the marketplace's name. next: not before this time; done: the commit handled last; SESSION.json: versions it heard of
 NO_QUESTIONS = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never", "GCM_INTERACTIVE": "never"}
 
 
@@ -136,7 +136,7 @@ def main():
     source = wanted(name) if name else None
     if not source:
         return
-    STATE %= name
+    STATE += name
     os.makedirs(STATE, mode=0o700, exist_ok=True)
     if sys.argv[1:] == ["--check"]:
         try:
