@@ -109,7 +109,7 @@ def main(projects):
     found += [(p, *read(p)[:2]) for p in projects if (here and git_folder(p) == here) or (cwd + os.sep).startswith(p + os.sep)
               or re.search(r"(?:/|\bcd\s+[\"']?|-C\s*[\"']?)%s(?![\w.-])" % re.escape(os.path.basename(p)), command)]        # as in cd ~/code/NAME, git -C ../NAME
     for project, _, _ in found[1:]:     # gone after a checkout or git clean: the sandbox would put an empty file there, and git add takes it
-        if not os.path.lexists(project + "/.claude"):
+        if os.path.isdir(project) and not os.path.lexists(project + "/.claude"):
             os.makedirs(project + "/.claude", exist_ok=True)
     for project, hooks, deny in found:
         rule = denied(command, deny)

@@ -233,14 +233,24 @@ class Setup(unittest.TestCase):
         event = {"tool_name": "Bash", "tool_input": {"command": "x"}, "cwd": self.dir + "/a"}
         self.assertEqual(subprocess.run(["sh", "-c", command], input=json.dumps(event), text=True, env=self.env, timeout=20).returncode, 0)
         self.assertTrue(os.path.isdir(self.dir + "/a/.claude"))
+        shutil.rmtree(self.dir + "/a")
+        shutil.rmtree(self.dir + "/b/.claude", ignore_errors=True)
+        event.update(cwd=self.dir + "/b", tool_input={"command": "git clone x ../a"})
+        subprocess.run(["sh", "-c", command], input=json.dumps(event), text=True, env=self.env, timeout=20)
+        self.assertFalse(os.path.exists(self.dir + "/a"))           # a project that is gone stays gone
+        self.assertFalse(os.path.exists(self.dir + "/b/.claude"))   # and one not named gets no folder
 
     def test_a_linked_hooks_folder_is_followed(self):
         shutil.rmtree(self.dir + "/a/.git/hooks", ignore_errors=True)
         os.makedirs(self.dir + "/a/.githooks")
         os.symlink("../.githooks", self.dir + "/a/.git/hooks")
+        os.rename(self.dir + "/a/.git/config", self.dir + "/a/gitconfig")
+        os.symlink("../gitconfig", self.dir + "/a/.git/config")
         got = self.run_it("", "--write", "a")[0]
         self.assertIn('"%s/a/.githooks" = "read"' % self.dir, got)
+        self.assertIn('"%s/a/gitconfig" = "read"' % self.dir, got)
         self.assertNotIn(".git/hooks", got)
+        self.assertNotIn(".git/config", got)
 
     def test_which_commands_mean_a_named_project(self):
         s = '{"permissions": {"deny": ["Bash(*word*)"]}}'
