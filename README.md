@@ -56,7 +56,7 @@ cck trigger install --plugins-from seanyeh77-skills   # 查看用 cck trigger st
 
 它也附新專案的範本（`skills/lean-dev-flow/templates/`）：`CLAUDE.md`、同時跑測試並檢查時間和項數的腳本、替指令加記憶體上限的 `capped.sh`、推送前查密鑰、失敗會自動退回的部署骨架。在 Linux 上測過，還沒在 macOS 試過。
 
-記憶體上限（1.37.0 起）：範本的 `run_tests.py` 讓每一組測試都經過 `scripts/capped.sh`，其他吃記憶體的指令自己加：`scripts/capped.sh pnpm build`。這台電腦上同時經過它的指令，合計不超過 `dev.json` 的 `memory`（`"6G"`、`"800M"` 或 `"50%"`，沒寫是主機的一半），也不用 swap；超過時只結束裡面的程式。
+記憶體上限（1.37.0 起）：範本的 `run_tests.py` 讓每一組測試都經過 `scripts/capped.sh`，其他吃記憶體的指令自己加：`scripts/capped.sh pnpm build`。這台電腦上同時經過它的指令，合計不超過 `dev.json` 的 `memory`（`"6G"`、`"800M"` 或 `"50%"`，沒寫是主機的一半；幾個專案寫的不同時，以最後啟動的為準），也不用 swap；超過時只結束裡面的程式。
 
 - 管不到容器（`docker run` 要加 `--memory`、compose 要寫 `mem_limit`），也管不到沒有經過它的指令。
 - 要有使用者的 systemd。沒有時（macOS、容器、多數 CI）印一行「no limit on memory」，照樣跑。
@@ -123,11 +123,11 @@ scripts/push.sh    # 列出會發佈的 commit 和代碼；帶代碼再跑，檢
 每個 clone 連結一次 git hook：
 
 ```bash
-ln -s ../../.githooks/pre-push .git/hooks/pre-push       # 擋下沒經過 push.sh 的推送
-ln -s ../../.githooks/commit-msg .git/hooks/commit-msg   # 擋下格式不對或不是英文的 commit 訊息
+ln -s ../../.githooks/pre-push .git/hooks/pre-push       # 擋下沒經過 push.sh、推到 main 的推送
+ln -s ../../.githooks/commit-msg .git/hooks/commit-msg   # 擋下格式不對或有中日韓文字的 commit 訊息
 ```
 
-`commit-msg` 查得到的是格式：type、長度、空行、英文、不相容改動的標示。有沒有寫清楚原因還是要人看。
+`commit-msg` 查得到的是格式：type、長度、空行、中日韓文字（反引號或引號裡的、人名除外）、不相容改動的標示。有沒有寫清楚原因還是要人看。
 
 維護方式（回顧、規則的增減、發佈）寫在 [CLAUDE.md](CLAUDE.md)，每個 skill 都一樣。
 

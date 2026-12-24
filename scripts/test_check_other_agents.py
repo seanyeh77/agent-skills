@@ -35,7 +35,7 @@ class OtherAgents(unittest.TestCase):
             self.assertEqual(self.said(), "", line)
 
     def test_frontmatter_that_another_tool_may_read_otherwise(self):
-        for line in ("description: Use: x", "description: x # y", "description: x:", "description: 'x: y'", "description: [x]", 'description: "x" y: z'):
+        for line in ("description: Use: x", "description: x # y", "description: x:", "description: 'x: y'", "description: [x]", "description: a:\tb", "description: null", "description: 12", 'description: "x" y: z'):
             self.skill(line)
             self.assertIn("put the description in double quotes", self.said(), line)
         for line in ("description: a\n  b: c", "description: |\n  x", "description:", "description: x\n\tb"):
@@ -44,6 +44,9 @@ class OtherAgents(unittest.TestCase):
         for line, size in (("description: " + "x" * 1025, 1025), ('description: ""', 0), ("other: x", 0)):
             self.skill(line)
             self.assertIn("the description has %d characters" % size, self.said())
+        for line, why in (("description: x\ndescription: y", "twice"), ('description: "a\\qb"', "has a \\")):
+            self.skill(line)
+            self.assertIn(why, self.said(), line)
         for text in ("---\nname: s\ndescription: x\n", "# S\n", ""):
             (self.root / "plugins/a/skills/s/SKILL.md").write_text(text)
             self.assertIn("no frontmatter", self.said(), text)

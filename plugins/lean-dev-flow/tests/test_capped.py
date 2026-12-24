@@ -66,8 +66,19 @@ class Capped(unittest.TestCase):
             got, _, total = self.limit()
             self.assertAlmostEqual(got / total, 0.5, places=2, msg=text)
         with open(self.dir + "/dev.json", "w") as f:
-            f.write('{"memory" : "300M"}')
+            f.write('{"memory"\t:\t"300M"}')
         self.assertEqual((self.run_it("true").stderr, self.limit()[0]), ("", 300 << 20))
+
+    @needs_systemd
+    def test_a_slice_without_a_limit_is_noticed(self):
+        self.addCleanup(subprocess.run, ["systemctl", "--user", "stop", "nolimit" + SLICE], capture_output=True)
+        with tempfile.TemporaryDirectory() as d:
+            with open(d + "/systemctl", "w") as f:
+                f.write("#!/bin/sh\nexit 0\n")               # says it set the limit and did not
+            os.chmod(d + "/systemctl", 0o755)
+            r = self.run_it("echo", "ran", PATH=d + ":" + os.environ["PATH"], CAPPED_SLICE="nolimit" + SLICE)
+        self.assertEqual((r.returncode, r.stdout), (0, "ran\n"))
+        self.assertIn(NOTICE, r.stderr)
 
     @needs_systemd
     def test_over_the_limit_only_the_inside_dies(self):

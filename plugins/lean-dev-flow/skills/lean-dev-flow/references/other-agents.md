@@ -45,11 +45,11 @@ enabled = true
 
 - `scripts/bg.sh run` 和 `wait` 分成兩個指令沒有用，`wait` 會說「it was killed」。長指令直接跑，等同一個指令結束。擋下等法的 hook 叫你改用 `bg.sh` 時也一樣。
 - `lane.sh review` 會說整套檢查在旁邊跑，其實已經被結束，它的 log 不算數，審查者不用附最後一行。檢查在 `lane.sh merge` 時才跑：直接跑、等它結束，不放背景。
-- 高風險審查的 `mutate.py` 直接跑，不經過 `bg.sh`，把印出的 `放錯 K/N` 寫進報告。
+- 高風險審查的 `mutate.py` 直接跑，不經過 `bg.sh`，它最後每個檔印一行 `K of N caught`，加總後在報告第 4 行寫 `放錯 K/N`。
 
 ### 記憶體
 
-`scripts/capped.sh` 在沙箱裡連不到使用者的 systemd，會印「no limit on memory」然後照跑，**沒有記憶體上限**。會吃記憶體的指令請使用者同意在沙箱外跑，或在 `dev.json` 把 `jobs` 設成 1（測試一組一組跑）、`lanes` 設成 `"1"`（一次一個 lane，之後也不往上加）。
+`scripts/capped.sh` 在沙箱裡連不到使用者的 systemd，會印「no limit on memory」然後照跑，**沒有記憶體上限**。會吃記憶體的指令請使用者同意在沙箱外跑，或在 `dev.json` 把 `jobs` 設成 1（測試一組一組跑）、`lanes` 設成 `"1"`（一次一個 lane，之後也不往上加；lane 根資料夾已經有 `places` 檔時以它為準，把它改成 1）。
 
 ## 沒有人替你檢查的
 
