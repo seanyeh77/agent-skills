@@ -70,16 +70,18 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(self.call("Explore", prompt="look"), (None, ""))       # not ours
 
     def test_usage(self):
-        self.usage(95)
+        self.usage(97)
         what, said = self.call()
         self.assertEqual(what, "deny")
-        self.assertIn("95%", said)
+        self.assertIn("97%", said)
+        self.assertIn("不用問使用者", said)
+        self.assertNotIn("按了", said)                                            # the 5 hours: no reset is worth it
         self.assertEqual(self.call("general-purpose", prompt="build it\n" + BLOCK)[0], "deny")
         self.assertEqual(self.call("lean-dev-flow:reviewer"), (None, ""))        # writes no code: not even asked
         self.assertEqual(self.call("general-purpose", prompt="build it"), (None, ""))  # no lane: it writes no code here
-        self.usage(10, seven=92)
+        self.usage(10, seven=97)
         self.assertEqual(self.call()[0], "deny")
-        self.usage(89, seven=89)                                                 # the Fable line (99%) is not read
+        self.usage(96, seven=96)                                                 # the Fable line (99%) is not read
         self.assertNotEqual(self.call()[0], "deny")
 
     def test_a_full_quota_follows_the_answer_in_the_plan(self):
@@ -94,22 +96,22 @@ class Dispatch(unittest.TestCase):
                 f.write("# Plan\n\n%s\n\n### Task 1: x\n" % line)
             self.usage(used)
             return self.call(prompt=brief)
-        self.assertEqual(ask("- 額度到上限：繼續", 95), (None, ""))
-        what, said = ask("**額度到上限**：關鍵路徑（12-22 同意）", 95)
+        self.assertEqual(ask("- 額度到上限：繼續", 98), (None, ""))
+        what, said = ask("**額度到上限**：關鍵路徑（12-22 同意）", 98)
         self.assertEqual(what, "say")
         self.assertIn("longest chain", said)
-        what, said = ask("- 額度到上限：等重置", 95)
+        what, said = ask("- 額度到上限：等重置", 98)
         self.assertEqual(what, "deny")
-        self.assertIn("不用再問", said)
+        self.assertIn("不用問使用者", said)
         for line in ("", "- 額度到上限：", "- 額度到上限：繼續／關鍵路徑／等重置", "- 額度到上限：繼續或等重置", "- 額度到上限：看情況", "本計畫的額度到上限：繼續",
                      "```\n額度到上限：繼續\n```", "~~~\n額度到上限：繼續\n~~~", "- 額度到上限：繼續\n- 額度到上限：等重置"):   # no answer: as before
-            what, said = ask(line, 95)
+            what, said = ask(line, 98)
             self.assertEqual(what, "deny", line)
-            self.assertIn("告訴使用者", said, line)
+            self.assertIn("重置後自己接著做", said, line)
         for line in ("- 額度到上限：繼續", "- 額度到上限：關鍵路徑"):                # nothing left: an agent would only be cut off
             self.assertEqual(ask(line, 100)[0], "deny", line)
-        self.assertEqual(ask("```\n額度到上限：繼續\n```\n- 額度到上限：等重置", 95)[0], "deny")
-        self.assertEqual(ask("```\n額度到上限：等重置\n```\n- 額度到上限：繼續", 95), (None, ""))
+        self.assertEqual(ask("```\n額度到上限：繼續\n```\n- 額度到上限：等重置", 98)[0], "deny")
+        self.assertEqual(ask("```\n額度到上限：等重置\n```\n- 額度到上限：繼續", 98), (None, ""))
         self.assertIn("照使用者選的「等重置」", ask("- 額度到上限：等重置", 80)[1])
         for mark in glob.glob(os.path.join(self.dir, "lean-dev-flow-said-*")):
             os.remove(mark)
@@ -119,10 +121,26 @@ class Dispatch(unittest.TestCase):
         self.assertNotIn("第一版", self.call(prompt=brief)[1])                     # they said to go on
         with open(plan, "wb") as f:
             f.write(b"\xff\xfe")                                                 # cannot be read: no answer
-        self.usage(95)
+        self.usage(98)
         self.assertEqual(self.call(prompt=brief)[0], "deny")
         os.remove(plan)
         self.assertEqual(self.call(prompt=brief)[0], "deny")
+
+    def test_a_reset_is_mentioned_once_and_the_work_goes_on(self):
+        self.usage(10, seven=89)
+        self.assertNotIn("按了", self.call()[1])
+        self.usage(10, seven=90)
+        what, said = self.call()
+        self.assertEqual(what, "say")
+        self.assertIn("每週額度已用 90%：通知使用者一次", said)
+        self.assertIn("照常派工", said)
+        self.usage(10, seven=96)
+        self.assertEqual(self.call(), (None, ""))
+        self.usage(10, seven=98)
+        what, said = self.call(session_id="s2")                                  # first seen when it is too late to go on
+        self.assertEqual(what, "deny")
+        self.assertIn("按了", said)
+        self.assertNotIn("照常派工", said)
 
     def test_usage_warning_once(self):
         self.usage(80)
@@ -158,7 +176,7 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(self.call("lean-dev-flow:reviewer", env={"FAKE_USAGE": "/nonexistent"}), (None, ""))
 
     def test_a_fix_in_a_reviewed_lane_is_not_refused(self):
-        self.usage(95)
+        self.usage(98)
         lane = os.path.join(self.config, "lane [x]")
         os.makedirs(lane + "/tree")
         brief = "lane x\n  worktree: %s/tree\n  branch:   lane-x\n  report:   %s/report.md\n" % (lane, lane)
@@ -167,7 +185,7 @@ class Dispatch(unittest.TestCase):
         self.assertNotEqual(self.call(prompt=brief)[0], "deny")
 
     def test_who_counts_as_a_builder(self):
-        self.usage(95)
+        self.usage(98)
         for kind, prompt in (("lean-dev-flow:implementer", BLOCK), ("general-purpose", BLOCK),
                              ("", "do it\n" + BLOCK), ("Explore", "  branch:\tlane-x\n")):
             self.assertEqual(self.call(kind, prompt=prompt)[0], "deny", (kind, prompt))

@@ -3,15 +3,14 @@
 what nobody remembers to check in the middle of the work:
 
   usage     before a builder only (it takes a few seconds): `claude -p /usage`, the same numbers as /usage in a session.
-            90% or more of the 5-hour or weekly window: what the user chose with the design, the line 額度到上限：繼續, 關鍵路徑
-            or 等重置 in the plan of the lane. 等重置, no line, or 100%: no new builder (one cut off half way costs more than waiting). 75% or more: said once. No answer, or text it cannot read: said once, so it is not silently skipped.
+            97% or more of the 5-hour or weekly window: no new builder, unless the plan of the lane says 額度到上限：繼續 or
+            關鍵路徑; at 100% none. 75% or more: said once. 90% of the week: said once that the user can use a reset, if they
+            have one. No answer, or text it cannot read: said once, so it is not silently skipped.
   brief     an agent of this plugin needs a block that `lane.sh` prints (new, review: the line report:).
 
-A builder is lean-dev-flow:implementer, or an agent from elsewhere whose brief holds a lane block
-(branch: lane-...): it will write code. Reviewers and agents that only read are never refused for
-usage: they write no code. Nor is a builder for a lane that has a review: it finishes work already paid for.
-LEAN_DEV_FLOW_DISPATCH=off turns it off; LEAN_DEV_FLOW_USAGE=75,90 sets the numbers.
-Anything unexpected means it says nothing; it never fails."""
+A builder is lean-dev-flow:implementer, or an agent from elsewhere whose brief holds a lane block (branch: lane-...). Agents
+that write no code are never refused for usage, nor is a builder for a lane that has a review: it finishes work already paid for.
+LEAN_DEV_FLOW_DISPATCH=off turns it off; LEAN_DEV_FLOW_USAGE=75,97 sets the first and the last number. Anything unexpected: silence."""
 import contextlib, glob, json, os, re, subprocess, sys, tempfile
 
 
@@ -56,18 +55,19 @@ def main():
     builds = kind.endswith(":implementer") or not ours and bool(re.search(r"branch:\s+lane-", brief))
     lane = re.search(r"(?m)^\s*worktree:[ \t]+(\S.*?)/tree\s*$", brief)
     builds = builds and not (lane and glob.glob(glob.escape(lane[1]) + "/review-*.md"))
-    warn, stop = (float(x) for x in (os.environ.get("LEAN_DEV_FLOW_USAGE") or "75,90").split(","))
+    warn, stop = (float(x) for x in (os.environ.get("LEAN_DEV_FLOW_USAGE") or "75,97").split(","))
     deny, say = [], []
-
     windows, chosen = usage() if builds else None, choice(lane[1]) if builds and lane else ""
     used, less = max(windows) if windows else None, bool(windows) and windows[1] >= warn and chosen != "繼續"   # the 5-hour one is soon back
+    if used is not None and windows[1] >= 90 and once(session, "reset"):
+        say.append("每週額度已用 %d%%：通知使用者一次，手上有額度重置的話現在可以按了；不用等回答。%s" % (windows[1], "照常派工。" if used < stop else ""))
     if used is not None and stop <= used < 100 and chosen in ("繼續", "關鍵路徑"):
         say += ["額度已用 %d%%，使用者選了只做關鍵路徑：只派 `plan_slice.py` 印的 longest chain 上的 task，其他等重置；不用再問。" % used] * (chosen == "關鍵路徑")
     elif used is not None and used >= stop:
-        deny.append("額度已用 %d%%：不再派新的實作代理（做到一半被切斷比等重置更貴）。讓進行中的做完並提交，跑 `lane.sh status`，" % used
-                    + ("額度用完怎麼做，計畫裡已有使用者的答案，不用再問：排定重置後自己接著做。" if chosen else "告訴使用者重置後接著做；他要繼續的話，在計畫加一行「額度到上限：繼續」（或關鍵路徑）。"))
+        deny.append("額度已用 %d%%：先不派新的實作代理。讓進行中的做完並提交，跑 `lane.sh status`；排定重置後自己接著做，不用問使用者。" % used)
     elif used is not None and used >= warn and once(session, "usage-week" if less else "usage"):
-        say.append("額度已用 %d%%：%s到 %d%% 時" % (used, "這週快用完了，只開第一版要的（`plan_slice.py` 的清單標 [第一版]；沒標就照先後）；" if less else "", stop) + ("照使用者選的「%s」做，不用再問。" % chosen if chosen else "會擋下新的實作代理，先問使用者到時繼續、只做關鍵路徑或等重置，寫進計畫一行「額度到上限：…」。"))
+        say.append("額度已用 %d%%：%s到 %d%% 時" % (used, "這週快用完了，只開第一版要的（`plan_slice.py` 的清單標 [第一版]；沒標就照先後）；" if less else "", stop)
+                   + ("照使用者選的「%s」做，不用再問。" % chosen if chosen else "會擋下新的實作代理，重置後自己接著做，不用問使用者。"))
     elif used is None and builds and once(session, "nousage"):
         say.append("讀不到額度（`claude -p /usage` 沒有回答，或印出的格式變了），所以額度快用完時不會擋下新的實作代理。派之前自己跑一次 `claude -p /usage` 看；不要請使用者貼。")
     if ours and not re.search(r"(?m)^\s*report:\s+\S+", brief):

@@ -339,7 +339,7 @@ def main():
     if groups and not any(at[t]["run"] for g in now for t in g):
         sys.exit("no real run in the groups that can start at once (%s): nothing is cut. Cut the plan along one path that runs, however thin, not by part, and end\n  a task there with: - 實跑：`command` → what it prints (the real program, not a test).\n  Nothing to run at all (documents only): do not cut it, lane.sh new --no-plan WHY" % ("; ".join(", ".join(g) for g in now) or "none"))
     if not all(re.search(r"(?m)^\s*(?:[-*]\s*)?\**額度到上限\**[ \t]*[:：]\**[ \t]*(繼續|關鍵路徑|等重置)[ \t]*(?:[（(。].*)?$", FENCE.sub("", h)) for h in heads.values()):   # hooks/dispatch_guard.py reads it
-        print("no line 額度到上限：繼續, 關鍵路徑 or 等重置 before the first task: ask with the design, or a full quota stops the work to ask")
+        print("no line 額度到上限：繼續, 關鍵路徑 or 等重置 before the first task: ask with the design; without it the work waits for the reset from 97% on")
     print("the list, a group for one agent each; a free place takes the first that can start:")
     if a.out:
         os.makedirs(a.out, exist_ok=True)
