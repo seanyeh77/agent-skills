@@ -78,10 +78,10 @@ codex plugin add bash-terminal-progress-ui@seanyeh77-skills
 codex plugin add google-calendar-schedule-entry@seanyeh77-skills
 ```
 
-裝好後開新的對話。更新：`codex plugin marketplace upgrade seanyeh77-skills`，再對要更新的外掛跑一次 `codex plugin add`。用 codex-cli 0.180.0 測過安裝和 skill 有沒有出現；整套開發流程還沒有在 Codex 裡實際做過一段工作。
+裝好後開新的對話。更新：`codex plugin marketplace upgrade seanyeh77-skills`，再對要更新的外掛跑一次 `codex plugin add`。用 codex-cli 0.180.0 和免費帳號，在一個很小的專案實際做過一段：自己載入 `lean-dev-flow`，照 `lane.sh` 開分支、提交、另開代理審查、檢查後合併。更大的工作還沒試過。
 
 - 沒有 `all` 和 `notify-when-needed`：它們只有 Claude Code 的 hook，會改它的設定或呼叫它。
-- `lean-dev-flow` 的 hook 要你在 Codex 裡看過並信任才會跑；其中只有「擋下不會結束的等法」不靠 Claude Code 的功能，還沒有在真的 Codex 對話裡驗過。它的代理、沙箱設定和其他差別寫在 [`other-agents.md`](plugins/lean-dev-flow/skills/lean-dev-flow/references/other-agents.md)：**預設的沙箱擋住 `git commit` 和 `lane.sh`，要先照它設定**；設定後仍然沒有記憶體上限，背景工作也不會留到下一個指令。
+- `lean-dev-flow` 的 hook 要你在 Codex 裡看過並信任才會跑；其中只有「擋下不會結束的等法」有作用。它的代理、沙箱設定和其他差別寫在 [`other-agents.md`](plugins/lean-dev-flow/skills/lean-dev-flow/references/other-agents.md)：**預設的沙箱擋住 `git commit` 和 `lane.sh`，要先照它設定**；設定後仍然沒有記憶體上限，背景工作也不會留到下一個指令。
 
 ## 其他 agent 工具
 

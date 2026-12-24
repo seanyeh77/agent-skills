@@ -2,6 +2,20 @@
 
 流程、`lane.sh`、範本都是一般的 git 和腳本。不同的是工具名稱、沙箱（擋住 `.git`、背景工作和記憶體上限），和 Claude Code 的 hook 做的檢查。工具名稱以你這次對話實際有的為準。
 
+## 從改到合併的指令
+
+小改動也照這個順序，不在主幹上改或提交，不自己跑 `git merge`、`git reset`：
+
+```bash
+L=<這個 skill 的資料夾>/scripts/lane.sh
+$L new --no-plan "為什麼不寫計畫" main 名稱   # 印出 worktree：在那個資料夾裡改、測試、提交
+$L review 名稱                               # 印出的區塊整段交給審查代理，由它寫 report: 那個檔
+$L merge 名稱                                # 審查和 dev.json 的 check 都過才會合
+$L rm 名稱
+```
+
+哪一步失敗，把指令和錯誤寫進回報，不換別的做法混過去。
+
 ## 對照
 
 | 這份 skill 說的 | Codex | 沒有對應工具時 |
