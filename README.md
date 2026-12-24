@@ -76,21 +76,16 @@ codex plugin add teaching-materials-style@seanyeh77-skills
 codex plugin add ui-design-system@seanyeh77-skills
 codex plugin add bash-terminal-progress-ui@seanyeh77-skills
 codex plugin add google-calendar-schedule-entry@seanyeh77-skills
+codex plugin add notify-when-needed@seanyeh77-skills
 ```
 
 裝好後開新的對話。更新：`codex plugin marketplace upgrade seanyeh77-skills`，再對要更新的外掛跑一次 `codex plugin add`。用 codex-cli 0.180.0 和免費帳號，在很小的專案實際做過兩段（一段是高風險審查）：自己載入 `lean-dev-flow`，照 `lane.sh` 開分支、提交、另開代理審查、檢查後合併。`lane.sh` 認得出自己在 Codex 裡，印的指示會跟著換。更大的工作還沒試過。
 
-- 沒有 `all` 和 `notify-when-needed`：它們只有 Claude Code 的 hook，會改它的設定或呼叫它。
+- 沒有 `all`：它的 hook 只更新 Claude Code 的外掛。
+- `notify-when-needed` 的 hook 也要你看過並信任才會跑。
 - `lean-dev-flow` 的 hook 要你在 Codex 裡看過並信任才會跑；其中只有「擋下不會結束的等法」有作用。它的代理、沙箱設定和其他差別寫在 [`other-agents.md`](plugins/lean-dev-flow/skills/lean-dev-flow/references/other-agents.md)：**預設的沙箱擋住 `git commit` 和 `lane.sh`，要先照它設定**；設定後仍然沒有記憶體上限，背景工作也不會留到下一個指令。
 
-通知用 Codex 自己的，不用外掛：一輪結束、而你沒看著那個視窗時就會通知。在 tmux 裡它預設只響鈴；要有文字的桌面通知，在 `~/.codex/config.toml` 加上（終端機要支援 OSC 9，例如 Ghostty；tmux 要 `set -g allow-passthrough on` 和 `set -g focus-events on`）：
-
-```toml
-[tui]
-notification_method = "osc9"
-```
-
-它不會判斷是不是真的需要你，也不會推到手機。
+通知用 Codex 自己的：一輪結束、而你沒看著那個視窗時就會通知，但在 tmux 裡它預設只響鈴。`notify-when-needed` 會把它改成有文字的桌面通知：在 `~/.codex/config.toml` 的 `[tui]` 加上 `notification_method = "osc9"`，下一個對話起生效。只在 tmux 裡、終端機是 Ghostty、iTerm2、WezTerm 或 kitty、tmux 開了 `allow-passthrough` 和 `focus-events`（Codex 靠它知道你有沒有在看）、而且你沒設過任何通知設定時才改；需要 Python 3.11。這一行對所有終端機都有效：之後改在不支援的終端機（例如 VS Code 內建的）跑 Codex，會連鈴聲也沒有。不要的話把它改成 `"bel"`；直接刪掉的話，下一個對話又會加上。它不會判斷是不是真的需要你，也不會推到手機。
 
 ## 其他 agent 工具
 

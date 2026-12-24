@@ -2,14 +2,14 @@
 """What agent tools other than Claude Code need of this repository; prints what is wrong, exit code 1. check.sh runs it.
 
   - Codex reads .agents/plugins/marketplace.json in place of .claude-plugin/marketplace.json: the same name and the same plugins
-    with the same sources, but for CLAUDE_ONLY, whose hooks change the settings of Claude Code or call it
+    with the same sources, but for CLAUDE_ONLY, whose hook calls Claude Code
   - AGENTS.md is a link to CLAUDE.md
   - the frontmatter of a SKILL.md is read as strict YAML, and a skill with an error in it is skipped without a word. So only the
     simplest form is allowed: "key: value" on one line, in double quotes when the value has a sign that YAML may read in
     another way. A description has at most 1024 characters (agentskills.io/specification)"""
 import json, pathlib, re, sys
 
-CLAUDE_ONLY = {"all", "notify-when-needed"}
+CLAUDE_ONLY = {"all"}
 QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
 NOT_PLAIN = re.compile(r""":\s|\s#|:$|^[\s"'&*!|>%@`\[\]{}#,?~-]|^(null|true|false|yes|no|on|off|[\d.]+)$""", re.I)
 
