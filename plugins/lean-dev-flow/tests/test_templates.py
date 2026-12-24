@@ -99,9 +99,9 @@ class Project(unittest.TestCase):
         self.assertIn(SLICE, self.sh("cat .git/dev-tests/s1.log"))
         self.assertIn("passed: 3 checks", self.suites(eat, "echo 2 passed in 0.1s", memory="1G"))
 
-    def test_without_a_limit_it_says_so_once(self):
+    def test_what_is_wrong_with_the_limit_is_said_once(self):
         out = self.suites("echo 1 passed in 0.1s", "echo 2 passed in 0.1s", memory="nonsense")
-        self.assertEqual(out.count("no limit on memory"), 1, out)
+        self.assertEqual(out.count("using 50%"), 1, out)
         self.assertIn("passed: 3 checks", out)
 
     def test_suites_run_at_once_and_apart(self):

@@ -1,18 +1,24 @@
 #!/bin/sh
 # scripts/capped.sh COMMAND...: runs it with a limit on memory and without swap; over the limit only something that runs in here is killed.
-# The limit is "memory" in dev.json: "6G", or a share of this computer's memory; "50%" without it. It holds for all that runs through this
-# at the same time on this computer, in any project; when they differ, the last one started sets it. Containers are not in it: docker run --memory.
-# Where the user has no systemd (a Mac, a container, CI) it says so and runs the command without a limit.
+# The limit is "memory" in dev.json: "6G", "800M", or a share of this computer's memory; "50%" without it. It holds for all that runs through
+# this at the same time on this computer, in any project. When they differ the last one started sets it: a lower one can kill what runs already.
+# Containers are not in it: docker run --memory. Where the user has no systemd (a Mac, a container, CI) it says so and runs without a limit.
 set -eu
 [ $# -gt 0 ] || { echo "usage: scripts/capped.sh COMMAND..." >&2; exit 2; }
 slice=${CAPPED_SLICE:-devcapped.slice} # for tests. No "-" in the name: it would be a slice inside another
 case $(cat /proc/self/cgroup 2>/dev/null) in */"$slice"/*) exec "$@" ;; esac # in it already
-max=$(sed -n 's/.*"memory": *"\([^"]*\)".*/\1/p' "$(dirname "$0")/../dev.json" 2>/dev/null | head -n 1)
-# Tried with "true" first: after exec nobody could tell a systemd-run that failed from a command that failed.
-if systemctl --user set-property --runtime "$slice" MemoryMax="${max:=50%}" MemorySwapMax=0 2>/dev/null &&
-  systemd-run --user --scope -q --slice="$slice" -- choom -n 1000 -- true >/dev/null 2>&1; then
+max=$(sed -nE 's/.*"memory" *: *("[^"]*"|[^,} ]*).*/\1/p' "$(dirname "$0")/../dev.json" 2>/dev/null | head -n 1)
+# Checked here: systemd also takes "8" (bytes), and all that runs in the slice would be killed.
+if ! printf %s "${max:=\"50%\"}" | grep -qE '^"([1-9][0-9]?%|[1-9][0-9]*G|[1-9][0-9]+M)"$'; then
+  echo "capped.sh: \"memory\" in dev.json is $max, not like \"6G\", \"800M\" or \"50%\": using 50%" >&2
+  max='"50%"'
+fi
+max=${max#\"}
+# Tried first: after exec nobody could tell a systemd-run that failed from a command that failed. The slice must really have a limit.
+if systemctl --user set-property --runtime "$slice" MemoryMax="${max%\"}" MemorySwapMax=0 2>/dev/null &&
+  systemd-run --user --scope -q --slice="$slice" -- choom -n 1000 -- sh -c 'grep -q "[0-9]" "/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/../memory.max"' >/dev/null 2>&1; then
   # Without D-Bus: Chromium asks systemd through it for a scope of its own, which is outside the limit.
   exec systemd-run --user --scope -q --slice="$slice" -- choom -n 1000 -- env DBUS_SESSION_BUS_ADDRESS=disabled: "$@"
 fi
-echo "capped.sh: no limit on memory: no systemd of the user here, or it does not take \"memory\": \"$max\" (dev.json)" >&2
+echo "capped.sh: no limit on memory: no systemd of the user that can set one here" >&2
 exec "$@"

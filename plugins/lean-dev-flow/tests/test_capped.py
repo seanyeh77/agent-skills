@@ -57,6 +57,19 @@ class Capped(unittest.TestCase):
         self.assertEqual((self.run_it("true").returncode, self.run_it("true").stderr), (0, ""))
 
     @needs_systemd
+    def test_a_limit_written_wrong_is_said_and_never_reaches_the_slice(self):
+        for text in ('"8"', '"100K"', '"6GB"', '"6g"', '"200%"', '"0"', '"0%"', '"infinity"', '""', "6000000000", "null"):
+            with open(self.dir + "/dev.json", "w") as f:
+                f.write('{"jobs": 2, "memory": %s}' % text)
+            r = self.run_it("echo", "ran")
+            self.assertEqual((r.stdout, text in r.stderr, "using 50%" in r.stderr, NOTICE in r.stderr), ("ran\n", True, True, False), r.stderr)
+            got, _, total = self.limit()
+            self.assertAlmostEqual(got / total, 0.5, places=2, msg=text)
+        with open(self.dir + "/dev.json", "w") as f:
+            f.write('{"memory" : "300M"}')
+        self.assertEqual((self.run_it("true").stderr, self.limit()[0]), ("", 300 << 20))
+
+    @needs_systemd
     def test_over_the_limit_only_the_inside_dies(self):
         outer = ["/bin/sh", "-c", '"$@"; echo "outside rc=$?"', "outer"]
         self.memory("64M")
@@ -102,7 +115,7 @@ class Capped(unittest.TestCase):
         fail, ok = "#!/bin/sh\nexit 1\n", "#!/bin/sh\nexit 0\n"
         for files in ({}, {"systemctl": fail, "systemd-run": fail}, {"systemctl": ok, "systemd-run": fail}, {"systemctl": ok}):
             with self.subTest(files), tempfile.TemporaryDirectory() as d:
-                for name in ("sed", "head", "dirname", "cat"):
+                for name in ("sed", "head", "dirname", "cat", "grep"):
                     os.symlink(shutil.which(name), os.path.join(d, name))
                 for name, body in files.items():
                     with open(os.path.join(d, name), "w") as f:
@@ -111,9 +124,6 @@ class Capped(unittest.TestCase):
                 r = self.run_it("/bin/sh", "-c", "echo ran; exit 3", PATH=d)
                 self.assertEqual((r.returncode, r.stdout, r.stderr.count("\n")), (3, "ran\n", 1), r.stderr)
                 self.assertIn(NOTICE, r.stderr)
-        self.memory("lots")
-        r = self.run_it("echo", "ran")
-        self.assertEqual((r.stdout, NOTICE in r.stderr, "lots" in r.stderr), ("ran\n", True, True), r.stderr)
 
 
 if __name__ == "__main__":
