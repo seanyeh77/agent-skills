@@ -81,9 +81,15 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(what, "say")
         self.assertIn("CronCreate", said)
         self.assertEqual(self.call("lean-dev-flow:reviewer", session_id="r"), (None, ""))
+        self.usage(10, seven=80)                                                 # what to start next is no question for a reviewer
+        self.assertNotIn("第一版", self.call("lean-dev-flow:reviewer", session_id="r2")[1])
+        self.assertIn("第一版", self.call(session_id="r2")[1])
         self.assertEqual(self.call("general-purpose", prompt="build it"), (None, ""))  # no lane: it writes no code here
         self.usage(10, seven=97)
         self.assertEqual(self.call()[0], "deny")
+        with open(os.path.join(self.dir, "sitecustomize.py"), "w") as f:          # no room for the marks: it still refuses
+            f.write("import os\nreal = os.open\ndef full(p, *a, **k):\n    if 'lean-dev-flow-said' in str(p): raise OSError(28, 'full')\n    return real(p, *a, **k)\nos.open = full\n")
+        self.assertEqual(self.call(session_id="full", env={"PYTHONPATH": self.dir})[0], "deny")
         self.usage(96, seven=96)                                                 # the Fable line (99%) is not read
         self.assertNotEqual(self.call()[0], "deny")
 
@@ -163,7 +169,7 @@ class Dispatch(unittest.TestCase):
         self.assertIn(at(15, 3), said)                                           # both are nearly used up: one for each
         self.assertIn("recurring false", said)
         self.assertEqual(self.call(), (None, ""))
-        ago = now - datetime.timedelta(hours=1)                                  # no date and past for today: tomorrow; another reset: said again
+        ago = now - datetime.timedelta(minutes=60 + (now.minute % 30 == 0))                                  # no date and past for today: tomorrow; another reset: said again
         with open(os.path.join(self.dir, "usage.txt"), "w") as f:
             f.write("Current session: 80%% used · resets %s\nCurrent week (all models): 80%% used · resets 3pm\n" % ago.strftime("%I:%M%p").lower())
         t = ago + datetime.timedelta(days=1, minutes=3)
