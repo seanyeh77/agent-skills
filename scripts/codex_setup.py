@@ -62,7 +62,7 @@ def plan(text, folders, lanes, network, keep=()):
     tables = [("permissions.dev", dev, {"extends": ":workspace"})]
     access = {lanes: "write"}
     for g in folders:
-        access.update({g: "write", g + "/hooks": "read", g + "/config": "read"})
+        access.update({g: "write", os.path.realpath(g + "/hooks"): "read", os.path.realpath(g + "/config"): "read"})      # no link: the sandbox refuses those
     access.update({p: "read" for p in keep})
     tables.append(("permissions.dev.filesystem", dev.setdefault("filesystem", {}), access))
     if network:
@@ -112,7 +112,7 @@ def plan_hooks(text, projects):
     if not mine:
         mine = [{"type": "command", "command": "", "timeout": 60}]
         groups.append({"matcher": "Bash", "hooks": mine})
-    had = named(text)
+    had = [p for p in named(text) if p in projects]
     command = shlex.join(["python3", "-I", RULES] + had + [p for p in projects if p not in had])
     if mine[0]["command"] == command:
         return text

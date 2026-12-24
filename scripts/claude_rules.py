@@ -83,9 +83,9 @@ def refusal(hook, cwd, project, event, end):
         p.communicate()
         if time.monotonic() >= end:
             return "the hooks took more than %d seconds: %s" % (SECONDS, hook["command"])
-        code, out, err = 124, "", "timeout"
+        code, out, err = 124, "", ""
     if code:
-        return err.strip() or "refused by (exit %s) %s" % (code, hook["command"])
+        return err.strip() or "refused by a hook (%s): %s" % ("timeout" if code == 124 else "exit %d" % code, hook["command"])
     try:
         said = json.loads(out)
         inner = said.get("hookSpecificOutput", {})
@@ -108,6 +108,9 @@ def main(projects):
     found = [(cwd, *read(pathlib.Path.home())[:2])]
     found += [(p, *read(p)[:2]) for p in projects if (here and git_folder(p) == here) or (cwd + os.sep).startswith(p + os.sep)
               or re.search(r"(?:/|\bcd\s+[\"']?|-C\s*[\"']?)%s(?![\w.-])" % re.escape(os.path.basename(p)), command)]        # as in cd ~/code/NAME, git -C ../NAME
+    for project, _, _ in found[1:]:     # gone after a checkout or git clean: the sandbox would put an empty file there, and git add takes it
+        if not os.path.lexists(project + "/.claude"):
+            os.makedirs(project + "/.claude", exist_ok=True)
     for project, hooks, deny in found:
         rule = denied(command, deny)
         if rule:

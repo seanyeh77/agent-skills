@@ -197,7 +197,7 @@ class Setup(unittest.TestCase):
         import claude_rules
         slow, claude_rules.SANDBOX = {"command": "sleep 5", "timeout": 60}, []
         self.assertIn("seconds", claude_rules.refusal(slow, self.dir, self.dir, "{}", time.monotonic() + 0.2))
-        self.assertEqual("timeout", claude_rules.refusal({**slow, "timeout": 0.1}, self.dir, self.dir, "{}", time.monotonic() + 9))
+        self.assertEqual("refused by a hook (timeout): sleep 5", claude_rules.refusal({**slow, "timeout": 0.1}, self.dir, self.dir, "{}", time.monotonic() + 9))
 
     def test_the_hooks_run_in_the_sandbox_or_the_command_is_refused(self):
         s = json.dumps({"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "true"}]}]}})
@@ -224,6 +224,23 @@ class Setup(unittest.TestCase):
         self.assertTrue(os.path.isdir(self.dir + "/a/.claude"))
         self.assertIn('"%s/b/shared" = "read"' % self.dir, got)
         self.assertNotIn("b/.claude", got)
+
+    def test_the_folder_of_the_rules_comes_back(self):
+        self.rules("{}", "x")
+        shutil.rmtree(self.dir + "/a/.claude")
+        with open(self.dir + "/codex/hooks.json") as f:
+            command = json.load(f)["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        event = {"tool_name": "Bash", "tool_input": {"command": "x"}, "cwd": self.dir + "/a"}
+        self.assertEqual(subprocess.run(["sh", "-c", command], input=json.dumps(event), text=True, env=self.env, timeout=20).returncode, 0)
+        self.assertTrue(os.path.isdir(self.dir + "/a/.claude"))
+
+    def test_a_linked_hooks_folder_is_followed(self):
+        shutil.rmtree(self.dir + "/a/.git/hooks", ignore_errors=True)
+        os.makedirs(self.dir + "/a/.githooks")
+        os.symlink("../.githooks", self.dir + "/a/.git/hooks")
+        got = self.run_it("", "--write", "a")[0]
+        self.assertIn('"%s/a/.githooks" = "read"' % self.dir, got)
+        self.assertNotIn(".git/hooks", got)
 
     def test_which_commands_mean_a_named_project(self):
         s = '{"permissions": {"deny": ["Bash(*word*)"]}}'
@@ -263,6 +280,8 @@ class Setup(unittest.TestCase):
         self.assertIn("left out", self.run_it(None, "--write", "b")[1])
         with open(self.dir + "/codex/config.toml.before-codex-setup") as f:
             self.assertEqual(f.read(), "")
+        with open(self.dir + "/codex/hooks.json") as f:
+            self.assertNotIn(self.dir + "/a", f.read())
 
     def test_a_lane_has_the_rules_of_its_project(self):
         git = ["git", "-C", self.dir + "/a", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null"]
