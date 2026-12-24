@@ -7,7 +7,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(HERE, "..", "skills", "lean-dev-flow", "templates")
 ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+SLICE = "devcappedtest%d.slice" % os.getpid()   # not the one real runs share: a test must not change their limit
+ENV["CAPPED_SLICE"] = SLICE
 OWN = "47.%07d" % os.getpid()      # what the sleeps of these tests are found by, 47.11.. in their text: not those of another run beside this one
+
+
+def tearDownModule():
+    if shutil.which("systemctl"):
+        for what in ("stop", "revert"):
+            subprocess.run(["systemctl", "--user", what, SLICE], capture_output=True)
 
 
 class Project(unittest.TestCase):
@@ -80,6 +88,21 @@ class Project(unittest.TestCase):
     def test_limits(self):
         self.assertIn("at least 9 checks", self.suites("echo 8 passed in 0.1s", want=1, min_checks=9))
         self.assertIn("slower than the limit", self.suites("sleep 1.2; echo 8 passed in 0.1s", min_checks=1, max_seconds=1))
+
+    def test_a_suite_over_the_memory_limit_is_killed_and_the_rest_goes_on(self):
+        if "no limit" in self.sh("sh scripts/capped.sh true"):
+            self.skipTest("no systemd of the user")
+        eat = "python3 -c 'b = bytearray(b\"x\") * (200 << 20)'; echo 1 passed in 0.1s"
+        out = self.suites(eat, "cat /proc/self/cgroup; echo 2 passed in 0.1s", want=1, memory="64M")
+        self.assertRegex(out, r"s0 +FAIL .*exit code 137, killed: perhaps over \"memory\" in dev.json")
+        self.assertRegex(out, r"s1 +ok ")
+        self.assertIn(SLICE, self.sh("cat .git/dev-tests/s1.log"))
+        self.assertIn("passed: 3 checks", self.suites(eat, "echo 2 passed in 0.1s", memory="1G"))
+
+    def test_without_a_limit_it_says_so_once(self):
+        out = self.suites("echo 1 passed in 0.1s", "echo 2 passed in 0.1s", memory="nonsense")
+        self.assertEqual(out.count("no limit on memory"), 1, out)
+        self.assertIn("passed: 3 checks", out)
 
     def test_suites_run_at_once_and_apart(self):
         t = time.time()
@@ -579,7 +602,7 @@ class Project(unittest.TestCase):
             {"name": "b", "run": "for i in $(seq 100); do [ -e %s/port ] && break; sleep 0.02; done; test -e %s/port; echo 4 passed in 0.1s" % (self.top, self.top)}])
         out = self.where()[1]
         self.assertRegex(out, r"(?m)^  a +ok +3 checks +1\.\d s, .*  in a copy, then here$")              # the time of both
-        self.assertRegex(out, r"(?m)^passed: 7 checks in 1 s; slowest: a 1 s, b 0 s$")
+        self.assertRegex(out, r"(?m)^passed: 7 checks in [12] s; slowest: a [12] s, b 0 s$")
 
     def test_one_of_the_two_fails(self):
         self.write("in", "1"); self.write("../tool", "")

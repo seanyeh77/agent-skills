@@ -71,7 +71,6 @@ description: "Use when building or changing software with Claude Code: before de
 - 規劃者或協調者已經查到的事實（函式名稱、行號、helper）寫進計畫和簡報，後面的代理不重新探索。新的值、清單或規則會有兩處以上用到時，計畫寫明它放在哪一處。
 - 改一個值、名稱或規則時，先在所有語言、腳本和文件搜尋舊寫法，一起改完。只剩測試在用的舊函式，連同測試同一批刪掉。
 - 註解只寫程式看不出來的，文件只寫現況，不寫歷史；寫法在 `../../agents/implementer.md`。
-- 找到失敗原因後，用一行搜尋指令找齊同類，修完。
 - 會再跑的檢查寫成專案的腳本。
 - 密鑰不印出、不進版控和日誌；公開的地方不放私有資料。
 
@@ -91,7 +90,7 @@ description: "Use when building or changing software with Claude Code: before de
 
 - 派出前跑 `scripts/lane.sh new --plan <計畫> <基準分支> <名稱>…`（名稱照 task：`task-3-4`），把印出的區塊貼進派工訊息；依賴與工具檢查寫進 `dev.json` 的 `lane_setup`、`lane_probe`。
 - **第 0 步**：平行開工前，一個代理先落地所有套件骨架、依賴、lockfile、公開簽章（空實作）、共用 helper 與 fixture。多分支都會加的清單檔一行一項、設 `merge=union`；決定與待修一件一檔（`acceptance.md`）。每次交回跑 `lane.sh status`，重疊要是空的。
-- 同時跑的程式要有記憶體上限。
+- 吃記憶體的指令（測試、瀏覽器、建置）經過 `scripts/capped.sh`。
 
 **派出與等待**：
 

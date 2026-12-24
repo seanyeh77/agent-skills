@@ -20,6 +20,8 @@ instead of fixed paths and ports. Everything a suite started is stopped when it 
 docker containers and programs started with setsid are not, so remove those in a trap: a suite that is stopped gets one TERM
 and "stop_seconds" (100, which is also the most: lane.sh gives this script 120) to do so, then KILL.
 
+All suites together get at most "memory" of dev.json (scripts/capped.sh says how), which containers they start do not count in.
+
 A suite's command runs in "bash -e -o pipefail", so a failure in the middle counts. Put the slowest suite first in
 dev.json. Counts come from pytest, vitest, jest, unittest, node --test and "go test -v"; for anything else give the suite
 "checks": a regular expression whose one group is the number of checks that passed.
@@ -38,6 +40,7 @@ the suites that were running get their line too, with STOP, and the last line is
 import argparse, contextlib, fcntl, glob, hashlib, json, os, pathlib, random, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CAPPED = ["sh", os.path.join(ROOT, "scripts", "capped.sh")]
 GUIDE = "; what to do: references/faster-checks.md and new-project.md (開始變慢或變亂時) of the lean-dev-flow skill"
 # The last lines of the usual runners. Every summary in the output counts, and none may be empty.
 SUMMARIES = (
@@ -199,14 +202,14 @@ def run_in(tmp, suite, limit, grace, logs, only=None):
         with lock:
             if stopping.is_set():
                 return {"name": suite["name"], "sec": time.monotonic() - t0, "cpu": 0, "n": 0, "why": "not started yet", "text": "", "log": path, "moved": moved}
-            p = subprocess.Popen(["bash", "-e", "-o", "pipefail", "-c", suite["run"]], cwd=where, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True,
+            p = subprocess.Popen(CAPPED + ["bash", "-e", "-o", "pipefail", "-c", suite["run"]], cwd=where, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True,
                                  env={**os.environ, "TEST_TMP": tmp, "TMPDIR": tmp, "TEST_PORT": str(free_port())})
             running[p.pid] = p
         while p.returncode is None and not why:
             pid, status, used = os.wait4(p.pid, os.WNOHANG)        # not p.wait(): this also tells the CPU time
             if pid:
                 p.returncode, cpu = os.waitstatus_to_exitcode(status), used.ru_utime + used.ru_stime
-                why = "exit code %d" % p.returncode if p.returncode else ""
+                why = "exit code %d" % p.returncode + ", killed: perhaps over \"memory\" in dev.json" * (p.returncode in (-9, 137)) if p.returncode else ""
             elif time.monotonic() - t0 > limit:
                 why = "still running after %d s" % limit
             else:
@@ -305,6 +308,7 @@ def main():
     if not a.only and os.path.exists(ok_file):
         os.remove(ok_file)                                         # from here on only a new pass counts
     todo = [s for s in suites if s["name"] not in same]
+    print(subprocess.run(CAPPED + ["true"], stderr=subprocess.PIPE, text=True).stderr, end="", flush=True)      # no limit here: said once, not only in the logs
     done, t0, grace = {}, time.monotonic(), min(100, float(conf.get("stop_seconds", 100)))
     only = (files, conf.get("links", []), lead_back(conf.get("links", [])) if a.isolated else [])
 
