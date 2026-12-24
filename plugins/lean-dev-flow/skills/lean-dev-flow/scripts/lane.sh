@@ -195,12 +195,12 @@ overlap(){ # the files that two or more lanes change, and these lanes (exit 1 if
   local shared; shared=$(touched | awk -F '\t' '{ lanes[$1] = lanes[$1] " " $2; n[$1]++ } END { for (f in n) if (n[f] > 1) print f ":" lanes[f] }' | sort)
   [ -z "$shared" ] || { echo "$shared"; return 1; }
 }
-beside_plan(){ # prints which groups of the plans ("plans" in dev.json of checkout $1, else those of the lanes) can start now, from the branch there. A hint: when it fails it says nothing
+beside_plan(){ # prints which groups of the plans ("plans" in dev.json of checkout $1, else those of the lanes) can start now, from the branch there. A hint: when it fails it says nothing, with $2 that it failed
   ( plans= lanes= list=() all=(); settings "$1" plans lanes
     for n in "$root"/*/base; do n=${n%/base}; n=${n##*/}; ! c=$(tip "lane-$n") || all+=("$n=$c"); done
-    if [ -n "$plans" ]; then read -r -a list <<< "$plans"; for n in "${!list[@]}"; do list[$n]=$1/${list[$n]}; done
-    else while IFS= read -r n; do list+=("$n"); done < <(cat "$root"/*/plan | sort -u); fi
-    touched < /dev/null | python3 -I "$here/plan_slice.py" "${list[@]}" --next "$root" "$(git -C "$1" symbolic-ref -q --short HEAD || git -C "$1" rev-parse --short=12 HEAD)" "$(cat "$root/places" || echo "${lanes:-4}")" ${all[@]+"${all[@]}"} ) 2>/dev/null || true
+    if [ -n "$plans" ]; then read -r -a list <<< "$plans"; for n in "${!list[@]}"; do [[ ${list[$n]} = /* ]] || list[$n]=$1/${list[$n]}; [ -f "${list[$n]}" ] || echo "\"plans\" in dev.json: no file ${list[$n]}"; done
+    else while IFS= read -r n; do list+=("$n"); done < <(cat "$root"/*/plan | sort -u); [ ${#list[@]} -gt 0 ] || exit 0; fi
+    touched < /dev/null | python3 -I "$here/plan_slice.py" "${list[@]}" --next "$root" "$(git -C "$1" symbolic-ref -q --short HEAD || git -C "$1" rev-parse --short=12 HEAD)" "$(cat "$root/places" || echo "${lanes:-4}")" "$main" "$1" ${all[@]+"${all[@]}"} ) 2>/dev/null || [ -z "${2:-}" ] || echo "算不出現在能開哪一段：跑 plan_slice.py 看原因，或看 $root/places 是不是數字"
 }
 failed_reviews(){ local f c k=0; for f in "$root/$1"/review-*.md; do ! c=$(counts "$f" 2>/dev/null) || [[ $c == "0 0 "* ]] || k=$((k+1)); done; echo $k; } # how many reviews of lane $1 left something to mend
 last_reviewed(){ # the newest commit of lane $1 that has a review file, else its base
@@ -408,7 +408,7 @@ review(){
     echo "review lane $n (read only: change nothing in it)
   worktree: $root/$n/tree
   diff:     git -C $root/$n/tree diff ${last:0:12}..${head:0:12}$([ "$last" = "$base" ] || echo "   ($what)")
-  report:   $root/$n/review-${head:0:12}.md (first three lines, one per line: 擋合併 N, 應修 N, 小問題 N; lane.sh merge reads them)$(case $(failed_reviews "$n") in 0|1) ;; 2) printf '\n  round:    3, the last one: only what the last review left. Still 擋合併 or 應修 then: the user is asked' ;; *) printf '\n  round:    more than 3: only with an answer of the user' ;; esac)
+  report:   $root/$n/review-${head:0:12}.md (first three lines, one per line: 擋合併 N, 應修 N, 小問題 N; lane.sh merge reads them)$(case $(failed_reviews "$n") in (0|1) ;; (2) printf '\n  round:    3, the last one: only what the last review left. Still 擋合併 or 應修 then: the user is asked' ;; (*) printf '\n  round:    more than 3: only with an answer of the user' ;; esac)
   check:    $(if [ -n "$log" ]; then echo "the whole check runs beside this review$([ ${#go[@]} = 1 ] || echo " (one for ${go[*]%%=*} merged together)"): do not wait for it, do not run it or start the whole program yourself. Add the last line of $log to your hand-back; a failure that this diff did not cause is no item"
     else echo "the whole check does not run now, but before this goes into the main branch: do not run it or start the whole program yourself"; fi)"
     [ ! -s "$root/$n/plan" ] || echo "  done:     every item under 驗收題目 or Review Focus in $(cat "$root/$n/plan") checked again"
@@ -440,7 +440,7 @@ approved(){ # may lane $1 go in at commit $2? Says so when it has no review of i
   [ ! -e "$root/$n/high" ] || planted "$f" || die "lane $n is high risk (lane.sh review --high): line 4 of $f must be 放錯 K/N: N, the mistakes the reviewer planted itself, 3 or more; K, those the tests caught; the first three lines count each one not caught (N - K or more items)"
 }
 merge(){
-  local hinted= why= nocheck= n i c rc bare= opts again ran= now old said= moved=0 state ago secs bad limit log= pairs=()
+  local why= nocheck= n i c rc bare= opts again ran= now old said= moved=0 state ago secs bad limit log= pairs=()
   while [[ ${1:-} == --* ]]; do
     [ "$1" != --ahead ] || { shift; ahead "$@"; return; }
     [ "$1" = --no-review ] || [ "$1" = --no-check ] || usage
@@ -476,7 +476,7 @@ merge(){
     case $rc in 0) ran=$start ;; 10) ran= ;; *) die "the check could not be started, nothing merged" ;; esac
     echo "waiting for the check: $check. Its log: $log. When this command is stopped, the same one finds it again: $again"
     for c in "${commits[@]}"; do c=${c#* }; echo "  what builds on lane ${c% *} can start now: lane.sh new --plan FILE ${c#* } NAME"; done
-    beside_plan "$repo"; hinted=1
+    beside_plan "$repo"
     now=$start; while alive "$log"; do
       c=$(tail -n 1 "$log") || c=; [ "$c" = "$said" ] || { said=$c; echo "  $c"; }
       sleep "$tick"; unchanged; c=$(tip "$into") || c=; [ "$c" = "$now" ] || { now=$c moved=$((moved + 1)); }
@@ -500,7 +500,7 @@ merge(){
   [ -z "${limit:-}" ] || [ "$was" = "$check" ] || echo "check in dev.json went from ${was:-none} to ${check:-none} with this merge: tell the user"
   ! a_lane "$into" || ! log=$(beside "$main" "${into#lane-}=$at") \
     || echo "the check of lane ${into#lane-} runs on its own, nobody waits for it: $log. With all lanes in: cd $(printf %q "$main") && lane.sh merge ${into#lane-}"
-  [ -n "$hinted" ] || a_lane "$into" || beside_plan "$repo"
+  a_lane "$into" || beside_plan "$repo"
   echo "next: lane.sh rm ${merged[*]}"; [ "${state:-}" != passed ] || slow || true
 }
 
@@ -576,7 +576,7 @@ status(){
       [ ! -s "$root/$n/report.md" ] || echo "    report: $root/$n/report.md"
     done
     c=$(overlap) || { echo "changed by two or more lanes:"; printf '%s\n' "$c" | sed 's/^/  /'; }
-    beside_plan "$main"
+    beside_plan "$main" say
     [ ! -s "$root/unreviewed.log" ] || { echo "merged without review:"; sed 's/^/  /' "$root/unreviewed.log"; }
     hands
     c=$(debt) || c="$c (the rest could not be looked at)"; [ -z "$c" ] || { echo "piled up:"; printf '%s\n' "$c" | sed 's/^/  /'; }

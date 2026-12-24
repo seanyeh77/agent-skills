@@ -18,7 +18,7 @@ then what the longest chain hangs on. A free place takes the first group that ca
 --out DIR writes one file per group (01-task-7-8.md, ...): its plan up to the first task, then the group's tasks.
 Exit code 1 when a plan has no tasks, a line cannot be read, names no task or goes round in a circle, or a task uses one it does not wait for.
 """
-import argparse, contextlib, glob, os, re, shlex, sys
+import argparse, contextlib, glob, os, re, shlex, subprocess, sys
 
 TASK = re.compile(r"(?m)^###\s+Task\s+([0-9A-Za-z_]+(?:\.\d+)*|\S).*$")   # 11a or "one" is read too: tasks() stops at it
 FILES = re.compile(r"(?m)^\s*[-*]\s*(Create|Modify|Test)\s*:(.*)$")
@@ -37,10 +37,6 @@ def braces(p):
     if not m:
         return [p]
     return [q for part in m[1].split(",") for q in braces(p[:m.start()] + part.strip() + p[m.end():])]
-
-
-def pathlike(p):
-    return not re.search(r"[\s=]", p) and ("/" in p or bool(re.search(r"\.[A-Za-z0-9]+$", p)))
 
 
 INSIDE = ("src", "test", "tests", "__tests__", "lib", "scripts", "bin")   # folders a short path starts with
@@ -74,7 +70,7 @@ def files_of(body):
         for raw in re.findall(r"`([^`]+)`", bare(line)):
             raw = re.sub(r":[\d,-]+$", "", raw.strip())
             raw = raw[2:] if raw.startswith("./") else raw
-            if not pathlike(raw):
+            if re.search(r"[\s=]", raw) or "/" not in raw and not re.search(r"\.[A-Za-z0-9]+$", raw):   # no path
                 continue
             for p in braces(raw):
                 q = resolve(p, full)
@@ -88,8 +84,6 @@ def files_of(body):
 def tasks(text):
     """(text before the first task, [(name, text, {path: kind}, has a Files line)])."""
     found = list(TASK.finditer(text))
-    if not found:
-        return text, []
     out = []
     names = [m[1] for m in found]
     if len(set(names)) < len(names) or not all(n.isdigit() for n in names):
@@ -99,7 +93,7 @@ def tasks(text):
         after = re.compile(r"(?m)^#{1,3}\s").search(text, m.end(), end)   # a heading that is not part of the task
         body = text[m.start():after.start() if after else end]
         out.append(("Task " + m[1], body.rstrip() + "\n", files_of(body), bool(FILES.search(body))))
-    return text[:found[0].start()], out
+    return text[:found[0].start()] if found else text, out
 
 
 def overlap(xs, ys):
@@ -243,27 +237,33 @@ def load(paths, strict=True):
     return labels, heads, items, needs, uses, said, done
 
 
-def beside(paths, root, branch, places, lanes, touched, most):
-    """For lane.sh: prints the first groups that can start now. ROOT: the folder of the lanes; LANES: {name: commit} of all there are; TOUCHED: [(file,
+def beside(paths, root, branch, places, main, here, lanes, touched, most):
+    """For lane.sh: prints the first groups that can start now. ROOT: the folder of the lanes; MAIN, HERE: the main checkout and this one; LANES: {name: commit} of all there are; TOUCHED: [(file,
     lane)]. The name of a lane says which tasks of its plan it does: task-3, or x-task-3-4 for two."""
     def read(*path):
         with contextlib.suppress(OSError), open(os.path.join(root, *path), encoding="utf-8") as f:
             return f.read().strip()
         return ""
-    paths = [p for p in dict.fromkeys(paths) if os.path.isfile(p) and tasks(open(p, encoding="utf-8").read())[1]]
+    tops = re.compile("(%s/[^/]+/tree|%s|%s)/" % tuple(re.escape(os.path.realpath(x)) for x in (root, here, main)))
+    def key(path):   # the same plan in another worktree is the same plan
+        m = tops.match(os.path.realpath(path))
+        return os.path.realpath(path)[m.end() if m else 0:]
+    paths = {key(p): p for p in paths if os.path.isfile(p) and tasks(open(p, encoding="utf-8").read())[1]}
     if not paths:
         return
-    labels, _, items, needs, uses, _, done = load(paths, False)
+    labels, _, items, needs, uses, _, done = load(list(paths.values()), False)
     waits, label = order(items, {n: uses[n] if needs[n] is None else needs[n] for n in needs}, False), dict(zip(paths, labels))
     def does(lane, path):
-        return {label[path] + n for n in re.findall(r"\d+", (re.search(r"(?:^|-)task-\d+(-\d+)*$", lane) or [""])[0])} if path in label else set()
+        return {label[key(path)] + n for n in re.findall(r"\d+", (re.search(r"(?:^|-)task-\d+(-\d+)*$", lane) or [""])[0])} if key(path) in label else set()
     log = [line.split(" ", 5) for line in read("merges.log").splitlines()]
-    done = done.union(*(does(x[2], x[5]) for x in log if len(x) == 6))
+    here_in = set(subprocess.run(["git", "-C", here, "rev-list", branch], capture_output=True, text=True, check=True).stdout.split())
+    done = done.union(*(does(x[2], x[5]) for x in log if len(x) == 6 and x[1] in here_in))
+    away = set().union(*(does(x[2], x[5]) for x in log if len(x) == 6)) - done   # merged, but into another branch: not here yet
     lanes = {n: c for n, c in lanes.items() if [n, c[:12]] not in [x[2:4] for x in log]}
     mine = {n: does(n, read(n, "plan")) - done for n in lanes}
     owner = {t: n for n in lanes for t in mine[n]}
     seen = {n: any(map(os.path.getsize, glob.glob(glob.escape(root + "/" + n) + "/review-*.md"))) for n in lanes}
-    passed = {n for n, c in lanes.items() if re.match(r"擋合併[:：]? *0+ *\n應修[:：]? *0+ *(\n|$)", read(n, "review-%s.md" % c[:12]))}
+    passed = {n for n, c in lanes.items() if re.match(r"擋合併[:：]? *0+ *\n應修[:：]? *0+ *(\n|$)", read(n, "review-%s.md" % c[:12])) and (not os.path.exists("%s/%s/high" % (root, n)) or re.search(r"\n放錯[:：]? *\d+/\d+ *(\n|$)", read(n, "review-%s.md" % c[:12])))}
     changes = {n: [f for f, l in touched if l == n] + [f for t in items if t["name"] in mine[n] for f in t["files"]] for n in lanes}
     def under(ts):   # the lanes with what these tasks wait for, directly or not
         found, todo = set(), [t for n in ts for t in waits.get(n, ()) if t not in ts]
@@ -274,8 +274,10 @@ def beside(paths, root, branch, places, lanes, touched, most):
                 todo += [t for n in mine[lane] for t in waits.get(n, ())]
         return found
     at, can, stay = {t["name"]: t for t in items}, [], []
+    plain = [re.sub(r"[^A-Za-z0-9]+", "-", l).strip("-") for l in labels]
+    prefix = {l: "" if len(labels) == 1 else (p if p and plain.count(p) == 1 else "p%d" % i) + "-" for i, (l, p) in enumerate(zip(labels, plain), 1)}
     room = places - sum(n not in passed and not read(n, "waiting") for n in lanes)
-    for group in cut(items, waits, done | set(owner), most):
+    for group in cut(items, waits, done | away | set(owner), most):
         need, below, files = set().union(*(waits[t] for t in group)) - set(group) - done, under(group), [f for t in group for f in at[t]["files"]]
         base = branch if not below else next((lanes[n][:12] for n in sorted(below) if below <= under(mine[n]) | {n}), None)
         others = [n for n in lanes if overlap(files, changes[n]) and not (n in passed and n in below)]
@@ -288,12 +290,11 @@ def beside(paths, root, branch, places, lanes, touched, most):
         if why:
             stay.append("  %s：%s" % (", ".join(group), why))
             continue
-        prefix = re.sub(r"[^A-Za-z0-9]+", "-", at[group[0]]["plan"]).strip("-") + "-" if len(labels) > 1 else ""
-        command = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "lane.sh"), "new", "--plan", at[group[0]]["path"], base, prefix.lstrip("-") + "task-" + "-".join(re.split(r"[ #]", t)[-1] for t in group)]
+        command = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "lane.sh"), "new", "--plan", at[group[0]]["path"], base, prefix[at[group[0]]["plan"]] + "task-" + "-".join(re.split(r"[ #]", t)[-1] for t in group)]
         can.append("  %s\n    %s" % ("; ".join(at[t]["body"].splitlines()[0].lstrip("# ") for t in group), " ".join(map(shlex.quote, command))))
     print("計畫裡現在能開的，照先後（位子 %d 個，空 %d 個）：\n%s" % (places, max(room, 0), "\n".join(can)) if can else "計畫裡現在沒有能開的（位子 %d 個，空 %d 個）%s" % (places, max(room, 0), "\n" + "\n".join(stay) if stay else ""))
-    if any(not mine[n] and read(n, "plan") in label for n in lanes):
-        print("  看不出在做哪個 task 的 lane：%s（名稱寫成 task-3 就看得出來）" % "、".join(n for n in lanes if not mine[n] and read(n, "plan") in label))
+    if any(not mine[n] and key(read(n, "plan")) in label for n in lanes):
+        print("  看不出在做哪個 task 的 lane：%s（名稱寫成 task-3 就看得出來）" % "、".join(n for n in lanes if not mine[n] and key(read(n, "plan")) in label))
 
 
 def main():
@@ -301,10 +302,10 @@ def main():
     ap.add_argument("plans", nargs="+", metavar="PLAN")
     ap.add_argument("--max", type=int, default=3, choices=range(1, 100), metavar="N")
     ap.add_argument("--out")
-    ap.add_argument("--next", nargs="+", help=argparse.SUPPRESS)   # lane.sh: ROOT BRANCH PLACES NAME=COMMIT..., the touched files on stdin
+    ap.add_argument("--next", nargs="+", help=argparse.SUPPRESS)   # lane.sh: ROOT BRANCH PLACES MAIN CHECKOUT NAME=COMMIT..., the touched files on stdin
     a = ap.parse_args()
     if a.next:
-        return beside(a.plans, *a.next[:2], int(a.next[2]), dict(x.split("=") for x in a.next[3:]), [line.rstrip("\n").split("\t") for line in sys.stdin], a.max)
+        return beside(a.plans, *a.next[:2], int(a.next[2]), *a.next[3:5], dict(x.split("=") for x in a.next[5:]), [line.rstrip("\n").split("\t") for line in sys.stdin], a.max)
     labels, heads, items, needs, uses, said, done = load(a.plans)
     users = {}
     for t in items:

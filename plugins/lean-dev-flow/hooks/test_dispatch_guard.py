@@ -111,6 +111,12 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(ask("```\n額度到上限：繼續\n```\n- 額度到上限：等重置", 95)[0], "deny")
         self.assertEqual(ask("```\n額度到上限：等重置\n```\n- 額度到上限：繼續", 95), (None, ""))
         self.assertIn("照使用者選的「等重置」", ask("- 額度到上限：等重置", 80)[1])
+        for mark in glob.glob(os.path.join(self.dir, "lean-dev-flow-said-*")):
+            os.remove(mark)
+        self.usage(80, seven=80)
+        with open(plan, "w") as f:
+            f.write("# Plan\n\n- 額度到上限：繼續\n\n### Task 1: x\n")
+        self.assertNotIn("第一版", self.call(prompt=brief)[1])                     # they said to go on
         with open(plan, "wb") as f:
             f.write(b"\xff\xfe")                                                 # cannot be read: no answer
         self.usage(95)
@@ -120,6 +126,8 @@ class Dispatch(unittest.TestCase):
 
     def test_usage_warning_once(self):
         self.usage(80)
+        self.assertNotIn("第一版", self.call()[1])                                 # only the 5 hours
+        self.usage(80, seven=80)
         what, said = self.call()
         self.assertEqual(what, "say")
         self.assertIn("80%", said)

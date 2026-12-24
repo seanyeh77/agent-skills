@@ -1458,6 +1458,8 @@ class Lane(unittest.TestCase):
         out = self.sh('bash "$LANE" review task-4-5-6')
         self.assertEqual(self.beside(out), {})                                           # two under it that nobody reviewed
         self.assertIn("  Task 7, Task 8, Task 9：等其中一段的審查：task-1-2-3、task-4-5-6\n", out)
+        open(os.path.dirname(a["report"]) + "/review-%s.md" % self.at("task-1-2-3"), "w").close()
+        self.assertEqual(self.now(), {})                                                 # an empty file is no report
         self.says_review(a, (1, 0))                                                      # reported, whatever it says
         self.assertEqual(self.now(), {"task-7-8-9": self.at("task-4-5-6")})
         self.quiet()
@@ -1468,13 +1470,64 @@ class Lane(unittest.TestCase):
         self.work(a, "a.x")
         self.reviewed(a, name="lane-task-1")
         out = self.sh('bash "$LANE" merge task-1')
-        self.assertEqual(self.beside(out[out.index("merged task-1 into main"):] if out.count("計畫裡") > 1 else out).keys(), {"task-2", "task-4"})
+        self.assertEqual(self.beside(out[out.index("merged task-1 into main"):]).keys(), {"task-2", "task-4"})
         self.assertEqual(self.now(), {"task-2": "main", "task-4": "main"})
+        self.assertIn("位子 4 個，空 4 個", self.sh('bash "$LANE" status'))                  # 4 when nothing says how many; one that is in has none
+        self.sh("echo x > b.x && git add b.x && git commit -qm b", cwd=a["worktree"])
+        self.assertEqual(self.now().keys(), {"task-4"})                                    # new work in it: open again
+        self.sh("git reset -q --hard HEAD~", cwd=a["worktree"])
         self.sh('bash "$LANE" rm task-1')
         self.assertEqual(self.now() if glob.glob(self.lanes(a) + "/*/base") else {}, {})  # no lane and no "plans": nothing to look at
         self.sh("cp ../plan.md . && git add plan.md")
         self.dev({"check": "true", "plans": "plan.md"})
         self.assertEqual(self.now().keys(), {"task-1-2", "task-4"})                       # another file: its merges are not known
+
+    def test_a_lane_that_is_in_holds_back_nothing(self):
+        self.dev({"check": "true"})
+        a, = self.new("--plan %s main task-1" % self.plan(("a.x", "none"), ("b.x", "none")))
+        self.work(a, "b.x")                                                              # it changed more than its plan says
+        self.reviewed(a, name="lane-task-1")
+        self.assertIn("  Task 2：和 task-1 改同一個檔\n", self.sh('bash "$LANE" status'))    # reviewed, but 2 does not build on it
+        self.sh('bash "$LANE" merge task-1')
+        self.assertEqual(self.now(), {"task-2": "main"})
+
+    def test_what_went_into_another_branch_is_not_there_for_main(self):
+        self.dev({"check": "true"})
+        plan = self.plan(("a.x", "none"), ("b.x", "Task 1"), ("c.x", "none"))
+        integ, = self.new("main integ")
+        a, = self.new("--plan %s lane-integ task-1" % plan)
+        self.work(a, "a.x")
+        self.reviewed(a, name="lane-task-1")
+        self.sh('bash "$LANE" merge task-1', cwd=integ["worktree"])
+        self.assertEqual(self.now(), {"task-3": "main"})
+        self.sh('bash "$LANE" merge integ')
+        self.assertEqual(self.now(), {"task-2": "main", "task-3": "main"})
+
+    def test_the_same_plan_by_any_path_and_a_plan_that_is_not_there(self):
+        self.plan(("a.x", "none"), ("b.x", "none"))
+        os.symlink(self.repo, self.top + "/link")
+        self.sh("mkdir plans && mv ../plan.md plans/ && git add plans")
+        self.dev({"check": "true", "plans": "./plans/plan.md"})
+        integ, = self.new("main integ")
+        self.sh('bash "$LANE" new --plan plans/plan.md main task-1', cwd=integ["worktree"])
+        self.assertEqual(self.now().keys(), {"task-2"})
+        self.dev({"check": "true", "plans": self.top + "/link/plans/plan.md nosuch.md"})   # no spaces in it
+        out = self.sh('bash "$LANE" status')
+        self.assertEqual(self.beside(out).keys(), {"task-2"})
+        self.assertRegex(out, r'(?m)^"plans" in dev.json: no file .*/nosuch\.md$')
+        self.sh("echo x > '%s/places'" % self.lanes(integ))
+        self.assertIn("\n算不出現在能開哪一段", self.sh('bash "$LANE" status'))
+
+    def test_plans_whose_names_have_no_letters_for_a_lane(self):
+        for name in ("登入", "報表"):
+            self.plan(("%s.x" % name, "none"), name=name)
+        self.sh("mv ../登入.md ../報表.md . && git add .")
+        self.dev({"check": "true", "plans": "登入.md 報表.md"})
+        out = self.sh('bash "$LANE" status')
+        self.assertEqual(self.beside(out).keys(), {"p1-task-1", "p2-task-1"})
+        for command in re.findall(r"(?m)^    (\S+/lane\.sh new .*)$", out):
+            self.sh(command)
+        self.assertEqual(self.now(), {})
 
     def test_a_group_does_not_start_beside_work_on_the_same_file(self):
         plan = self.plan(("a.x", "none"), ("圖.x", "none"), ("c.x", "none"), ("c.x", "none"), ("e.x", "- 等：x: 你的決定".lstrip("- ")), ("", "none"))
@@ -1501,6 +1554,9 @@ class Lane(unittest.TestCase):
         self.assertEqual(len(self.now()), 2)                                             # something to mend: still at work
         self.says_review(b, (0, 0))
         self.assertEqual(len(self.now()), 3)                                             # it only waits for the merge
+        self.sh(": > '%s/high'" % os.path.dirname(b["report"]))
+        self.assertEqual(len(self.now()), 2)                                             # high risk, and no line 放錯
+        self.sh("rm '%s/high'" % os.path.dirname(b["report"]))
         self.new("main other")
         self.assertEqual(len(self.now()), 2)                                             # one outside the plans has one too
         with open(self.lanes(a) + "/places", "w") as f:

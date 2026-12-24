@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """python3 test_plan_slice.py: which strings are files, shared files, the list of groups (what waits for each other together) and one file per group."""
-import os, random, re, subprocess, sys, tempfile, unittest
+import importlib.util, os, random, re, subprocess, sys, tempfile, unittest
 os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "lean-dev-flow", "scripts", "plan_slice.py")
@@ -247,6 +247,22 @@ class Slice(unittest.TestCase):
                 for t in g:   # what it needs stands in a group before it, or before it in its own
                     self.assertLessEqual({w for w in needs[int(t[5:]) - 1].split(", ") if w != "none"}, before, plan)
                     before.add(t)
+
+    def test_no_group_stands_before_what_it_waits_for(self):
+        spec = importlib.util.spec_from_file_location("plan_slice", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for seed in range(3000):   # also with tasks that are done, that wait for something outside, and of several plans
+            rnd = random.Random(seed)
+            names = ["t%d" % k for k in range(rnd.randint(2, 12))]
+            waits = {n: set(rnd.sample(names[:k], min(k, rnd.randint(0, 3)))) for k, n in enumerate(names)}
+            items = [{"name": n, "plan": "p%d" % (k % 2), "order": k % 2, "hold": rnd.random() < .15, "late": rnd.random() < .7, "things": 2, "use": rnd.randint(0, 2)} for k, n in enumerate(names)]
+            done = {n for n in names if rnd.random() < .2}
+            before, groups = set(done), module.cut(items, waits, done, 3)
+            for t in [t for g in groups for t in g]:
+                self.assertLessEqual(waits[t], before, "seed %d: %s" % (seed, groups))
+                before.add(t)
+            self.assertEqual((before, sum(map(len, groups))), (set(names), len(names) - len(done)), "seed %d" % seed)
 
     def test_a_start_without_a_real_run_is_not_cut(self):
         def plan(first="", second="", head=""):

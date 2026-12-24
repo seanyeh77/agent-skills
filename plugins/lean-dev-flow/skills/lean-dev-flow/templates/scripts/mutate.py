@@ -11,7 +11,6 @@ Exit code: 0 all caught, 1 some missed, 2 the list or the unchanged tests are wr
 """
 import argparse, collections, contextlib, json, os, shutil, signal, subprocess, sys, tempfile
 
-
 # A change of the same length within one second looks unchanged to Python, which would then run the old .pyc.
 ENV = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
 

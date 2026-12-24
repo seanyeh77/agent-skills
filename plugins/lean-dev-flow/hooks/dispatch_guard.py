@@ -16,7 +16,7 @@ import contextlib, glob, json, os, re, subprocess, sys, tempfile
 
 
 def usage():
-    """Highest percentage used of the 5-hour and the weekly (all models) window, or None. The text is not a stable format."""
+    """The percentages used of the 5-hour and the weekly (all models) window, or None. The text is not a stable format."""
     try:   # in a private empty folder with user settings only: nobody else's settings, hooks or MCP servers; this hook stays off in it
         with tempfile.TemporaryDirectory() as here:
             r = subprocess.run(["claude", "-p", "/usage", "--setting-sources", "user", "--strict-mcp-config"], capture_output=True,
@@ -24,7 +24,7 @@ def usage():
     except (OSError, subprocess.SubprocessError):
         return None
     found = re.findall(r"(?m)^\s*Current (?:session|week \(all models\)):\s*(\d+)% used", r.stdout)
-    return max(map(int, found)) if len(found) == 2 else None
+    return [int(x) for x in found] if len(found) == 2 else None
 
 
 def choice(lane):
@@ -59,14 +59,15 @@ def main():
     warn, stop = (float(x) for x in (os.environ.get("LEAN_DEV_FLOW_USAGE") or "75,90").split(","))
     deny, say = [], []
 
-    used, chosen = usage() if builds else None, choice(lane[1]) if builds and lane else ""
+    windows, chosen = usage() if builds else None, choice(lane[1]) if builds and lane else ""
+    used, less = max(windows) if windows else None, bool(windows) and windows[1] >= warn and chosen != "繼續"   # the 5-hour one is soon back
     if used is not None and stop <= used < 100 and chosen in ("繼續", "關鍵路徑"):
         say += ["額度已用 %d%%，使用者選了只做關鍵路徑：只派 `plan_slice.py` 印的 longest chain 上的 task，其他等重置；不用再問。" % used] * (chosen == "關鍵路徑")
     elif used is not None and used >= stop:
         deny.append("額度已用 %d%%：不再派新的實作代理（做到一半被切斷比等重置更貴）。讓進行中的做完並提交，跑 `lane.sh status`，" % used
                     + ("額度用完怎麼做，計畫裡已有使用者的答案，不用再問：排定重置後自己接著做。" if chosen else "告訴使用者重置後接著做；他要繼續的話，在計畫加一行「額度到上限：繼續」（或關鍵路徑）。"))
-    elif used is not None and used >= warn and once(session, "usage"):
-        say.append("額度已用 %d%%：只開第一版要的（`plan_slice.py` 的清單標 [第一版]；沒標就照先後）；到 %d%% 時" % (used, stop) + ("照使用者選的「%s」做，不用再問。" % chosen if chosen else "會擋下新的實作代理，先問使用者到時繼續、只做關鍵路徑或等重置，寫進計畫一行「額度到上限：…」。"))
+    elif used is not None and used >= warn and once(session, "usage-week" if less else "usage"):
+        say.append("額度已用 %d%%：%s到 %d%% 時" % (used, "這週快用完了，只開第一版要的（`plan_slice.py` 的清單標 [第一版]；沒標就照先後）；" if less else "", stop) + ("照使用者選的「%s」做，不用再問。" % chosen if chosen else "會擋下新的實作代理，先問使用者到時繼續、只做關鍵路徑或等重置，寫進計畫一行「額度到上限：…」。"))
     elif used is None and builds and once(session, "nousage"):
         say.append("讀不到額度（`claude -p /usage` 沒有回答，或印出的格式變了），所以額度快用完時不會擋下新的實作代理。派之前自己跑一次 `claude -p /usage` 看；不要請使用者貼。")
     if ours and not re.search(r"(?m)^\s*report:\s+\S+", brief):
