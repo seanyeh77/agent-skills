@@ -29,7 +29,7 @@ $L rm 名稱
 
 ## Codex 的沙箱
 
-預設的沙箱只能寫目前的資料夾和暫存目錄，`.git` 是唯讀：`git commit` 和 `lane.sh new` 都會失敗（`Read-only file system`）。不要因此改用不隔離的模式；請使用者在 `~/.codex/config.toml` 加一個權限設定檔（路徑換成真的，寫完整路徑；第一行要放在檔案最上面、所有 `[…]` 之前，不然會算進別的表）：
+預設的沙箱只能寫目前的資料夾和暫存目錄，`.git` 是唯讀：`git commit` 和 `lane.sh new` 都會失敗（`Read-only file system`）。不要因此改用不隔離的模式；請使用者在 `~/.codex/config.toml` 加一個權限設定檔。[`codex_setup.py`](https://github.com/seanyeh77/agent-skills/blob/main/scripts/codex_setup.py) 會照專案寫好，也讓 `.claude/` 裡擋指令的規則在 Codex 有效，先列出來給他看；手寫的話（路徑換成真的，寫完整路徑；第一行要放在檔案最上面、所有 `[…]` 之前，不然會算進別的表）：
 
 ```toml
 default_permissions = "dev"
@@ -40,6 +40,8 @@ extends = ":workspace"
 [permissions.dev.filesystem]
 "/完整路徑/.cache/lanes" = "write"
 "/完整路徑/專案/.git" = "write"
+"/完整路徑/專案/.git/hooks" = "read"
+"/完整路徑/專案/.git/config" = "read"
 
 [permissions.dev.network]
 enabled = true
@@ -47,7 +49,7 @@ enabled = true
 
 不要和 `sandbox_mode`、`[sandbox_workspace_write]` 一起寫，兩套設定只能選一套。最後兩行讓測試能開 port，也會讓指令能連外網，由使用者決定要不要。請使用者加之前，先說明三件事：
 
-- `.git` 可寫，代理就寫得進 `.git/hooks` 和 `.git/config`。使用者之後在沙箱外跑 git，那些內容會用他的完整權限執行，等於跳得出沙箱。
+- `.git` 可寫，代理就改得了整個版本紀錄。`hooks` 和 `config` 那兩行不要省：使用者之後在沙箱外跑 git，它們的內容會用他的完整權限執行，寫得進去就等於跳得出沙箱。這擋得住意外，擋不住刻意的攻擊（還有 `commondir` 等別的路）。所以 `git config` 和連結 hook 要由使用者在沙箱外做；`lane.sh rm` 印的 `could not write config file` 不用理。
 - `default_permissions` 對每個專案的對話都有效，不只這一個。
 - `.cache/lanes` 裡也有其他專案的 lane，同樣變成可寫。
 
@@ -63,7 +65,7 @@ enabled = true
 
 ### 記憶體
 
-`scripts/capped.sh` 在沙箱裡連不到使用者的 systemd，會印「no limit on memory」然後照跑，**沒有記憶體上限**。會吃記憶體的指令請使用者同意在沙箱外跑，或在 `dev.json` 把 `jobs` 設成 1（測試一組一組跑）、`lanes` 設成 `"1"`（一次一個 lane，之後也不往上加；lane 根資料夾已經有 `places` 檔時以它為準，把它改成 1）。
+`scripts/capped.sh` 在沙箱裡連不到使用者的 systemd，會印「no limit on memory」然後照跑，**沒有記憶體上限**。使用者可以讓整個 Codex 在上限裡跑（`capped.sh codex`，這時沙箱裡的指令都算在內，也不印那一行）。沒有這樣開的，會吃記憶體的指令請使用者同意在沙箱外跑，或在 `dev.json` 把 `jobs` 設成 1（測試一組一組跑）、`lanes` 設成 `"1"`（一次一個 lane，之後也不往上加；lane 根資料夾已經有 `places` 檔時以它為準，把它改成 1）。
 
 ## 只適用 Claude Code 的數字
 

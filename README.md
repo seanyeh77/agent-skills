@@ -79,13 +79,38 @@ codex plugin add google-calendar-schedule-entry@seanyeh77-skills
 codex plugin add notify-when-needed@seanyeh77-skills
 ```
 
-裝好後開新的對話。更新：`codex plugin marketplace upgrade seanyeh77-skills`，再對要更新的外掛跑一次 `codex plugin add`。用 codex-cli 0.180.0 和免費帳號，在很小的專案實際做過兩段（一段是高風險審查）：自己載入 `lean-dev-flow`，照 `lane.sh` 開分支、提交、另開代理審查、檢查後合併。`lane.sh` 認得出自己在 Codex 裡，印的指示會跟著換。更大的工作還沒試過。
+裝好後開新的對話。更新不用做：Codex 開始對話時會自己抓新版（實測過）；要馬上更新就跑 `codex plugin marketplace upgrade seanyeh77-skills`。用 codex-cli 0.180.0 和免費帳號，在很小的專案實際做過兩段（一段是高風險審查）：自己載入 `lean-dev-flow`，照 `lane.sh` 開分支、提交、另開代理審查、檢查後合併。`lane.sh` 認得出自己在 Codex 裡，印的指示會跟著換。更大的工作還沒試過。
 
 - 沒有 `all`：它的 hook 只更新 Claude Code 的外掛。
 - `notify-when-needed` 的 hook 也要你看過並信任才會跑。
-- `lean-dev-flow` 的 hook 要你在 Codex 裡看過並信任才會跑；其中只有「擋下不會結束的等法」有作用。它的代理、沙箱設定和其他差別寫在 [`other-agents.md`](plugins/lean-dev-flow/skills/lean-dev-flow/references/other-agents.md)：**預設的沙箱擋住 `git commit` 和 `lane.sh`，要先照它設定**；設定後仍然沒有記憶體上限，背景工作也不會留到下一個指令。
+- `lean-dev-flow` 的 hook 要你在 Codex 裡看過並信任才會跑；其中只有「擋下不會結束的等法」有作用。它的代理、沙箱設定和其他差別寫在 [`other-agents.md`](plugins/lean-dev-flow/skills/lean-dev-flow/references/other-agents.md)：**預設的沙箱擋住 `git commit` 和 `lane.sh`，要先照它設定**；設定的腳本和記憶體上限的做法在下面「從 Claude Code 搬到 Codex」；背景工作不會留到下一個指令。
 
 通知用 Codex 自己的：一輪結束、而你沒看著那個視窗時就會通知，但在 tmux 裡它預設只響鈴。`notify-when-needed` 會把它改成有文字的桌面通知：在 `~/.codex/config.toml` 的 `[tui]` 加上 `notification_method = "osc9"`，下一個對話起生效。只在 tmux 裡、終端機是 Ghostty、iTerm2、WezTerm 或 kitty、tmux 開了 `allow-passthrough` 和 `focus-events`（Codex 靠它知道你有沒有在看）、而且你沒設過任何通知設定時才改；需要 Python 3.11。這一行對所有終端機都有效：之後改在不支援的終端機（例如 VS Code 內建的）跑 Codex，會連鈴聲也沒有。不要的話把它改成 `"bel"`；直接刪掉的話，下一個對話又會加上。它不會判斷是不是真的需要你，也不會推到手機。
+
+### 從 Claude Code 搬到 Codex
+
+兩邊可以並用，下面都不改 Claude Code 的設定。
+
+1. 照上面裝外掛。
+2. 在這個 repo 的 clone 裡跑設定腳本。它先列出要加的內容和風險，加上 `--write` 才寫入：
+
+   ```bash
+   scripts/codex_setup.py ~/code/專案一 ~/code/專案二
+   ```
+
+   - Codex 會讀專案的 `CLAUDE.md`，不用另外複製成 `AGENTS.md`。
+   - `git commit` 和 `lane.sh` 在它的沙箱裡能用；`.git/hooks`、`.git/config`、`.claude/` 和 git hook 連結到的檔仍然不能寫。lane 改到這些檔時，由你在沙箱外合併。這擋得住意外，擋不住刻意的攻擊：寫得進 `.git` 就仍有辦法讓你在沙箱外跑的 git 執行指令。
+   - 這些專案的 `.claude/` 裡擋指令的 hook 和禁止規則，加上 `~/.claude` 裡的，在 Codex 也會擋。這些 hook 在唯讀、不能連網的沙箱裡跑，所以會寫檔的 hook 會失敗，失敗就擋下指令（規則還是只有一份；`scripts/claude_rules.py` 會複製到 `~/.codex/`，更新這個 repo 後再跑一次設定）。Codex 會問你一次要不要信任它；**沒信任之前不會擋**。不適用的規則會列出來。
+   - 狀態列顯示 5 小時和一週的用量還剩多少（你沒設過狀態列才加）。
+   - 測試要開 port 或連外網時加 `--network`。
+3. 要有記憶體上限，就讓整個 Codex 在上限裡跑（主機記憶體的一半；超過時只結束裡面的程式；要用 D-Bus 的指令如 `systemctl --user` 在裡面不能用）。在 `~/.bashrc` 加上，路徑換成你的 clone：
+
+   ```bash
+   alias codex='~/code/agent-skills/plugins/lean-dev-flow/skills/lean-dev-flow/templates/scripts/capped.sh codex'
+   ```
+
+4. 在 Codex 打 `/import`，選 Claude Code：搬記憶、近期對話和其他外掛。不要選 hook 和 `AGENTS.md`（第 2 步已經處理，會重複），也不要選名為 `synced` 的 skill（claude.ai 同步下來的）。
+5. 先用小專案試。
 
 ## 其他 agent 工具
 
