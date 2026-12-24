@@ -4,7 +4,8 @@ import os, re, signal, subprocess, tempfile, time, unittest
 
 DOC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "lean-dev-flow", "references", "faster-checks.md")
 # What is there is a file per kind, with the project in it. Like the real one, `down` takes a moment, keeps the volumes
-# without -v, and is ended by a stop signal, also when its parent ignores that. BREAK names the command that fails.
+# without -v, and is ended by a stop signal, also when its parent ignores that. BREAK names the command that fails
+# (`down` hangs).
 DOCKER = """#!/usr/bin/env python3
 import os, signal, sys, time
 here, a, broken = os.path.dirname(__file__), sys.argv[1:], os.environ.get("BREAK", "")
@@ -22,7 +23,7 @@ if do == "up":
             f.write(project)
 elif do == "down":
     open(os.path.join(here, "down"), "w").close()
-    time.sleep(0.6)
+    time.sleep(30 if broken == "down" else 0.6)
     for kind in kinds.values():
         there = os.path.join(here, kind)
         if kind != os.environ.get("KEEP") and (kind != "volume" or "-v" in a) and os.path.exists(there) and open(there).read() == project:
@@ -34,7 +35,13 @@ elif do in ("port", "logs"):
 sys.exit(broken == do)
 """
 CURL = """#!/bin/sh
-[ -n "${BREAK_WEB:-}" ] && [ -e "$(dirname "$0")/restarted" ] || echo hello
+cd "$(dirname "$0")"
+case "${WEB:-}" in
+  never) exit 7 ;;
+  late) [ -e asked ] || { touch asked; exit 7; } ;;
+  not-again) [ ! -e restarted ] || exit 7 ;;
+esac
+echo hello
 """
 AFTER = 'dc restart web\n'      # the step that the tests replace
 
@@ -44,7 +51,7 @@ class SmokeExample(unittest.TestCase):
         with open(DOC, encoding="utf-8") as f:
             self.text = re.search(r"```bash\n(#!/usr/bin/env bash\n.*?)```", f.read(), re.S)[1]
 
-    def start(self, *edits, **env):
+    def start(self, *edits, args=(), **env):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         text = self.text
@@ -55,7 +62,7 @@ class SmokeExample(unittest.TestCase):
             with open(os.path.join(tmp.name, name), "w", encoding="utf-8") as f:
                 f.write(content)
             os.chmod(f.name, 0o755)
-        p = subprocess.Popen(["bash", "smoke.sh"], cwd=tmp.name, env={**os.environ, **env, "PATH": tmp.name + ":" + os.environ["PATH"]},
+        p = subprocess.Popen(["bash", "smoke.sh", *args], cwd=tmp.name, env={**os.environ, **env, "PATH": tmp.name + ":" + os.environ["PATH"]},
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         self.addCleanup(p.stdout.close)
         p.dir = tmp.name
@@ -86,6 +93,7 @@ class SmokeExample(unittest.TestCase):
         while not self.there(p, name):
             if time.monotonic() > end:
                 p.terminate()
+                p.communicate(timeout=60)
                 self.fail(name + " did not come")
             time.sleep(0.02)
         os.killpg(p.pid, sig)
@@ -93,12 +101,24 @@ class SmokeExample(unittest.TestCase):
     def test_passes_and_says_so_last(self):
         self.assertNotIn("why it failed", self.end(self.start(), 0, "ok: 2 項"))
 
+    def test_a_web_page_that_comes_late_is_asked_again(self):
+        self.end(self.start(WEB="late"), 0, "ok: 2 項")
+
+    def test_its_arguments_reach_the_steps_and_never_name_the_project(self):
+        p = self.start((AFTER, 'echo "args: $*"\n'), args=("only", "someone-elses"), KEEP="network")
+        self.assertIn("args: only someone-elses\n", self.end(p, 1, "left-network", ["network"]))
+        with open(os.path.join(p.dir, "network")) as f:
+            self.assertRegex(f.read(), r"^myapp-smoke-\d+$")
+
+    def test_a_clean_up_that_hangs_ends_too(self):
+        self.end(self.start(("-k 5 60", "-k 5 1"), BREAK="down"), 1, "left-volume", ["container", "network", "volume"])
+
     def test_a_check_that_fails(self):
-        out = self.end(self.start(('soon 10 has / "hello"\n' + AFTER, "false\n" + AFTER)), 1, "失敗 1 項")
+        out = self.end(self.start(("soon 10", "soon 1"), WEB="never"), 1, "失敗 2 項")
         self.assertIn("why it failed", out)
 
     def test_what_is_wrong_is_no_pass(self):
-        self.each((self.start(("soon 10", "soon 1"), BREAK_WEB="1"), 1, "失敗 1 項"),
+        self.each((self.start(("soon 10", "soon 1"), WEB="not-again"), 1, "失敗 1 項"),
                   (self.start(("AT_LEAST=2", "AT_LEAST=3")), 1, "跑了 2 項（最少 3）"),
                   (self.start((AFTER, "exit 0\n"), ("AT_LEAST=2", "AT_LEAST=1")), 1, "跑到最後：no"),
                   (self.start(BREAK="up"), 1, "跑了 0 項"),
@@ -125,7 +145,7 @@ class SmokeExample(unittest.TestCase):
                   (self.start((AFTER, ignores), ("LIMIT_S=600", "LIMIT_S=3"), ("-k 90", "-k 1")), 137, "被強制結束"))
 
     def test_stopped_while_it_runs_and_again_in_the_clean_up(self):
-        runs = [(sig, self.start((AFTER, "touch hanging; sleep 40\n"))) for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)]
+        runs = [(sig, self.start((AFTER, "bash -c 'touch hanging; exec sleep 40'\n"))) for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)]
         for sig, p in runs:
             self.stop_at(p, "hanging", sig)
             self.stop_at(p, "down", sig)

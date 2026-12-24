@@ -151,22 +151,23 @@
 ```bash
 #!/usr/bin/env bash
 set -uo pipefail
-LIMIT_S=600 AT_LEAST=2 PROJECT=${2:-myapp-smoke-$$}   # 秒數照主機忙的時候量；加了檢查就把項數調高
-dc() { docker compose -p "$PROJECT" -f "$(dirname "$0")/compose.yaml" "$@"; }
-# timeout 讓它自成一組：收拾到一半才收到的停止訊號打不斷它
-down() { timeout -k 5 60 docker compose -p "$PROJECT" -f "$(dirname "$0")/compose.yaml" down -v --remove-orphans >/dev/null 2>&1; }
+LIMIT_S=600 AT_LEAST=2 PROJECT=myapp-smoke-$$   # 秒數照主機忙的時候量；加了檢查就把項數調高
+inner=; if [ "${1:-}" = --inner ]; then inner=yes PROJECT=$2; shift 2; fi
+compose=(docker compose -p "$PROJECT" -f "$(dirname "$0")/compose.yaml")
+dc() { "${compose[@]}" "$@"; }
+down() { timeout -k 5 60 "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1; }   # timeout 讓它自成一組，停止訊號打不斷
+left() { for what in "ps -a" "network ls" "volume ls"; do docker $what -q --filter "label=com.docker.compose.project=$PROJECT" || return 1; done; }
 
 # 總時限：自己在 timeout 底下再跑一次。外層只轉送停止訊號，並在裡面那層被強制結束時替它收拾
-if [ "${1:-}" != --inner ]; then
-  timeout -k 90 "$LIMIT_S" bash "$0" --inner "$PROJECT" & inner=$!
+if [ -z "$inner" ]; then
+  timeout -k 90 "$LIMIT_S" bash "$0" --inner "$PROJECT" "$@" & inner=$!
   trap 'kill "$inner" 2>/dev/null' INT TERM HUP
   while wait "$inner"; code=$?; kill -0 "$inner" 2>/dev/null; do :; done
-  [ "$code" != 137 ] || { down; echo "FAIL: 有指令不理停止訊號，被強制結束"; }
+  [ "$code" != 137 ] || { down; echo "FAIL: 被強制結束（不理停止訊號，或記憶體不足），沒拆掉的：$(left || echo docker 沒有回答)"; }
   exit "$code"
 fi
 
 n=0 bad=0 ended=no
-left() { for what in "ps -a" "network ls" "volume ls"; do docker $what -q --filter "label=com.docker.compose.project=$PROJECT" || return 1; done; }
 cleanup() {
   trap '' INT TERM HUP; set +e
   [ "$ended$bad" = yes0 ] || dc logs --tail 20  # 失敗的原因，拆掉就看不到了
@@ -193,7 +194,7 @@ ended=yes
 
 - **compose 檔只給測試用。** 不寫 `container_name`、`external`，也不替 volume 和網路寫死 `name:`：專案名稱管不到這些，smoke 會用到別人的資料。埠寫 `127.0.0.1::80`，由系統挑；服務要有 healthcheck，`--wait` 才等得到。
 - **先決定名稱，再啟動。** 起到一半就被停時，也要收得到。不用 compose 的容器，也先給它帶 `$PROJECT` 的名稱或標籤，`cleanup` 照名稱或標籤拆，不靠啟動後才拿到的編號。
-- **步驟和檢查分開。** 步驟（重啟、更新、遷移）失敗就停；要看完全部結果的才用 `check`。`check` 裡的函式不受 `set -e` 影響，最後一個指令的結果才算數。
+- **步驟和檢查分開。** 步驟（重啟、更新、遷移）一行一個，失敗就停；`a && b` 裡 `a` 失敗不會停。要看完全部結果的才用 `check`。`check` 裡的函式不受 `set -e` 影響，最後一個指令的結果才算數。
 - **「通過」是最後一行。** 先印再收拾，收拾失敗也會被當成通過。
 - **測試工具會搶先結束。** 有些瀏覽器自動化和開發伺服器的套件自己接停止訊號，直接結束程式，`cleanup` 來不及跑。用它們寫 smoke 時，先看它們裝了哪些訊號處理，關掉或拿掉，再裝自己的。
 - **要停它就送 TERM，等它收完。** `kill -9` 和主機斷電擋不住：專案名稱固定用同一個開頭，留下的才找得到；確認不是別人正在跑的再刪。
