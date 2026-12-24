@@ -3,10 +3,12 @@ import json, os, pathlib, subprocess, sys, tempfile, time, unittest
 
 HOOK = pathlib.Path(__file__).with_name("update.py")
 CLAUDE = '''#!%s
-import json, os, pathlib, sys
+import json, os, pathlib, sys, time
 conf = pathlib.Path(os.environ["CLAUDE_CONFIG_DIR"])
+time.sleep(float(os.environ.get("SLOW", 0)))
 with open(conf / "calls", "a") as f: f.write(" ".join(sys.argv[1:]) + "\\n")
-if os.path.exists(conf / "broken"): sys.exit(1)
+with open(conf / "folders", "a") as f: f.write(os.getcwd() + "\\n")
+if os.path.exists(conf / "broken") or sys.argv[3] == os.environ.get("BREAK"): sys.exit("it broke")
 if sys.argv[2] == "update":
     p = conf / "plugins/installed_plugins.json"; d = json.loads(p.read_text())
     e = d["plugins"][sys.argv[3]][0]; e["version"] = "2"; e["installPath"] = e["installPath"][:-1] + "2"
@@ -19,7 +21,7 @@ class Update(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.d = pathlib.Path(d.name).resolve()
-        self.conf, self.repo, self.state = self.d / "conf", self.d / "repo", self.d / "conf/agent-skills-update"
+        self.conf, self.repo, self.state = self.d / "conf", self.d / "repo", self.d / "conf/agent-skills-update/shop"
         self.repo.mkdir()
         self.git("init", "-q", "-b", "main")
         self.commit()
@@ -85,6 +87,21 @@ class Update(unittest.TestCase):
         self.assertIsNone(self.hook())
         self.assertIsNone(self.hook(session="new"))
 
+    def test_a_session_in_use_is_not_forgotten(self):
+        self.hook()
+        f = self.state / "s1.json"
+        self.wait(lambda: (self.state / "done").exists())
+        self.hook()
+        old = time.time() - 40 * 86400
+        os.utime(f, (old, old))
+        (self.state / "gone.json").write_text("{}")
+        os.utime(self.state / "gone.json", (old, old))
+        self.hook()
+        self.later()
+        self.hook("--check")
+        self.assertTrue(f.exists())
+        self.assertFalse((self.state / "gone.json").exists())
+
     def test_only_a_new_commit_and_not_before_a_minute(self):
         self.hook("--check")
         self.commit()
@@ -110,15 +127,54 @@ class Update(unittest.TestCase):
 
     def test_one_at_a_time(self):
         import fcntl
-        self.state.mkdir()
+        self.state.mkdir(parents=True)
         with open(self.state / "lock", "w") as f:
             fcntl.flock(f, fcntl.LOCK_EX)
             self.hook("--check")
         self.assertEqual(self.calls(), [])
 
+    def test_two_started_together_do_it_once(self):
+        two = [subprocess.Popen([sys.executable, "-I", str(HOOK), "--check"], stdin=subprocess.DEVNULL, env=self.env | {"SLOW": "0.5"}) for _ in "12"]
+        self.assertEqual([p.wait(30) for p in two], [0, 0])
+        self.assertEqual(self.calls(), self.ALL)
+
+    def test_one_that_fails_does_not_stop_the_others(self):
+        self.hook("--check", BREAK="all@shop")
+        self.assertEqual(self.calls(), self.ALL)
+        self.assertFalse((self.state / "done").exists())
+        self.assertRegex((self.state / "last-error").read_text(), "all: it broke")
+        self.later()
+        self.hook("--check")
+        self.assertTrue((self.state / "done").exists())
+        self.assertFalse((self.state / "last-error").exists())
+
+    def test_one_that_the_marketplace_no_longer_has(self):
+        self.put("market/.claude-plugin/marketplace.json", {"plugins": [{"name": "flow"}]})
+        self.known(installLocation=str(self.conf / "market"))
+        self.hook("--check", BREAK="all@shop")
+        self.assertEqual(self.calls(), [self.ALL[0], self.ALL[2]])
+        self.assertTrue((self.state / "done").exists())
+
+    def test_a_clock_set_back(self):
+        self.state.mkdir(parents=True)
+        (self.state / "next").write_text(str(time.time() + 86400))
+        self.hook("--check")
+        self.assertEqual(self.calls(), self.ALL)
+
+    def test_git_asks_nothing(self):
+        git = self.d / "bin/git"
+        git.write_text('#!/bin/sh\nenv > "$CLAUDE_CONFIG_DIR/git-env"\nexit 1\n')
+        git.chmod(0o755)
+        self.hook("--check")
+        env = (self.conf / "git-env").read_text().splitlines()
+        for line in ("GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never"):
+            self.assertIn(line, env)
+
     def test_silent_where_it_is_not_wanted(self):
         self.hook("--check", AGENT_SKILLS_UPDATE="off")
-        self.hook("--check", DISABLE_AUTOUPDATER="1")
+        for off in ("DISABLE_UPDATES", "DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"):
+            self.hook("--check", **{off: "1"})
+        self.hook("--check", DISABLE_AUTOUPDATER="1", FORCE_AUTOUPDATE_PLUGINS="0")
         self.hook("--check", CLAUDE_PLUGIN_ROOT=str(self.d / "clone/plugins/all"))
         self.known(autoUpdate=False)
         self.hook("--check")
@@ -132,15 +188,30 @@ class Update(unittest.TestCase):
         self.hook("--check", DISABLE_AUTOUPDATER="1", FORCE_AUTOUPDATE_PLUGINS="1")
         self.assertEqual(self.calls(), self.ALL)
 
-    def test_a_project_install_is_updated_in_its_folder_and_named_only_there(self):
+    def project(self, path):
         p = self.conf / "plugins/installed_plugins.json"
         d = json.loads(p.read_text())
-        d["plugins"]["flow@shop"][0] |= {"scope": "project", "projectPath": str(self.d / "gone")}
+        d["plugins"]["flow@shop"][0] |= {"scope": "project", "projectPath": str(path)}
         p.write_text(json.dumps(d))
+
+    def test_a_project_install_is_updated_in_its_folder(self):
+        (self.d / "app").mkdir()
+        self.project(self.d / "app")
+        self.hook("--check")
+        self.assertEqual(self.calls(), self.ALL[:2] + ["plugin update flow@shop --scope project"])
+        self.assertEqual((self.conf / "folders").read_text().splitlines()[2], str(self.d / "app"))
+
+    def test_a_project_install_is_named_only_there(self):
+        for project, named in ((self.d, True), (self.d.parent, True), (str(self.d)[:-1], False), (self.d / "gone", False)):
+            self.project(project)
+            self.hook(event="SessionStart", session="s-%s" % len(str(project)))
+            self.assertEqual("flow" in json.loads((self.state / ("s-%s.json" % len(str(project)))).read_text()), named, project)
+
+    def test_a_project_folder_that_is_gone(self):
+        self.project(self.d / "gone")
         self.hook("--check")
         self.assertEqual(self.calls(), self.ALL[:2])      # its folder is gone
-        self.hook(event="SessionStart")
-        self.assertNotIn("flow", json.loads((self.state / "s1.json").read_text()))
+        self.assertTrue((self.state / "done").exists())
 
     def test_input_that_is_not_what_it_expects(self):
         self.put("plugins/installed_plugins.json", [])
