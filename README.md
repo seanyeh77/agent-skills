@@ -1,6 +1,6 @@
 # agent-skills
 
-SeanYeh 的 agent skills（SKILL.md 格式），同時整理成 Claude Code plugin marketplace（名稱 `seanyeh77-skills`）。每個 plugin 可以單獨安裝；`teaching-materials-style` 含四個 skill，`notify-when-needed` 沒有 skill（只有一個 hook），其他各一個。
+SeanYeh 的 agent skills（SKILL.md 格式），同時整理成 Claude Code plugin marketplace（名稱 `seanyeh77-skills`）。每個 plugin 可以單獨安裝；`teaching-materials-style` 含四個 skill，`notify-when-needed` 沒有 skill（只有 hook），其他各一個。
 
 | Plugin | 用途 |
 |---|---|
@@ -9,7 +9,7 @@ SeanYeh 的 agent skills（SKILL.md 格式），同時整理成 Claude Code plug
 | `bash-terminal-progress-ui` | bash 腳本與安裝程式的 spinner / 進度 UI |
 | `ui-design-system` | 前端設計系統：網頁、Dashboard、前端介面與 HTML 頁面（規則與元件在 [seanyeh77/ui-design-system](https://github.com/seanyeh77/ui-design-system)） |
 | `lean-dev-flow` | 整套開發流程：先用假畫面確認、一批只做一件事、依風險驗證與審查、做完就給使用者試 |
-| `notify-when-needed` | 通知（桌面通知，開著遠端連線時也推到手機）只在需要你時發：真的做完、或要你回答才能繼續；還在等子代理或背景工作時不發。裝好就在 `~/.claude/settings.json` 打開你沒設過的三個設定：Claude 決定時推播、需要你處理時推播、每個 session 都開遠端連線（下一個 session 起生效；手機和網頁都能連進這台電腦的 session）。自己設過的不動，在 `/config` 關掉後不會再打開。關閉：`NOTIFY_WHEN_NEEDED=off`；只關自動設定：`NOTIFY_WHEN_NEEDED_SETTINGS=off` |
+| `notify-when-needed` | 通知（桌面通知，開著遠端連線時也推到手機）只在需要你時發：真的做完、或要你回答才能繼續；還在等子代理或背景工作時不發。背景工作做完叫醒 Claude、它卻忘了發時，停下來前會提醒它一次。裝好就在 `~/.claude/settings.json` 打開你沒設過的三個設定：Claude 決定時推播、需要你處理時推播、每個 session 都開遠端連線（下一個 session 起生效；手機和網頁都能連進這台電腦的 session）。自己設過的不動，在 `/config` 關掉後不會再打開。關閉：`NOTIFY_WHEN_NEEDED=off`（用 `claude -p` 跑腳本時建議加上，不然提醒後的那一句會變成最後的輸出）；只關自動設定：`NOTIFY_WHEN_NEEDED_SETTINGS=off` |
 
 ## 安裝（Claude Code）
 
