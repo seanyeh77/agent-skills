@@ -12,16 +12,13 @@ that ended last if there were several. Waiting for an agent is no command.
 import argparse, collections, contextlib, datetime as D, glob, json, os, re, sys
 
 ASKED = re.compile(r"[?？][\s*_）)」]*$")
-BIG = 150_000          # tokens; answers with a context above it are counted
 AUTO = re.compile(r"<task-notification>|\[SYSTEM NOTIFICATION|Another Claude session sent|<agent-message")
 AWAY = 20 * 60         # seconds; no answer takes that long (13 min seen): the computer slept, or the row of the user is missing
-GOAL = 0.25            # the part of the time without the user in which nobody writes should not be above it
 DONE = re.compile(r"\s*<task-notification>.*?<tool-use-id>([^<]+)", re.S)
 NO_COMMAND = {"Agent", "Task", "Workflow", "AskUserQuestion"}      # waiting for a model or the user
 # In the label of a command: the folder it starts in, how long it sleeps, the folders of paths.
 NOISE = re.compile(r"^((cd|export) \S+?(;| &&) ?)+|(?<=\bsleep) \d+\w*|[^\s'\"=;|]*/(?=\w)")
 BG = re.compile(r"""(?:bg\.sh|\$\w+|\$\{\w+\})["']? (run|wait) ([\w.-]+)""")      # bg.sh is often called through a variable
-KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 
 
 def when(s):
@@ -106,7 +103,7 @@ def mins(s):
 
 def agent(path, since, until):
     """One subagent's transcript: the spans it worked in (a hand-back ends one, the next message starts another), those in which it wrote."""
-    spans, start, last, handed, cached, writing, calls = [], None, None, set(), {}, [], {}
+    spans, start, last, handed, writing, calls = [], None, None, set(), [], {}
     for t, d in load(path, since, until, writing, calls):
         msg = d.get("message") or {}
         content = msg.get("content")
@@ -115,9 +112,6 @@ def agent(path, since, until):
         if isinstance(content, list) and content and all(b.get("tool_use_id") in handed for b in content):
             continue                              # the answer to its own hand-back: no new work
         start, last = t if start is None else start, t
-        u = msg.get("usage") or {}
-        if d["type"] == "assistant" and u:
-            cached[msg.get("id")] = u.get("cache_read_input_tokens") or 0
         for b in content if isinstance(content, list) else []:
             if b.get("type") == "tool_use" and b.get("name") == "SubagentHandback":
                 handed.add(b.get("id"))
@@ -125,7 +119,7 @@ def agent(path, since, until):
                 start = None
     if start is not None:
         spans.append((start, last))
-    return dict(spans=spans, writing=writing, calls=calls, cached=sum(cached.values()))
+    return dict(spans=spans, writing=writing, calls=calls)
 
 
 def version():
@@ -149,7 +143,7 @@ def main():
             sys.exit("no transcripts in %s; give the path" % here)
         a.path = max(found, key=os.path.getmtime)
 
-    calls, tools, sizes, cached = {}, [], {}, {}
+    calls, tools = {}, []
     wait, user, writing = collections.Counter(), [], []     # user: the spans of the waits for the user
     first = last = None
     said = ""
@@ -179,10 +173,6 @@ def main():
                 user.append((t0, t))
             elif t0 >= a.since:
                 tools.append((t0, t))
-        u = msg.get("usage") or {}
-        if u:
-            cached[msg.get("id")] = u.get("cache_read_input_tokens") or 0
-            sizes[msg.get("id")] = sum(u.get(k) or 0 for k in KEYS)
     if first is None:
         sys.exit("nothing in that time range")
 
@@ -215,10 +205,6 @@ def main():
     items.sort(reverse=True)
     share = "%d%%" % round(100 * nobody / without_user) if without_user >= 1 else "no share"
     print("\n".join(["nobody wrote %s of %s without the user (%s)" % (mins(nobody), mins(without_user), share), *unread]))
-    less = (nobody - GOAL * without_user) / (1 - GOAL)       # a command that gets shorter shortens the whole time too
-    if less >= 1:
-        print("  above %d%%, %s less would reach it: commands ran in %s (make them shorter, or write while they run), nothing in %s"
-              % (100 * GOAL, mins(less), mins(ran), mins(nobody - ran)))
     rest = [(sum(x for x, *_ in items[5:]), "%d others" % len(items[5:]), "")] if items[5:] else []
     for x, label, _ in items[:5] + rest:
         print("  %6s  %3d%%  %s" % (mins(x), round(100 * x / max(1, without_user)), label))
@@ -226,13 +212,8 @@ def main():
         spans = [x for g in agents for x in g["spans"]]
         spent, wall = sum(y - x for x, y in spans), union(spans)
         print("agents: %d, %s of work in %s of time (%.1f at once)" % (len(agents), mins(spent), mins(wall), spent / wall if wall else 1))
-    read = sum(cached.values()), sum(g["cached"] for g in agents)
-    print("read from the cache: %.2fM by this conversation, %.2fM by its agents" % (read[0] / 1e6, read[1] / 1e6))
-    if sizes:
-        print("context at the first answer: %d (settings: plugins, connectors, skills); %d of %d answers above %dk"
-              % (next(iter(sizes.values())), sum(n >= BIG for n in sizes.values()), len(sizes), BIG // 1000))
-    print("dev-flow-log: wall %s = model %s + tools %s + background %s + user %s; agents %d; cache read %.2fM; "
-          "nobody wrote %s (%s)" % (*map(mins, (total, model, in_tools, wait["background"], wait["question"] + wait["report"])), len(agents), sum(read) / 1e6, mins(nobody), share)
+    print("dev-flow-log: wall %s = model %s + tools %s + background %s + user %s; agents %d; "
+          "nobody wrote %s (%s)" % (*map(mins, (total, model, in_tools, wait["background"], wait["question"] + wait["report"])), len(agents), mins(nobody), share)
           + (", most: %s %s" % (mins(items[0][0]), items[0][2].replace("|", "/")) if items else "")
           + ("; agents not read: %d" % len(unread) if unread else ""))
 

@@ -123,6 +123,7 @@ class Dispatch(unittest.TestCase):
         what, said = self.call()
         self.assertEqual(what, "say")
         self.assertIn("80%", said)
+        self.assertIn("只開第一版要的", said)
         self.assertEqual(self.call(), (None, ""))
 
     def test_usage_numbers_can_be_set(self):
