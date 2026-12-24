@@ -237,14 +237,16 @@ def load(paths, strict=True):
     return labels, heads, items, needs, uses, said, done
 
 
-def beside(paths, root, branch, places, main, here, lanes, touched, most):
-    """For lane.sh: prints the first groups that can start now. ROOT: the folder of the lanes; MAIN, HERE: the main checkout and this one; LANES: {name: commit} of all there are; TOUCHED: [(file,
+def beside(paths, root, branch, places, here, lanes, touched, most):
+    """For lane.sh: prints the first groups that can start now. ROOT: the folder of the lanes; HERE: this checkout; LANES: {name: commit} of all there are; TOUCHED: [(file,
     lane)]. The name of a lane says which tasks of its plan it does: task-3, or x-task-3-4 for two."""
     def read(*path):
         with contextlib.suppress(OSError), open(os.path.join(root, *path), encoding="utf-8") as f:
             return f.read().strip()
         return ""
-    tops = re.compile("(%s/[^/]+/tree|%s|%s)/" % tuple(re.escape(os.path.realpath(x)) for x in (root, here, main)))
+    git = lambda *a: subprocess.run(["git", "-C", here, *a], capture_output=True, text=True, check=True).stdout
+    trees = sorted(map(os.path.realpath, re.findall(r"(?m)^worktree (.*)$", git("worktree", "list", "--porcelain"))), key=len, reverse=True)   # one can be in another
+    tops = re.compile("(%s/[^/]+/tree|%s)/" % (re.escape(os.path.realpath(root)), "|".join(map(re.escape, trees))))
     def key(path):   # the same plan in another worktree is the same plan
         m = tops.match(os.path.realpath(path))
         return os.path.realpath(path)[m.end() if m else 0:]
@@ -256,14 +258,14 @@ def beside(paths, root, branch, places, main, here, lanes, touched, most):
     def does(lane, path):
         return {label[key(path)] + n for n in re.findall(r"\d+", (re.search(r"(?:^|-)task-\d+(-\d+)*$", lane) or [""])[0])} if key(path) in label else set()
     log = [line.split(" ", 5) for line in read("merges.log").splitlines()]
-    here_in = set(subprocess.run(["git", "-C", here, "rev-list", branch], capture_output=True, text=True, check=True).stdout.split())
+    here_in = set(git("rev-list", branch).split())
     done = done.union(*(does(x[2], x[5]) for x in log if len(x) == 6 and x[1] in here_in))
     away = set().union(*(does(x[2], x[5]) for x in log if len(x) == 6)) - done   # merged, but into another branch: not here yet
     lanes = {n: c for n, c in lanes.items() if [n, c[:12]] not in [x[2:4] for x in log]}
     mine = {n: does(n, read(n, "plan")) - done for n in lanes}
     owner = {t: n for n in lanes for t in mine[n]}
     seen = {n: any(map(os.path.getsize, glob.glob(glob.escape(root + "/" + n) + "/review-*.md"))) for n in lanes}
-    passed = {n for n, c in lanes.items() if re.match(r"擋合併[:：]? *0+ *\n應修[:：]? *0+ *(\n|$)", read(n, "review-%s.md" % c[:12])) and (not os.path.exists("%s/%s/high" % (root, n)) or re.search(r"\n放錯[:：]? *\d+/\d+ *(\n|$)", read(n, "review-%s.md" % c[:12])))}
+    passed = {n for n, c in lanes.items() if re.match(r"擋合併[:：]? *0+ *\n應修[:：]? *0+ *(\n|$)", read(n, "review-%s.md" % c[:12])) and (not os.path.exists("%s/%s/high" % (root, n)) or re.match(r"(?:.*\n){3}放錯[:：]? *\d+/0*([3-9]|[1-9]\d+) *(\n|$)", read(n, "review-%s.md" % c[:12])))}
     changes = {n: [f for f, l in touched if l == n] + [f for t in items if t["name"] in mine[n] for f in t["files"]] for n in lanes}
     def under(ts):   # the lanes with what these tasks wait for, directly or not
         found, todo = set(), [t for n in ts for t in waits.get(n, ()) if t not in ts]
@@ -282,7 +284,7 @@ def beside(paths, root, branch, places, main, here, lanes, touched, most):
         base = branch if not below else next((lanes[n][:12] for n in sorted(below) if below <= under(mine[n]) | {n}), None)
         others = [n for n in lanes if overlap(files, changes[n]) and not (n in passed and n in below)]
         why = ("等：" + at[group[0]]["hold"] if at[group[0]]["hold"] else "沒有寫 Files" if not all(at[t]["files"] for t in group)
-               else "等 " + "、".join(sorted(need - set(owner))) if need - set(owner)
+               else "等 " + "、".join(t + "（併在別的分支）" * (t in away) for t in sorted(need - set(owner))) if need - set(owner)
                else "等這幾段送審：" + "、".join(sorted(late)) if (late := [n for n in below if not seen[n] and not os.path.exists("%s/%s/handed" % (root, n))])
                else "等其中一段的審查：" + "、".join(sorted(n for n in below if not seen[n])) if sum(not seen[n] for n in below) > 1
                else "等 %s 先合併一段" % "、".join(sorted(below)) if not base else "和 %s 改同一個檔" % "、".join(others) if others
@@ -302,10 +304,10 @@ def main():
     ap.add_argument("plans", nargs="+", metavar="PLAN")
     ap.add_argument("--max", type=int, default=3, choices=range(1, 100), metavar="N")
     ap.add_argument("--out")
-    ap.add_argument("--next", nargs="+", help=argparse.SUPPRESS)   # lane.sh: ROOT BRANCH PLACES MAIN CHECKOUT NAME=COMMIT..., the touched files on stdin
+    ap.add_argument("--next", nargs="+", help=argparse.SUPPRESS)   # lane.sh: ROOT BRANCH PLACES CHECKOUT NAME=COMMIT..., the touched files on stdin
     a = ap.parse_args()
     if a.next:
-        return beside(a.plans, *a.next[:2], int(a.next[2]), *a.next[3:5], dict(x.split("=") for x in a.next[5:]), [line.rstrip("\n").split("\t") for line in sys.stdin], a.max)
+        return beside(a.plans, *a.next[:2], int(a.next[2]), a.next[3], dict(x.split("=") for x in a.next[4:]), [line.rstrip("\n").split("\t") for line in sys.stdin], a.max)
     labels, heads, items, needs, uses, said, done = load(a.plans)
     users = {}
     for t in items:

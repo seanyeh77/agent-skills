@@ -200,7 +200,7 @@ beside_plan(){ # prints which groups of the plans ("plans" in dev.json of checko
     for n in "$root"/*/base; do n=${n%/base}; n=${n##*/}; ! c=$(tip "lane-$n") || all+=("$n=$c"); done
     if [ -n "$plans" ]; then read -r -a list <<< "$plans"; for n in "${!list[@]}"; do [[ ${list[$n]} = /* ]] || list[$n]=$1/${list[$n]}; [ -f "${list[$n]}" ] || echo "\"plans\" in dev.json: no file ${list[$n]}"; done
     else while IFS= read -r n; do list+=("$n"); done < <(cat "$root"/*/plan | sort -u); [ ${#list[@]} -gt 0 ] || exit 0; fi
-    touched < /dev/null | python3 -I "$here/plan_slice.py" "${list[@]}" --next "$root" "$(git -C "$1" symbolic-ref -q --short HEAD || git -C "$1" rev-parse --short=12 HEAD)" "$(cat "$root/places" || echo "${lanes:-4}")" "$main" "$1" ${all[@]+"${all[@]}"} ) 2>/dev/null || [ -z "${2:-}" ] || echo "算不出現在能開哪一段：跑 plan_slice.py 看原因，或看 $root/places 是不是數字"
+    touched < /dev/null | python3 -I "$here/plan_slice.py" "${list[@]}" --next "$root" "$(git -C "$1" symbolic-ref -q --short HEAD || git -C "$1" rev-parse --short=12 HEAD)" "$(cat "$root/places" || echo "${lanes:-4}")" "$1" ${all[@]+"${all[@]}"} ) 2>/dev/null || [ -z "${2:-}" ] || echo "算不出現在能開哪一段：跑 plan_slice.py 看原因，或看 $root/places 是不是數字"
 }
 failed_reviews(){ local f c k=0; for f in "$root/$1"/review-*.md; do ! c=$(counts "$f" 2>/dev/null) || [[ $c == "0 0 "* ]] || k=$((k+1)); done; echo $k; } # how many reviews of lane $1 left something to mend
 last_reviewed(){ # the newest commit of lane $1 that has a review file, else its base
