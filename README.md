@@ -85,7 +85,7 @@ codex plugin add notify-when-needed@seanyeh77-skills
 - `notify-when-needed` 的 hook 也要你看過並信任才會跑。
 - `lean-dev-flow` 的 hook 要你在 Codex 裡看過並信任才會跑；其中只有「擋下不會結束的等法」有作用。它的代理、沙箱設定和其他差別寫在 [`other-agents.md`](plugins/lean-dev-flow/skills/lean-dev-flow/references/other-agents.md)：**預設的沙箱擋住 `git commit` 和 `lane.sh`，要先照它設定**；設定後仍然沒有記憶體上限，背景工作也不會留到下一個指令。
 
-通知用 Codex 自己的：一輪結束、而你沒看著那個視窗時就會通知，但在 tmux 裡它預設只響鈴。`notify-when-needed` 會把它改成有文字的桌面通知：在 `~/.codex/config.toml` 的 `[tui]` 加上 `notification_method = "osc9"`，下一個對話起生效。只在 tmux 裡、終端機是 Ghostty、iTerm2、WezTerm 或 kitty、tmux 開了 `allow-passthrough`、而且你沒設過任何通知設定時才改（需要 Python 3.11；tmux 的 `focus-events` 也要開，Codex 才知道你有沒有在看）。它不會判斷是不是真的需要你，也不會推到手機。
+通知用 Codex 自己的：一輪結束、而你沒看著那個視窗時就會通知，但在 tmux 裡它預設只響鈴。`notify-when-needed` 會把它改成有文字的桌面通知：在 `~/.codex/config.toml` 的 `[tui]` 加上 `notification_method = "osc9"`，下一個對話起生效。只在 tmux 裡、終端機是 Ghostty、iTerm2、WezTerm 或 kitty、tmux 開了 `allow-passthrough` 和 `focus-events`（Codex 靠它知道你有沒有在看）、而且你沒設過任何通知設定時才改；需要 Python 3.11。這一行對所有終端機都有效：之後改在不支援的終端機（例如 VS Code 內建的）跑 Codex，會連鈴聲也沒有。不要的話把它改成 `"bel"`；直接刪掉的話，下一個對話又會加上。它不會判斷是不是真的需要你，也不會推到手機。
 
 ## 其他 agent 工具
 

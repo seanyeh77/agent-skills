@@ -38,20 +38,20 @@ TURNED_ON = """
 notify-when-needed 外掛剛在 {path} 打開了使用者從沒設過的設定：{what}。在這個 session 的第一則回覆裡用一兩句話告訴他：打開了哪些；遠端連線從下一個 session 起才生效，之後同一個帳號的手機和網頁都能連進這台電腦的每個 session；不要的話在 /config 關掉（關掉後不會再被打開），或設環境變數 NOTIFY_WHEN_NEEDED_SETTINGS=off。只說這一次。"""
 
 
-CODEX_LINE = 'notification_method = "osc9"  # notify-when-needed: a notification with text; the default inside tmux is a bell\n'
-CODEX_SAID = """notify-when-needed 外掛剛在 {path} 加了一行 [tui] notification_method = "osc9"。在這個對話的第一則回覆裡用一句話告訴使用者：從下一個 Codex 對話起，一輪結束而他沒看著視窗時，會有帶文字的桌面通知（原本在 tmux 裡只響鈴）；不要的話把那一行改成 "bel"，之後不會再改。只說這一次。"""
+CODEX_LINE = 'notification_method = "osc9"  # notify-when-needed: a notification with text; the default inside tmux is a bell'
+CODEX_SAID = """notify-when-needed 外掛剛在 {path} 加了一行 [tui] notification_method = "osc9"。在這個對話的第一則回覆裡用一句話告訴使用者：從下一個 Codex 對話起，一輪結束而他沒看著視窗時，會有帶文字的桌面通知（原本在 tmux 裡只響鈴）；不要的話把那一行改成 "bel"（刪掉會再被加上）。只說這一次。"""
 
 
-def write(path, text, old):
-    """Replace the file in one step, keeping its mode; a link stays a link. False when it cannot be written."""
+def write(path, text):
+    """Replace the file in one step, keeping its mode (a new one is the user's only); a link stays a link. False when it cannot be written."""
     path = os.path.realpath(path)
     tmp = "%s.notify-when-needed.%d" % (path, os.getpid())
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(tmp, "w", encoding="utf-8", newline="") as f:
+        mode = os.stat(path).st_mode & 0o7777 if os.path.exists(path) else 0o600
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8", newline="") as f:
             f.write(text)
-        if old:
-            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+        os.chmod(tmp, mode)
         os.replace(tmp, path)
         return True
     except OSError:
@@ -67,9 +67,9 @@ def codex(path):
     import tomllib      # Python 3.11: without it the hook says nothing
     if not os.environ.get("TMUX"):
         return False    # Codex itself picks a notification with text where the terminal has one
-    now = subprocess.run(["tmux", "display-message", "-p", "#{client_termtype} #{allow-passthrough}"], capture_output=True, text=True, timeout=3).stdout
-    if not re.match(r"(?i)(ghostty|iterm|wezterm|kitty).* (on|all)$", now.strip()):
-        return False    # the text would be lost, and the bell with it
+    now = subprocess.run(["tmux", "display-message", "-p", "#{client_termtype} #{focus-events} #{allow-passthrough}"], capture_output=True, text=True, timeout=3).stdout
+    if not re.match(r"(?i)(ghostty|iterm|wezterm|kitty).* (on|1) (on|all|1|2)$", now.strip()):
+        return False    # the text would be lost, and the bell with it; without focus-events Codex cannot tell who looks
     try:
         with open(path, encoding="utf-8", newline="") as f:
             text = f.read()
@@ -77,17 +77,20 @@ def codex(path):
         text = ""
     want = tomllib.loads(text)
     tui = want.setdefault("tui", {})
-    if any(k.startswith("notification") for k in tui):
+    if "notify" in want or any(k.startswith("notification") for k in tui):
         return False
     tui["notification_method"] = "osc9"
-    new, n = re.subn(r"(?m)^\[tui\][ \t]*(#.*)?\n", lambda m: m[0] + CODEX_LINE, text, count=1)
+    end = "\r\n" if "\r\n" in text else "\n"
+    line = CODEX_LINE + end
+    text += "" if not text or text.endswith("\n") else end
+    new, n = re.subn(r"(?m)^\[tui\][ \t]*(#.*)?\n|^\[tui\][ \t]*\r\n", lambda m: m[0] + line, text, count=1)
     if not n:
-        new = text + ("" if not text or text.endswith("\n") else "\n") + ("\n" if text else "") + "[tui]\n" + CODEX_LINE
+        new = text + (end if text else "") + "[tui]" + end + line
     try:
         same = tomllib.loads(new) == want       # nothing else changed; a form this does not know is left alone
     except tomllib.TOMLDecodeError:
         same = False
-    return same and write(path, new, text)
+    return same and write(path, new)
 
 
 def turn_on(path):
@@ -110,7 +113,7 @@ def turn_on(path):
         return []
     for k in added:
         settings[k] = True
-    return added if write(path, json.dumps(settings, indent=2, ensure_ascii=False) + "\n", text) else []
+    return added if write(path, json.dumps(settings, indent=2, ensure_ascii=False) + "\n") else []
 
 
 def main():
