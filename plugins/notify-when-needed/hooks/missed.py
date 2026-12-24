@@ -16,22 +16,33 @@ ASK = """這一輪是背景工作做完才叫醒你的，現在沒有背景工�
 如果還有事要接著做就繼續做；沒有需要他知道的，就用一句話結束，不發。（notify-when-needed；關閉：NOTIFY_WHEN_NEEDED=off）"""
 
 
+MARKS = '"origin"', '"promptSource"', '"tool_use"', "<command-"      # a line without any of these is not worth parsing
+
+
 def missed(path):
-    woken = told = False
+    woken = told = False        # did background work start this turn? was a notification sent since the user was last here?
     with open(path, encoding="utf-8") as f:
         for line in f:
-            if '"origin"' not in line and '"tool_use"' not in line:     # most lines: not worth parsing
+            if not any(m in line for m in MARKS):
                 continue
             r = json.loads(line)
             if r.get("isSidechain"):
                 continue
-            if r.get("type") == "user" and r.get("origin"):
-                kind = r["origin"].get("kind")
-                woken = kind in ("task-notification", "peer")
-                told = told and kind != "human"
+            here = False        # the user did something
+            if r.get("type") == "attachment":           # written while Claude worked: starts no turn
+                here = (r["attachment"].get("origin") or {}).get("kind") == "human"
+            elif r.get("type") == "user":
+                kind = (r.get("origin") or {}).get("kind")
+                command = str(r["message"]["content"]).startswith("<command-")      # a slash command has no origin
+                here = kind == "human" or command or r.get("promptSource") == "sdk"
+                if kind or r.get("promptSource"):       # neither: a tool result, the feedback of a hook, a summary
+                    woken = kind in ("task-notification", "peer")                   # a scheduled wake-up has no origin
             elif r.get("type") == "assistant":
-                told = told or any(b.get("type") == "tool_use" and b.get("name") in ("PushNotification", "AskUserQuestion")
-                                   for b in r["message"]["content"])
+                used = {b.get("name") for b in r["message"]["content"] if b.get("type") == "tool_use"}
+                told = told or "PushNotification" in used
+                here = "AskUserQuestion" in used        # it was answered, or the turn would not have ended
+            if here:
+                woken = told = False
     return woken and not told
 
 

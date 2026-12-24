@@ -16,6 +16,16 @@ def tool(name, **more):
 RESULT = {"type": "user", "isSidechain": False, "message": {"content": [{"type": "tool_result", "content": '"origin"'}]}}
 TEXT = {"type": "assistant", "isSidechain": False, "message": {"content": [{"type": "text", "text": 'say "tool_use" PushNotification'}]}}
 HUMAN, WOKEN, PEER, PUSH = user("human"), user("task-notification"), user("peer", isMeta=True), tool("PushNotification")
+SCHEDULED = {"type": "user", "isSidechain": False, "isMeta": True, "promptSource": "system", "message": {"content": "x"}}
+COMMAND = {"type": "user", "isSidechain": False, "message": {"content": "<command-name>/x</command-name>"}}
+FEEDBACK = {"type": "user", "isSidechain": False, "isMeta": True, "message": {"content": 'Stop hook feedback: "origin"'}}
+
+
+def queued(kind):        # what came in while Claude worked
+    return {"type": "attachment", "isSidechain": False, "attachment": {"type": "queued_command", "prompt": "x", "origin": {"kind": kind}}}
+
+
+ASKED = tool("AskUserQuestion")
 
 
 class Missed(unittest.TestCase):
@@ -43,12 +53,15 @@ class Missed(unittest.TestCase):
     def test_asks_after_background_work_when_nothing_was_sent(self):
         for rows in ((HUMAN, TEXT, WOKEN, RESULT, TEXT), (HUMAN, PEER, TEXT), (HUMAN, WOKEN, WOKEN, tool("Bash"), RESULT),
                      (HUMAN, WOKEN, PUSH, HUMAN, TEXT, WOKEN, TEXT),                    # sent for what the user asked before
-                     (HUMAN, WOKEN, {**PUSH, "isSidechain": True})):
+                     (HUMAN, WOKEN, {**PUSH, "isSidechain": True}), (HUMAN, WOKEN, queued("task-notification")), (HUMAN, WOKEN, FEEDBACK),
+                     (HUMAN, WOKEN, PUSH, queued("human"), WOKEN), (HUMAN, WOKEN, PUSH, COMMAND, WOKEN), (HUMAN, WOKEN, PUSH, ASKED, RESULT, WOKEN),
+                     (HUMAN, SCHEDULED, WOKEN)):
             self.assertTrue(self.asks(*rows), rows)
 
     def test_silent_when_it_is_not_needed(self):
         for rows in ((HUMAN, TEXT), (HUMAN, WOKEN, TEXT, HUMAN, TEXT), (HUMAN, WOKEN, PUSH, RESULT, TEXT), (HUMAN, WOKEN, PUSH, TEXT, WOKEN, TEXT),
-                     (HUMAN, WOKEN, tool("AskUserQuestion")), (HUMAN, user("scheduled")), (HUMAN, {**WOKEN, "isSidechain": True}), ()):
+                     (HUMAN, WOKEN, ASKED, RESULT), (HUMAN, SCHEDULED), (HUMAN, WOKEN, SCHEDULED),
+                     (HUMAN, WOKEN, queued("human"), TEXT), (HUMAN, WOKEN, COMMAND), (HUMAN, queued("task-notification")), (HUMAN, {**WOKEN, "isSidechain": True}), ()):
             self.assertFalse(self.asks(*rows), rows)
         self.assertFalse(self.asks(HUMAN, WOKEN, background_tasks=[{"id": "a", "status": "running"}]))
         self.assertFalse(self.asks(HUMAN, WOKEN, stop_hook_active=True))                # asked already: never twice in a row
