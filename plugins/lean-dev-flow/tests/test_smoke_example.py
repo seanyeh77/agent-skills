@@ -161,10 +161,12 @@ class SmokeExample(unittest.TestCase):
         self.each(*[(p, 1, "沒拆掉的：無") for _, p in runs])
 
     def test_a_stop_signal_after_the_forced_end(self):
-        p = self.start((AFTER, "bash -c 'trap \"\" TERM; exec sleep 40' >/dev/null 2>&1\n"), ("LIMIT_S=600", "LIMIT_S=3"), ("-k 90", "-k 1"),
-                       ("    timeout -k 5 10 docker", "    touch asking; sleep 0.6; timeout -k 5 10 docker"), KEEP="network")
-        self.stop_at(p, "asking", signal.SIGTERM)
-        self.end(p, 137, "沒拆掉的：left-network", ["network"])
+        edits = ((AFTER, "bash -c 'trap \"\" TERM; exec sleep 40' >/dev/null 2>&1\n"), ("LIMIT_S=600", "LIMIT_S=3"), ("-k 90", "-k 1"),
+                 ("    timeout -k 5 10 docker", "    touch asking; sleep 0.6; timeout -k 5 10 docker"))
+        runs = [(sig, self.start(*edits, KEEP="network")) for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)]
+        for sig, p in runs:
+            self.stop_at(p, "asking", sig)
+        self.each(*[(p, 137, "沒拆掉的：left-network", ["network"]) for _, p in runs])
 
     def test_a_first_stop_signal_in_the_clean_up_does_not_break_it(self):
         p = self.start()
