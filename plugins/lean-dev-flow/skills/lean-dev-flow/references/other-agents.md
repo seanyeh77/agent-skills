@@ -65,13 +65,20 @@ enabled = true
 
 `scripts/capped.sh` 在沙箱裡連不到使用者的 systemd，會印「no limit on memory」然後照跑，**沒有記憶體上限**。會吃記憶體的指令請使用者同意在沙箱外跑，或在 `dev.json` 把 `jobs` 設成 1（測試一組一組跑）、`lanes` 設成 `"1"`（一次一個 lane，之後也不往上加；lane 根資料夾已經有 `places` 檔時以它為準，把它改成 1）。
 
+## 只適用 Claude Code 的數字
+
+| 這份 skill 說的 | 為什麼 | 在 Codex |
+|---|---|---|
+| 一次最多等 4 分鐘、代理不跑超過 5 分鐘的指令 | Claude 的代理停 5 分鐘以上，整個脈絡重新付費 | OpenAI API 的快取約 30 分鐘（用 ChatGPT 帳號登入時是否相同，文件沒寫）：相關的測試和實跑可以直接跑到 30 分鐘。整套檢查仍然只由 `lane.sh merge` 跑 |
+| 額度用到 75% 提醒、97% 停 | hook 讀 Claude 的 `/usage` | 沒有 hook：派代理前請使用者看 `/status`，同樣照 `額度到上限：` 那一行做 |
+| 審查代理用 `sonnet` | Claude 的模型名稱 | 不指定，用這次對話的模型 |
+
 ## 沒有人替你檢查的
 
 這些在 Claude Code 由 hook 擋，在別的工具要自己做：
 
 - 派工訊息本身要有 `lane.sh` 的區塊（`report:` 那一行）。
 - 代理交回時：報告檔存在、逐題回答固定題，提到 lane 的每個決定檔，交回不超過 1500 字；報告不放暫存目錄。審查報告前三行的格式仍由 `lane.sh merge` 檢查。
-- 額度：派實作代理前自己看剩多少；`額度到上限：` 那一行照樣有效。
 - `scripts/session_stats.py` 只讀 Claude Code 的對話紀錄，`dev-flow-log.md` 的時間改用 lane 資料夾的檔案時間估，或留空。
 
 專案的規則檔：Codex 等工具讀 `AGENTS.md`，Claude Code 讀 `CLAUDE.md`。只留一份內容：`ln -s CLAUDE.md AGENTS.md`，一起提交。
