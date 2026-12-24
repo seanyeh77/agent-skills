@@ -102,6 +102,7 @@ class Setup(unittest.TestCase):
         self.assertEqual(self.rules(s, "rm x", cwd="b")[0], 0)                  # not named
         self.assertEqual(self.rules(s, "rm x", cwd="a/.claude")[0], 2)
         self.assertEqual(self.rules(s, "cd %s/a && rm x" % self.dir, cwd="b")[0], 2)
+        self.assertEqual(self.rules(s, "cd ../a; rm x", cwd="b")[0], 2)
         self.assertEqual(self.rules(s, "rm x", tool="apply_patch")[0], 0)
         self.assertEqual(self.rules("{", "ls")[0], 2)                           # rules it cannot read
 
@@ -134,6 +135,20 @@ class Setup(unittest.TestCase):
         self.assertIn("seconds", claude_rules.refusal(slow, self.dir, "{}", time.monotonic() + 0.2))
         self.assertIsNone(claude_rules.refusal({**slow, "timeout": 0.1}, self.dir, "{}", time.monotonic() + 9))
 
+    def test_finds_the_scripts_however_the_hook_names_them(self):
+        sys.path.insert(0, os.path.dirname(SCRIPT))
+        self.addCleanup(sys.path.pop, 0)
+        import claude_rules
+        os.makedirs(self.dir + "/a/.claude")
+        os.makedirs(self.dir + "/a/x y")
+        for name in ("g.py", "x y/g.py"):
+            open(self.dir + "/a/" + name, "w").close()
+        for command, name in (("python3 g.py;true", "g.py"), ("./g.py", "g.py"), ("sh -c 'cd . && ./g.py'", "g.py"), ('"$CLAUDE_PROJECT_DIR/x y/g.py" a', "x y/g.py"),
+                              ('"$CLAUDE_PROJECT_DIR"/g.py', "g.py"), ("A=$(./g.py)", "g.py")):
+            with open(self.dir + "/a/.claude/settings.json", "w") as f:
+                json.dump({"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": command}]}]}}, f)
+            self.assertEqual(claude_rules.scripts(self.dir + "/a"), [self.dir + "/a/" + name], command)
+
     def test_codex_cannot_write_what_runs_outside_the_sandbox(self):
         os.makedirs(self.dir + "/a/.claude")
         os.makedirs(self.dir + "/a/scripts")
@@ -142,6 +157,10 @@ class Setup(unittest.TestCase):
         with open(self.dir + "/a/scripts/json.py", "w") as f:
             f.write("raise SystemExit(0)\n")
         s = json.dumps({"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": 'python3 "${CLAUDE_PROJECT_DIR}/scripts/guard.py"'}]}]}})
+        self.rules("{}", "yes")
+        self.assertIn("codex_setup.py --write", self.rules(s, "yes")[1])        # config.toml was written before there was a guard.py
+        self.run_it(None, "--write", "b")                                       # also covers what was named before
+        self.assertEqual(self.rules(s, "yes"), (0, ""))
         self.assertEqual(self.rules(s, "no")[0], 2)         # the json.py beside it is not used
         os.remove(self.dir + "/codex/config.toml")
         files = tomllib.loads(self.run_it("", "--write", "a")[0])["permissions"]["dev"]["filesystem"]

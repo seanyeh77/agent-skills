@@ -82,6 +82,16 @@ def plan(text, folders, lanes, network, keep=()):
     return text
 
 
+def named(text):
+    """the projects that hooks.json names already"""
+    for g in (json.loads(text) if text.strip() else {}).get("hooks", {}).get("PreToolUse", []):
+        for h in g["hooks"]:
+            words = shlex.split(h.get("command", ""))
+            if RULES in words:
+                return words[words.index(RULES) + 1:]
+    return []
+
+
 def plan_hooks(text, projects):
     """the new text of hooks.json: one entry that names these projects and those it had"""
     hooks = json.loads(text) if text.strip() else {}
@@ -90,8 +100,7 @@ def plan_hooks(text, projects):
     if not mine:
         mine = [{"type": "command", "command": "", "timeout": 60}]
         groups.append({"matcher": "Bash", "hooks": mine})
-    words = shlex.split(mine[0]["command"])
-    had = words[words.index(RULES) + 1:] if words else []
+    had = named(text)
     command = shlex.join(["python3", "-I", RULES] + had + [p for p in projects if p not in had])
     if mine[0]["command"] == command:
         return text
@@ -122,6 +131,11 @@ def main():
     lanes = str(pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache", "lanes"))
     git = [git_folder(p) for p in a.project]
     projects = [os.path.dirname(g) if os.path.basename(g) == ".git" else os.path.realpath(p) for g, p in zip(git, a.project)]
+    try:
+        had = (home / "hooks.json").read_text(encoding="utf-8") if (home / "hooks.json").exists() else ""
+        projects += [p for p in named(had) if p not in projects and os.path.isdir(p)]
+    except (ValueError, TypeError, AttributeError, KeyError) as e:
+        sys.exit("%s left alone, nothing was written: %s" % (home / "hooks.json", e))
     keep = [RULES] + [x for p in projects for x in [p + "/.claude"] + claude_rules.scripts(p)]
     changes = []
     for name, new in (("config.toml", lambda old: plan(old, git, lanes, a.network, keep)), ("hooks.json", lambda old: plan_hooks(old, projects))):
