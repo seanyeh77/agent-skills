@@ -135,7 +135,7 @@
 4. **縮短就緒的等待**：健康檢查在啟動期間用較短的間隔（Docker 25 起有 `start_interval`，只寫在測試用的 compose 檔），輪詢 0.2–0.5 秒一次，總上限不變；逾時時印出那個容器最後的紀錄。
 5. **只重建要測的**：為了套用一個設定，就只重啟那個服務。完整的更新腳本只在測更新本身時跑。
 6. **分兩段**：先是「起得來，起好後查得到的」，不換容器，幾分鐘；再來才是更新、權限、復原這些要換容器的。前一段沒過就不跑後一段；改到一半時手動只跑前一段或相關的段，段與段的依賴寫在腳本裡。
-7. 中斷和失敗都要拆乾淨，而且自己試一次：跑到一半送 TERM，看容器、網路、volume 是不是都沒了。只拆帶自己標籤或專案名稱的。bash 這樣寫，連續收到兩次停止訊號也不會拆到一半：`trap cleanup EXIT; trap "trap '' INT TERM HUP; exit 143" INT TERM HUP`，`cleanup` 第一行也先 `trap '' INT TERM HUP`。有這種 trap 時，bash 等前景的指令結束才開始拆；整組一起收到訊號時（`run_tests.py`、Ctrl-C）不受影響。
+7. 中斷、逾時和失敗都要拆乾淨，而且自己試一次：跑到一半送 TERM，看容器、網路、volume 是不是都沒了。只拆帶自己標籤或專案名稱的。寫法見下面的範例。
 8. 建映像用層快取；每段開頭回到已知的狀態，段的順序才換得動。
 9. **容器檢查也是 `dev.json` 的一步，同樣宣告 `reads`**，沒改到產品就不用等它。例：`{"name": "smoke", "run": "deploy/smoke.sh", "reads": ["deploy", "server", "web/src", "web/package.json", ".dockerignore", "compose.yaml"]}`。影響建置的根目錄檔案都要列。同一步不會同時跑兩份；和別步會，記憶體不夠就把 `jobs` 設成 1。
    - `reads` 沒有「除了」的寫法：不寫 `.`，改列要用的資料夾。可以不列的只有不會進映像檔、腳本也不讀的，通常是文件和單元測試。先寫進 `.dockerignore`，再從 `reads` 拿掉。
@@ -143,6 +143,56 @@
    - 映像檔的標籤會換內容，所以 `tools` 加上印出 Docker 版本和基底映像檔編號的指令。副本裡沒有 git 忽略的檔案（例如 `.env`），腳本要自己產生。
 
 改完用表格列出每一項檢查在改前、改後各在哪裡，再放錯驗證（下一節）。
+
+## 最小的 smoke 範例
+
+骨架只有四件事：有總時限、項數不夠算失敗、怎麼結束都會收拾、收拾完才說通過。專案只換設定那兩行和最後一段。
+
+```bash
+#!/usr/bin/env bash
+set -uo pipefail
+LIMIT_S=600 AT_LEAST=2 PROJECT=myapp-smoke-$$   # 秒數照主機忙的時候量；加了檢查就把項數調高
+dc() { docker compose -p "$PROJECT" -f "$(dirname "$0")/compose.yaml" "$@"; }
+
+# 總時限：自己在 timeout 底下再跑一次。外層留著轉送停止訊號，外面包著 make、npm 時也停得下來
+if [ -z "${SMOKE_TIMED:-}" ]; then
+  SMOKE_TIMED=1 timeout -k 90 "$LIMIT_S" bash "$0" "$@" & inner=$!
+  trap 'kill "$inner" 2>/dev/null' INT TERM HUP
+  while wait "$inner"; code=$?; kill -0 "$inner" 2>/dev/null; do :; done
+  exit "$code"
+fi
+
+n=0 bad=0 ended=no
+left() { for what in "ps -a" "network ls" "volume ls"; do docker $what -q --filter "label=com.docker.compose.project=$PROJECT" || return 1; done; }
+cleanup() {
+  trap '' INT TERM HUP
+  [ "$ended$bad" = yes0 ] || dc logs --tail 20  # 失敗的原因，拆掉就看不到了
+  set -m; dc down -v --remove-orphans >/dev/null 2>&1 & wait $!   # 自成一組：收拾到一半才收到的停止訊號打不斷它
+  rest=$(left) || rest="docker 沒有回答"
+  if [ "$ended$bad" = yes0 ] && [ "$n" -ge "$AT_LEAST" ] && [ -z "$rest" ]; then echo "ok: $n 項"; exit 0; fi
+  echo "FAIL: 跑了 $n 項（最少 $AT_LEAST），失敗 $bad 項，跑到最後：$ended，沒拆掉的：${rest:-無}"; exit 1
+}
+trap cleanup EXIT; trap "trap '' INT TERM HUP; exit 143" INT TERM HUP   # 在啟動任何東西之前
+
+check() { n=$((n + 1)); if "${@:2}"; then echo "  ok   $1"; else echo "  FAIL $1"; bad=$((bad + 1)); fi; }
+soon() { local end=$((SECONDS + $1)); until "${@:2}"; do [ "$SECONDS" -lt "$end" ] || return 1; sleep 0.3; done; }
+has() { [[ $(curl -fsS -m 5 "http://$(dc port web 80)$1" 2>/dev/null) == *"$2"* ]]; }
+
+dc up -d --wait --wait-timeout 60 || exit 1
+check "首頁看得到標題" has / "hello"
+dc restart web
+check "重新啟動後 10 秒內又能用" soon 10 has / "hello"
+ended=yes
+```
+
+改的時候留意：
+
+- **先登記，再啟動。** 起到一半就被停時，也要收得到。不用 compose 的東西，啟動的下一行就記下編號，`cleanup` 只停記下的。
+- **「通過」是最後一行。** 先印再收拾，收拾失敗也會被當成通過。
+- **測試工具會搶先結束。** 有些瀏覽器自動化和開發伺服器的套件自己接停止訊號，直接結束程式，`cleanup` 來不及跑。用它們寫 smoke 時，先看它們裝了哪些訊號處理，關掉或拿掉，再裝自己的。
+- **macOS 沒有 `timeout`**：先裝 coreutils。
+- **擋不住 `kill -9` 和主機斷電。** 專案名稱固定用同一個開頭，留下的才找得到；確認不是別人正在跑的再刪。
+- **故意弄壞來試它**：一項檢查失敗、服務起不來、時限改成幾秒、跑到一半送 TERM，每次結束碼都不能是 0；收拾到一半再送一次 TERM。每次都要什麼都沒留下。試的人自己也要記得收：骨架弄壞時，它不會替你收。
 
 # 驗收題目：改完要交的證據
 
