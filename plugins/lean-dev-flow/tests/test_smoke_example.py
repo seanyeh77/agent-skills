@@ -4,13 +4,15 @@ import os, re, signal, subprocess, tempfile, time, unittest
 
 DOC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "lean-dev-flow", "references", "faster-checks.md")
 # What is there is a file per kind, with the project in it. Like the real one, `down` takes a moment, keeps the volumes
-# without -v, and is ended by a stop signal, also when its parent ignores that. BREAK names the command that fails
-# (`down` hangs).
+# without -v, and is ended by a stop signal, also when its parent ignores that. BREAK names the command that fails,
+# HANG the one that does not answer.
 DOCKER = """#!/usr/bin/env python3
 import os, signal, sys, time
 here, a, broken = os.path.dirname(__file__), sys.argv[1:], os.environ.get("BREAK", "")
 kinds = {"ps": "container", "network": "network", "volume": "volume"}
 signal.signal(signal.SIGTERM, lambda *_: os._exit(1))
+if os.environ.get("HANG") in (a[0], a[-3]):
+    time.sleep(40)
 if a[0] in kinds:
     there = os.path.join(here, kinds[a[0]])
     if a[-1] == "label=com.docker.compose.project=" + (open(there).read() if os.path.exists(there) else ""):
@@ -23,7 +25,7 @@ if do == "up":
             f.write(project)
 elif do == "down":
     open(os.path.join(here, "down"), "w").close()
-    time.sleep(30 if broken == "down" else 0.6)
+    time.sleep(0.6)
     for kind in kinds.values():
         there = os.path.join(here, kind)
         if kind != os.environ.get("KEEP") and (kind != "volume" or "-v" in a) and os.path.exists(there) and open(there).read() == project:
@@ -51,6 +53,7 @@ class SmokeExample(unittest.TestCase):
         with open(DOC, encoding="utf-8") as f:
             self.text = re.search(r"```bash\n(#!/usr/bin/env bash\n.*?)```", f.read(), re.S)[1]
 
+    # Under nohup or bg.sh some stop signals are ignored from the start, and bash cannot trap those: hence preexec_fn.
     def start(self, *edits, args=(), **env):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -63,7 +66,8 @@ class SmokeExample(unittest.TestCase):
                 f.write(content)
             os.chmod(f.name, 0o755)
         p = subprocess.Popen(["bash", "smoke.sh", *args], cwd=tmp.name, env={**os.environ, **env, "PATH": tmp.name + ":" + os.environ["PATH"]},
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
+                             preexec_fn=lambda: [signal.signal(s, signal.SIG_DFL) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)])
         self.addCleanup(p.stdout.close)
         p.dir = tmp.name
         return p
@@ -111,7 +115,7 @@ class SmokeExample(unittest.TestCase):
             self.assertRegex(f.read(), r"^myapp-smoke-\d+$")
 
     def test_a_clean_up_that_hangs_ends_too(self):
-        self.end(self.start(("-k 5 60", "-k 5 1"), BREAK="down"), 1, "left-volume", ["container", "network", "volume"])
+        self.end(self.start(("-k 5 60", "-k 5 1"), HANG="down"), 1, "left-volume", ["container", "network", "volume"])
 
     def test_a_check_that_fails(self):
         out = self.end(self.start(("soon 10", "soon 1"), WEB="never"), 1, "失敗 2 項")
@@ -129,7 +133,8 @@ class SmokeExample(unittest.TestCase):
         self.each(*[(self.start(KEEP=kind), 1, "沒拆掉的：left-" + kind, [kind]) for kind in ("container", "network", "volume")])
 
     def test_no_answer_fails(self):
-        self.each(*[(self.start(BREAK=kind), 1, "docker 沒有回答") for kind in ("ps", "network", "volume")])
+        self.each((self.start(("-k 5 10", "-k 5 1"), HANG="ps"), 1, "docker 沒有回答"),
+                  *[(self.start(BREAK=kind), 1, "docker 沒有回答") for kind in ("ps", "network", "volume")])
 
     def test_each_run_has_its_own_project(self):
         names = set()
@@ -141,8 +146,11 @@ class SmokeExample(unittest.TestCase):
 
     def test_the_time_limit(self):
         ignores = "bash -c 'trap \"\" TERM; exec sleep 40' >/dev/null 2>&1\n"
+        killed = (AFTER, ignores), ("LIMIT_S=600", "LIMIT_S=3"), ("-k 90", "-k 1"), ("-k 5 10", "-k 5 1")
         self.each((self.start((AFTER, "sleep 40\n"), ("LIMIT_S=600", "LIMIT_S=3")), 124, "跑到最後：no"),
-                  (self.start((AFTER, ignores), ("LIMIT_S=600", "LIMIT_S=3"), ("-k 90", "-k 1")), 137, "被強制結束"))
+                  (self.start(*killed), 137, "被強制結束（不理停止訊號，或記憶體不足），沒拆掉的：無"),
+                  (self.start(*killed, KEEP="network"), 137, "沒拆掉的：left-network", ["network"]),
+                  (self.start(*killed, HANG="ps"), 137, "沒拆掉的：docker 沒有回答"))
 
     def test_stopped_while_it_runs_and_again_in_the_clean_up(self):
         runs = [(sig, self.start((AFTER, "bash -c 'touch hanging; exec sleep 40'\n"))) for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)]
