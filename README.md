@@ -83,6 +83,15 @@ codex plugin add google-calendar-schedule-entry@seanyeh77-skills
 - 沒有 `all` 和 `notify-when-needed`：它們只有 Claude Code 的 hook，會改它的設定或呼叫它。
 - `lean-dev-flow` 的 hook 要你在 Codex 裡看過並信任才會跑；其中只有「擋下不會結束的等法」有作用。它的代理、沙箱設定和其他差別寫在 [`other-agents.md`](plugins/lean-dev-flow/skills/lean-dev-flow/references/other-agents.md)：**預設的沙箱擋住 `git commit` 和 `lane.sh`，要先照它設定**；設定後仍然沒有記憶體上限，背景工作也不會留到下一個指令。
 
+通知用 Codex 自己的，不用外掛：一輪結束、而你沒看著那個視窗時就會通知。在 tmux 裡它預設只響鈴；要有文字的桌面通知，在 `~/.codex/config.toml` 加上（終端機要支援 OSC 9，例如 Ghostty；tmux 要 `set -g allow-passthrough on` 和 `set -g focus-events on`）：
+
+```toml
+[tui]
+notification_method = "osc9"
+```
+
+它不會判斷是不是真的需要你，也不會推到手機。
+
 ## 其他 agent 工具
 
 skill 本體是 `plugins/<plugin>/skills/<skill>/` 這個資料夾，照開放的 [Agent Skills](https://agentskills.io/specification) 格式。用 [`skills`](https://github.com/vercel-labs/skills) 安裝程式：
