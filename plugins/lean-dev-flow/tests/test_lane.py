@@ -879,6 +879,15 @@ class Lane(unittest.TestCase):
             for word in ("bg.sh", "beside", "in the background (", "5 minutes"):
                 self.assertNotIn(word, text)
         self.assertEqual((self.logs(a), self.logs(b)), ([], []))
+        for lane, name in ((a, "lane-a"), (b, "lane-b")):
+            os.remove(os.path.dirname(lane["report"]) + "/high")
+            self.reviewed(lane, name=name)
+        i, = self.new("main int")
+        out = self.sh('bash "$LANE" merge --no-check unused b', cwd=i["worktree"])
+        self.assertRegex(out, r"(?m)^With all lanes in: cd .* && lane\.sh merge int$")
+        self.assertEqual((self.logs(i), self.runs()), ([], []))
+        self.go()
+        self.assertIn("the check passed: a merged into main", self.sh('bash "$LANE" merge a'))        # it starts the check itself and waits
         del self.env["CODEX_THREAD_ID"]
         block = self.sh('bash "$LANE" new --no-plan x main d')
         self.assertRegex(block, r"  waiting:  \S.*/bg\.sh run NAME COMMAND\.\.\., then .*/bg\.sh wait NAME \(.*No command of over 5 minutes, not .* they run beside the review or at the merge\n")

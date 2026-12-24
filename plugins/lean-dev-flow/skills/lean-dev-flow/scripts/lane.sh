@@ -498,8 +498,8 @@ merge(){
     for c in "${commits[@]}"; do n=${c#* }; echo "merged ${n% *} into $into (${c:0:9})${nocheck:+, without check: $nocheck}"; done; exit 0 ) || die "$into could not move to the merged result, nothing merged: $again"
   [ -z "${limit:-}" ] || [ "$limit" -le "$old" ] || echo "check_minutes in dev.json went from $old to $limit with this merge: tell the user"
   [ -z "${limit:-}" ] || [ "$was" = "$check" ] || echo "check in dev.json went from ${was:-none} to ${check:-none} with this merge: tell the user"
-  ! a_lane "$into" || ! log=$(beside "$main" "${into#lane-}=$at") \
-    || echo "the check of lane ${into#lane-} runs on its own, nobody waits for it: $log. With all lanes in: cd $(printf %q "$main") && lane.sh merge ${into#lane-}"
+  ! a_lane "$into" || ! { log=$(beside "$main" "${into#lane-}=$at") || [ -n "$codex" ]; } \
+    || echo "${log:+the check of lane ${into#lane-} runs on its own, nobody waits for it: $log. }With all lanes in: cd $(printf %q "$main") && lane.sh merge ${into#lane-}"
   a_lane "$into" || beside_plan "$repo"
   echo "next: lane.sh rm ${merged[*]}"; [ "${state:-}" != passed ] || slow || true
 }
