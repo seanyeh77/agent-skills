@@ -11,7 +11,7 @@ import json, pathlib, re, sys
 
 CLAUDE_ONLY = {"all", "notify-when-needed"}
 QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
-NOT_PLAIN = re.compile(r""": | #|:$|^[\s"'&*!|>%@`\[\]{}#,?-]""")
+NOT_PLAIN = re.compile(r""":\s|\s#|:$|^[\s"'&*!|>%@`\[\]{}#,?~-]|^(null|true|false|yes|no|on|off|[\d.]+)$""", re.I)
 
 
 def problems(root):
@@ -37,8 +37,15 @@ def problems(root):
             if not m:
                 yield "%s: not \"key: value\" on one line: %s" % (name, line[:60])
                 continue
+            if m[1] in found:
+                yield "%s: %s is there twice" % (name, m[1])
             found[m[1]] = m[2]
-            if not QUOTED.fullmatch(m[2]) and NOT_PLAIN.search(m[2]):
+            if QUOTED.fullmatch(m[2]):
+                try:
+                    json.loads(m[2])            # what JSON can read, YAML can too
+                except ValueError:
+                    yield "%s: the %s has a \\ that not every YAML reader knows" % (name, m[1])
+            elif NOT_PLAIN.search(m[2]):
                 yield "%s: put the %s in double quotes" % (name, m[1])
         size = len(found.get("description", "").strip('"'))
         if not 0 < size <= 1024:

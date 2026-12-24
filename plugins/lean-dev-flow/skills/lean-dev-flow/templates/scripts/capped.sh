@@ -7,7 +7,7 @@ set -eu
 [ $# -gt 0 ] || { echo "usage: scripts/capped.sh COMMAND..." >&2; exit 2; }
 slice=${CAPPED_SLICE:-devcapped.slice} # for tests. No "-" in the name: it would be a slice inside another
 case $(cat /proc/self/cgroup 2>/dev/null) in */"$slice"/*) exec "$@" ;; esac # in it already
-max=$(sed -nE 's/.*"memory" *: *("[^"]*"|[^,} ]*).*/\1/p' "$(dirname "$0")/../dev.json" 2>/dev/null | head -n 1)
+max=$(sed -nE 's/.*"memory"[[:space:]]*:[[:space:]]*("[^"]*"|[^,} ]*).*/\1/p' "$(dirname "$0")/../dev.json" 2>/dev/null | head -n 1)
 [ -n "$max" ] || max='"50%"'
 # Checked here: systemd also takes "8" (bytes), and all that runs in the slice would be killed.
 if ! printf %s "$max" | grep -qE '^"([1-9][0-9]?%|[1-9][0-9]*G|[1-9][0-9]+M)"$'; then
