@@ -57,8 +57,6 @@ def turned_off(top):
 
 
 def main():
-    if os.environ.get("LEAN_DEV_FLOW_SOURCE", "").lower() == "off":
-        return
     top = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), "plugins")
     own = os.path.realpath(os.environ["CLAUDE_PLUGIN_ROOT"])
     me = read(own + "/.claude-plugin/plugin.json")["name"]
@@ -87,4 +85,4 @@ def main():
 
 if __name__ == "__main__":
     import hook_log   # next to this file: runs main, counts what the hook did, exits 0
-    hook_log.run("stale_skill", main)
+    hook_log.run("stale_skill", main, "LEAN_DEV_FLOW_SOURCE")
