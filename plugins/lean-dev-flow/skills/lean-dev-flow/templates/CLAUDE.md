@@ -22,6 +22,7 @@
 
 - 測試等事情發生，不等固定秒數；port 用 `TEST_PORT`，暫存用 `TEST_TMP`。
 - `docker run` 一律加 `--memory`。
+- commit 訊息用英文，照 Conventional Commits：`<type>(<scope>): <subject>`。
 
 ## 東西放在哪裡
 
