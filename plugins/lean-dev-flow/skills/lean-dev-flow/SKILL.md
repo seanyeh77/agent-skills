@@ -5,8 +5,6 @@ description: "Use when building or changing software with Claude Code: before de
 
 # 精簡開發流程
 
-最大的時間浪費是做錯方向、到使用者試用才發現而重做。
-
 專案的 `CLAUDE.md` 和使用者的指示優先於本文件。
 
 需要時才讀，都在 `references/`：
@@ -72,6 +70,7 @@ description: "Use when building or changing software with Claude Code: before de
 - 每個代理最多 3 個 task，`plan_slice.py --out` 切出各組原文，代理只讀自己那段。
 - 規劃者或協調者已經查到的事實（函式名稱、行號、helper）寫進計畫和簡報，後面的代理不重新探索。新的值、清單或規則會有兩處以上用到時，計畫寫明它放在哪一處。動手前先搜尋現成的常數或函式，有就用。
 - 改一個值、名稱或規則時，先在所有語言、腳本和文件裡搜尋舊的寫法，一起改完。只剩測試在用的舊函式，連同測試同一批刪掉。
+- 註解只寫程式看不出來的原因與限制，不寫歷史；寫法在外掛的 `agents/implementer.md`。
 - 找到失敗的原因後，用一行搜尋指令找齊同類，修完。
 - 會再跑的檢查寫成專案的腳本，不手寫一次性的。
 - 密鑰不印出、不進版控和日誌；公開的地方不放私有資料。
@@ -152,4 +151,4 @@ description: "Use when building or changing software with Claude Code: before de
 - 先講結論，再給截圖或可操作的步驟。
 - 合併、推送、動到使用者正在跑的系統，先問。
 - 第一版合併就請使用者試用，其他照開；試出的問題決定下一批。
-- 交付後在專案的 `docs/dev-flow-log.md` 表格加一列，欄位依序：日期、類型（產品／外掛修正）、外掛版本、牆鐘、沒人在寫（只剩指令或背景工作在跑）、誤擋、使用者等待、太晚發現的錯、重做；數字用 `scripts/session_stats.py`。改外掛的事不在這裡做。
+- 交付後在專案的 `docs/dev-flow-log.md` 表格加一列，欄位依序：日期、類型（產品／外掛修正）、外掛版本、牆鐘、沒人在寫（只剩指令或背景工作在跑）、誤擋、使用者等待、太晚發現的錯、重做；數字用 `scripts/session_stats.py`。
