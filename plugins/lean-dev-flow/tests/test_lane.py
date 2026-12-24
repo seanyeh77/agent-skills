@@ -6,6 +6,7 @@ os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not 
 LANE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "lean-dev-flow", "scripts", "lane.sh")
 ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com", "LANE_TICK": "0.05"}   # a round of waiting: 1 second without it
+ENV.pop("CODEX_THREAD_ID", None)   # these tests may run in Codex
 
 
 class Lane(unittest.TestCase):
@@ -861,6 +862,26 @@ class Lane(unittest.TestCase):
         self.assertRegex(second, "^passed: a merged into main")
         for pid in self.out("left").split():
             self.until(lambda: self.gone(pid), "nothing of it runs any more")
+
+    def test_in_codex_nothing_is_left_in_the_background(self):
+        self.env["CODEX_THREAD_ID"] = "x"
+        a, b = self.two(self.GATE)
+        self.fix(a)
+        self.fix(b, "lane-b", "fix-b")
+        out = self.sh('bash "$LANE" review --high a b')
+        self.assertEqual((out.count("the whole check does not run now"), out.count("mutate.py LIST.json --at"), out.count("directly: wait until it ends")), (2, 2, 2), out)
+        self.assertIn("應修 0, directly, and wait until it ends: lane.sh merge a b. ", out)
+        block = self.sh('bash "$LANE" new --no-plan x main c')
+        self.assertIn("  waiting:  run a long command directly and wait until it ends", block)
+        self.assertIn("No command of over 30 minutes, not the whole check", block)
+        self.assertIn("they run at the merge\n", block)
+        for text in (out, block):
+            for word in ("bg.sh", "beside", "in the background (", "5 minutes"):
+                self.assertNotIn(word, text)
+        self.assertEqual((self.logs(a), self.logs(b)), ([], []))
+        del self.env["CODEX_THREAD_ID"]
+        block = self.sh('bash "$LANE" new --no-plan x main d')
+        self.assertRegex(block, r"  waiting:  \S.*/bg\.sh run NAME COMMAND\.\.\., then .*/bg\.sh wait NAME \(.*No command of over 5 minutes, not .* they run beside the review or at the merge\n")
 
     def test_lanes_reviewed_together_have_one_check_which_the_merge_of_them_uses(self):
         a, b = self.two(self.GATE)
