@@ -167,6 +167,7 @@ if [ -z "$inner" ]; then
   timeout -k 90 "$LIMIT_S" bash "$0" --inner "$PROJECT" "$@" & inner=$!
   trap 'kill "$inner" 2>/dev/null' INT TERM HUP
   while wait "$inner"; code=$?; kill -0 "$inner" 2>/dev/null; do :; done
+  trap '' INT TERM HUP
   [ "$code" != 137 ] || { down; rest=$(left); echo "FAIL: 被強制結束（不理停止訊號，或記憶體不足），沒拆掉的：${rest:-無}"; }
   exit "$code"
 fi
@@ -197,7 +198,7 @@ ended=yes
 改的時候留意：
 
 - **compose 檔只給測試用。** 不寫 `container_name`、`external`，也不替 volume 和網路寫死 `name:`：專案名稱管不到這些，smoke 會用到別人的資料。埠寫 `127.0.0.1::80`，由系統挑；服務要有 healthcheck，`--wait` 才等得到。
-- **先決定名稱，再啟動。** 起到一半就被停時，也要收得到。不用 compose 的容器，也先給它帶 `$PROJECT` 的名稱或標籤，把拆它的指令加進 `down`、查它的加進 `left`（兩層都用這兩個），不靠啟動後才拿到的編號。
+- **先決定名稱，再啟動。** 起到一半就被停時，也要收得到。不用 compose 的容器，也先給它帶 `$PROJECT` 的名稱或標籤，把拆它的指令加進 `down`、查它的加進 `left`（兩層都用這兩個；查不到答案時也要印一行，不然會當成乾淨），不靠啟動後才拿到的編號。
 - **步驟和檢查分開。** 步驟（重啟、更新、遷移）一行一個，失敗就停；`a && b` 裡 `a` 失敗不會停。要看完全部結果的才用 `check`。`check` 裡的函式不受 `set -e` 影響，最後一個指令的結果才算數。
 - **「通過」是最後一行。** 先印再收拾，收拾失敗也會被當成通過。
 - **測試工具會搶先結束。** 有些瀏覽器自動化和開發伺服器的套件自己接停止訊號，直接結束程式，`cleanup` 來不及跑。用它們寫 smoke 時，先看它們裝了哪些訊號處理，關掉或拿掉，再裝自己的。
