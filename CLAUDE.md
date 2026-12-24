@@ -5,6 +5,7 @@
 ## 來源
 
 - 這個 repo 是唯一的來源。不直接改安裝目錄或 claude.ai 上傳的副本。
+- 也給 Codex 等工具用：`AGENTS.md` 是這份的連結；skill 裡寫到只有 Claude Code 有的工具時，`lean-dev-flow` 的對照在 `references/other-agents.md`，其他 skill 寫成不靠那個工具也做得到。`scripts/check_other_agents.py` 檢查清單和 frontmatter。
 - 這是公開 repo：不寫私人專案名稱、路徑、客戶或個人資料。
 
 ## 回顧

@@ -1,11 +1,11 @@
 ---
 name: pptx-decks
-description: SeanYeh's house style for PowerPoint (.pptx) decks: use whenever he asks for a PowerPoint or .pptx file, or a briefing built from product screenshots (截圖做成簡報、PPT), and to change or check one. Use it together with the generic pptx skill: that one handles the file, this one the content, look, animation and checks.
+description: "SeanYeh's house style for PowerPoint (.pptx) decks: use whenever he asks for a PowerPoint or .pptx file, or a briefing built from product screenshots (截圖做成簡報、PPT), and to change or check one. Use it together with the generic pptx skill: that one handles the file, this one the content, look, animation and checks."
 ---
 
 # PowerPoint decks (pptx)
 
-For decks delivered as .pptx, typically a briefing that walks through a product with real screenshots. The look (palette, fonts, sizes, no AI-style decoration) and the rules for symbols and terms follow the shared rules (Titles and wording; Look shared by every deck), translated to PowerPoint; the other rules cover what PowerPoint and screenshots add. Build with a generator script (for example pptxgenjs plus a post-processing step for animations), not by hand, so every fix is reproducible; steps by hand are for checking, or for a user who edits the deck themselves.
+For decks delivered as .pptx, typically a briefing that walks through a product with real screenshots. The look (palette, fonts, sizes, no AI-style decoration) and the rules for symbols and terms follow the shared rules (Titles and wording; Look shared by every deck), translated to PowerPoint; the other rules cover what PowerPoint and screenshots add. Build with a generator script (for example pptxgenjs plus a post-processing step for animations), not by hand, so every fix is reproducible; steps by hand are for checking, or for a user who edits the deck.
 
 Run `python3 scripts/check_pptx.py deck.pptx` after every build; a deck is not finished while it exits with 1. It checks the XML (animations, Morph, zooms, contrast, decoration) and ends with what to check by hand.
 

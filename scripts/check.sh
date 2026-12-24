@@ -108,6 +108,8 @@ for p in sorted(pathlib.Path("plugins").glob("*/.claude-plugin/plugin.json")):
 [ -z "$missing" ] || fail "not in the dependencies of plugins/all (add it, then raise its version): $missing"
 python3 scripts/sync_shared.py --check || fail "shared text (see above)"
 
+r=$(python3 scripts/check_other_agents.py) || fail "$r"
+
 # A rule marked 試行 (on trial) carries a date to decide by, and fails once that date passed.
 r=$(python3 -c '
 import datetime, pathlib, re, sys

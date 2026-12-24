@@ -1,6 +1,6 @@
 ---
 name: teaching-materials-style
-description: SeanYeh's house style for documents, notes and diagrams: use for Notion pages, technical docs, handouts, written reports and teaching notes (文件、筆記、講義), and for diagrams in any tool (架構圖、流程圖). Not for slides or animations: use slidev-decks, pptx-decks or motion-canvas.
+description: "SeanYeh's house style for documents, notes and diagrams: use for Notion pages, technical docs, handouts, written reports and teaching notes (文件、筆記、講義), and for diagrams in any tool (架構圖、流程圖). Not for slides or animations: use slidev-decks, pptx-decks or motion-canvas."
 ---
 
 # Documents, notes and diagrams

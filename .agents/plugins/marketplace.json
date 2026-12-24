@@ -1,0 +1,68 @@
+{
+  "name": "seanyeh77-skills",
+  "interface": {
+    "displayName": "SeanYeh skills"
+  },
+  "plugins": [
+    {
+      "name": "teaching-materials-style",
+      "source": {
+        "source": "local",
+        "path": "./plugins/teaching-materials-style"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    },
+    {
+      "name": "google-calendar-schedule-entry",
+      "source": {
+        "source": "local",
+        "path": "./plugins/google-calendar-schedule-entry"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    },
+    {
+      "name": "bash-terminal-progress-ui",
+      "source": {
+        "source": "local",
+        "path": "./plugins/bash-terminal-progress-ui"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "ui-design-system",
+      "source": {
+        "source": "local",
+        "path": "./plugins/ui-design-system"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Design"
+    },
+    {
+      "name": "lean-dev-flow",
+      "source": {
+        "source": "local",
+        "path": "./plugins/lean-dev-flow"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

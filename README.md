@@ -54,37 +54,80 @@ cck trigger install --plugins-from seanyeh77-skills   # 查看用 cck trigger st
 
 它也帶兩個代理定義：`implementer`（從寫到修完）、`reviewer`（獨立審查）共用同一份「怎麼壞」固定題和回報規則（交回約 8 行、1500 字內），`reviewer` 用 Sonnet，唯讀但可以跑測試。
 
-它也附新專案的範本（`skills/lean-dev-flow/templates/`）：`CLAUDE.md`、同時跑測試並檢查時間和項數的腳本、推送前查密鑰、失敗會自動退回的部署骨架。在 Linux 上測過，還沒在 macOS 試過。
+它也附新專案的範本（`skills/lean-dev-flow/templates/`）：`CLAUDE.md`、同時跑測試並檢查時間和項數的腳本、替指令加記憶體上限的 `capped.sh`、推送前查密鑰、失敗會自動退回的部署骨架。在 Linux 上測過，還沒在 macOS 試過。
+
+記憶體上限（1.37.0 起）：範本的 `run_tests.py` 讓每一組測試都經過 `scripts/capped.sh`，其他吃記憶體的指令自己加：`scripts/capped.sh pnpm build`。這台電腦上同時經過它的指令，合計不超過 `dev.json` 的 `memory`（`"6G"`、`"800M"` 或 `"50%"`，沒寫是主機的一半），也不用 swap；超過時只結束裡面的程式。
+
+- 管不到容器（`docker run` 要加 `--memory`、compose 要寫 `mem_limit`），也管不到沒有經過它的指令。
+- 要有使用者的 systemd。沒有時（macOS、容器、多數 CI）印一行「no limit on memory」，照樣跑。
+- 已經在用範本的專案不會自動換新：把 `run_tests.py` 和 `capped.sh` 一起複製過去，少了 `capped.sh` 每一組測試都會失敗。
 
 ## 安裝（Claude Desktop / claude.ai）
 
 - Desktop：在 plugin 設定加入 marketplace，指向 `seanyeh77/agent-skills`。
 - 網頁版：把 `plugins/<plugin>/skills/<skill>/` 這個資料夾壓成 zip 上傳，一個 skill 一個 zip。
 
+## 安裝（Codex）
+
+```bash
+codex plugin marketplace add seanyeh77/agent-skills
+codex plugin add lean-dev-flow@seanyeh77-skills        # 每個外掛各裝一次
+codex plugin add teaching-materials-style@seanyeh77-skills
+codex plugin add ui-design-system@seanyeh77-skills
+codex plugin add bash-terminal-progress-ui@seanyeh77-skills
+codex plugin add google-calendar-schedule-entry@seanyeh77-skills
+```
+
+裝好後開新的對話。更新：`codex plugin marketplace upgrade seanyeh77-skills`，再對要更新的外掛跑一次 `codex plugin add`。用 codex-cli 0.180.0 測過安裝和 skill 有沒有出現；整套開發流程還沒有在 Codex 裡實際做過一段工作。
+
+- 沒有 `all` 和 `notify-when-needed`：它們只有 Claude Code 的 hook，會改它的設定或呼叫它。
+- `lean-dev-flow` 的 hook 要你在 Codex 裡看過並信任才會跑；其中只有「擋下不會結束的等法」不靠 Claude Code 的功能，還沒有在真的 Codex 對話裡驗過。它的代理、沙箱設定和其他差別寫在 [`other-agents.md`](plugins/lean-dev-flow/skills/lean-dev-flow/references/other-agents.md)：**預設的沙箱擋住 `git commit` 和 `lane.sh`，要先照它設定**；設定後仍然沒有記憶體上限，背景工作也不會留到下一個指令。
+
 ## 其他 agent 工具
 
-skill 本體是 `plugins/<plugin>/skills/<skill>/` 這個資料夾，支援 SKILL.md 的工具都能直接用。clone 之後把資料夾 symlink 到該工具讀 skills 的目錄即可，例如：
+skill 本體是 `plugins/<plugin>/skills/<skill>/` 這個資料夾，照開放的 [Agent Skills](https://agentskills.io/specification) 格式。用 [`skills`](https://github.com/vercel-labs/skills) 安裝程式：
+
+```bash
+npx skills add seanyeh77/agent-skills --list                          # 有哪些
+npx skills add seanyeh77/agent-skills -g --skill slidev-decks         # 裝一個，會問要裝到哪些工具
+npx skills update -g                                                  # 更新
+```
+
+它只裝 skill 資料夾，沒有 `lean-dev-flow` 的代理定義和 hook。想要完整的一份，或不用安裝程式，就 clone 再連結：
 
 ```bash
 git clone https://github.com/seanyeh77/agent-skills.git ~/agent-skills
-ln -s ~/agent-skills/plugins/<plugin>/skills/<skill> <工具的 skills 目錄>/<skill>
+mkdir -p ~/.agents/skills
+ln -s ~/agent-skills/plugins/<plugin>/skills/<skill> ~/.agents/skills/<skill>
 ```
+
+`~/.agents/skills` 是共用的位置，Codex、Gemini CLI、OpenCode 和 GitHub Copilot 的文件都列了它（2026-12 查的）；別的工具看它自己的文件。Codex 已經裝了外掛就不要再連結，同一個 skill 會出現兩次。更新用 `git -C ~/agent-skills pull`。
 
 ## 結構
 
 ```
-.claude-plugin/marketplace.json        marketplace 清單
+.claude-plugin/marketplace.json        marketplace 清單（Claude Code）
+.agents/plugins/marketplace.json       給 Codex 的清單：少了只適用 Claude Code 的 plugin
 plugins/<plugin>/.claude-plugin/plugin.json
 plugins/<plugin>/skills/<skill>/SKILL.md  skill 本體
 plugins/<plugin>/shared/*.md           多個 skill 共用的文字，由 scripts/sync_shared.py 寫進各個 SKILL.md
 ```
 
-新增 skill：照同樣結構新增 `plugins/<plugin>/`，在 `marketplace.json` 的 `plugins` 加一筆，也加進 `plugins/all` 的 `dependencies` 並升它的版本，然後跑：
+新增 skill：照同樣結構新增 `plugins/<plugin>/`，在 `marketplace.json` 的 `plugins` 加一筆，也加進 `plugins/all` 的 `dependencies` 並升它的版本，再加進 `.agents/plugins/marketplace.json`，然後跑：
 
 ```bash
 scripts/check.sh   # 格式、字數上限、hook 測試、版本號
 scripts/push.sh    # 列出會發佈的 commit 和代碼；帶代碼再跑，檢查通過才推送
 ```
+
+每個 clone 連結一次 git hook：
+
+```bash
+ln -s ../../.githooks/pre-push .git/hooks/pre-push       # 擋下沒經過 push.sh 的推送
+ln -s ../../.githooks/commit-msg .git/hooks/commit-msg   # 擋下格式不對或不是英文的 commit 訊息
+```
+
+`commit-msg` 查得到的是格式：type、長度、空行、英文、不相容改動的標示。有沒有寫清楚原因還是要人看。
 
 維護方式（回顧、規則的增減、發佈）寫在 [CLAUDE.md](CLAUDE.md)，每個 skill 都一樣。
 
