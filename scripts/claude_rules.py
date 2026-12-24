@@ -5,11 +5,14 @@ and in the PROJECTs named also those in the project's .claude/ and its deny rule
 usage (scripts/codex_setup.py writes it into ~/.codex/hooks.json): claude_rules.py PROJECT...   the event comes on stdin
 
 Only the PROJECTs named: a hook runs outside the sandbox, and a repository that was only downloaded must not get to run one.
-Covers what Claude Code calls Bash. Rules for other tools (Edit, Read, mcp__…) are not looked at. Exit 2 refuses the command. A hook
-that fails in another way is skipped, as Claude Code does, but for one with "onFailure": "block"."""
-import json, os, pathlib, re, subprocess, sys
+Covers what Claude Code calls Bash. Rules for other tools (Edit, Read, mcp__…) are not looked at. Exit 2 refuses the command, also where
+Claude Code would ask the user: Codex cannot ask here. A hook that fails in another way is skipped, as Claude Code does, but for one
+with "onFailure": "block". A deny rule stops what is typed by mistake, not somebody who hides a command (eval, a variable, a script)."""
+import json, os, pathlib, re, shlex, subprocess, sys, time
 
-CUT = re.compile(r"&&|\|\||[;|&\n]")
+CUT = re.compile(r"&&|\|\||[;|&\n(){}`]")
+BEFORE = re.compile(r"(?:(?:\w+=\S*|if|then|else|do|while|until|!|time|nohup|env|exec|command|builtin|sudo|nice|xargs|setsid|stdbuf|timeout|-\S+|\d+[smh]?)\s+)+")
+SECONDS = 50        # for all hooks together; codex_setup.py gives Codex 60, and a hook that Codex stops does not refuse
 
 
 def git_folder(folder):
@@ -45,9 +48,26 @@ def read(folder):
     return hooks, deny, other
 
 
+def scripts(folder):
+    """the files in the folder that its command hooks name"""
+    found = set()
+    for h in read(folder)[0]:
+        text = re.sub(r"\$\{?CLAUDE_PROJECT_DIR\b\}?", lambda m: folder, h["command"])
+        try:
+            words = shlex.split(text)
+        except ValueError:
+            words = text.split()
+        for w in words:
+            p = os.path.realpath(os.path.join(folder, w))
+            if os.path.isfile(p) and p.startswith(os.path.realpath(folder) + os.sep):
+                found.add(p)
+    return sorted(found)
+
+
 def denied(command, patterns):
     """the first pattern that the command, or one part of it between && ; | …, fits"""
     parts = [command.strip()] + [p.strip() for p in CUT.split(command)]
+    parts += [BEFORE.sub("", p, count=1) for p in parts if BEFORE.match(p)]
     for pattern in patterns:
         glob = pattern[:-2] + "*" if pattern.endswith(":*") else pattern
         fits = re.compile(".*".join(map(re.escape, glob.split("*"))), re.S)
@@ -56,21 +76,24 @@ def denied(command, patterns):
     return None
 
 
-def refusal(hook, project, event):
+def refusal(hook, project, event, end):
     """why this hook refuses the command, or None"""
-    try:
-        r = subprocess.run(["sh", "-c", hook["command"]], input=event, capture_output=True, text=True, timeout=hook.get("timeout", 60),
-                           env={**os.environ, "CLAUDE_PROJECT_DIR": project})
+    left = end - time.monotonic()
+    try:        # PYTHONSAFEPATH: a json.py put beside the script is not what "import json" finds
+        r = subprocess.run(["sh", "-c", hook["command"]], input=event, capture_output=True, text=True, timeout=max(0.01, min(left, hook.get("timeout", 60))),
+                           env={**os.environ, "CLAUDE_PROJECT_DIR": project, "PYTHONSAFEPATH": "1"})
         code, out, err = r.returncode, r.stdout, r.stderr
     except subprocess.TimeoutExpired:
+        if time.monotonic() >= end:
+            return "the hooks took more than %d seconds: %s" % (SECONDS, hook["command"])
         code, out, err = 124, "", "timeout"
     if code == 2 or (code and hook.get("onFailure") == "block"):
         return err.strip() or "refused by " + hook["command"]
     try:
         said = json.loads(out)
         inner = said.get("hookSpecificOutput", {})
-        if not code and (inner.get("permissionDecision") == "deny" or said.get("decision") == "block"):
-            return inner.get("permissionDecisionReason") or said.get("reason") or "refused by " + hook["command"]
+        if not code and (inner.get("permissionDecision") in ("deny", "ask") or said.get("decision") == "block" or said.get("continue") is False):
+            return inner.get("permissionDecisionReason") or said.get("reason") or said.get("stopReason") or "refused by " + hook["command"]
     except (ValueError, AttributeError):
         pass
     return None
@@ -78,19 +101,19 @@ def refusal(hook, project, event):
 
 def main(projects):
     raw = sys.stdin.read()
-    event = json.loads(raw)
+    event, end = json.loads(raw), time.monotonic() + SECONDS
     if event.get("tool_name") != "Bash":
         return None
-    cwd = event.get("cwd") or os.getcwd()
+    command, cwd = event["tool_input"]["command"], os.path.realpath(event.get("cwd") or os.getcwd())
     here = git_folder(cwd)
     found = [(cwd, read(pathlib.Path.home())[0], [])]
-    found += [(p, *read(p)[:2]) for p in projects if here and git_folder(p) == here]
+    found += [(p, *read(p)[:2]) for p in projects if (here and git_folder(p) == here) or (cwd + os.sep).startswith(p + os.sep) or p in command]
     for project, hooks, deny in found:
-        rule = denied(event["tool_input"]["command"], deny)
+        rule = denied(command, deny)
         if rule:
             return "Bash(%s) is a deny rule of %s/.claude" % (rule, project)
         for hook in hooks:
-            why = refusal(hook, project, raw)
+            why = refusal(hook, project, raw, end)
             if why:
                 return why
     return None

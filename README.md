@@ -99,7 +99,7 @@ codex plugin add notify-when-needed@seanyeh77-skills
    ```
 
    - Codex 會讀專案的 `CLAUDE.md`，不用另外複製成 `AGENTS.md`。
-   - `git commit` 和 `lane.sh` 在它的沙箱裡能用；`.git/hooks` 和 `.git/config` 仍然不能寫。
+   - `git commit` 和 `lane.sh` 在它的沙箱裡能用；`.git/hooks`、`.git/config`、`.claude/` 和它的 hook 指到的腳本仍然不能寫，因為它們會在沙箱外執行。lane 改到這些檔時，由你在沙箱外合併。
    - 這些專案的 `.claude/` 裡擋指令的 hook 和禁止規則，加上 `~/.claude` 的 hook，在 Codex 也會擋（`scripts/claude_rules.py`，規則還是只有一份）。Codex 會問你一次要不要信任它；**沒信任之前不會擋**。不適用的規則會列出來。
    - 狀態列顯示 5 小時和一週的用量還剩多少（你沒設過狀態列才加）。
    - 測試要開 port 或連外網時加 `--network`。

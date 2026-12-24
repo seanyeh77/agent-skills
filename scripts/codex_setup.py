@@ -6,7 +6,9 @@ usage: scripts/codex_setup.py [--network] [--write] PROJECT...
 What it adds to ~/.codex/config.toml (CODEX_HOME counts), and only what is not there:
   - Codex reads CLAUDE.md where a folder has no AGENTS.md
   - a permission profile "dev", the default one: git and lane.sh work in the PROJECTs named. .git/hooks and .git/config stay
-    read only: what is written there would run outside the sandbox the next time the user runs git
+    read only: what is written there would run outside the sandbox the next time the user runs git. So do the .claude/ of the
+    PROJECTs, the scripts that its hooks name and claude_rules.py: hooks run outside the sandbox. A lane that changes one of
+    them is merged by the user, outside the sandbox
   - the status line shows how much of the 5 hours and of the week is left
   - --network: commands may open ports and reach the internet (many tests need a port)
 To ~/.codex/hooks.json: scripts/claude_rules.py of this clone, so that the hooks and deny rules in the .claude/ of the PROJECTs, and the
@@ -27,7 +29,7 @@ def git_folder(project):
     return claude_rules.git_folder(project) or sys.exit("%s: not a git repository" % project)
 
 
-def plan(text, folders, lanes, network):
+def plan(text, folders, lanes, network, keep=()):
     """the new text of config.toml, or a ValueError that says why it is left alone"""
     want = tomllib.loads(text)
     for key in OTHER:
@@ -49,6 +51,7 @@ def plan(text, folders, lanes, network):
     access = {lanes: "write"}
     for g in folders:
         access.update({g: "write", g + "/hooks": "read", g + "/config": "read"})
+    access.update({p: "read" for p in keep})
     tables.append(("permissions.dev.filesystem", dev.setdefault("filesystem", {}), access))
     if network:
         tables.append(("permissions.dev.network", dev.setdefault("network", {}), {"enabled": True}))
@@ -89,7 +92,7 @@ def plan_hooks(text, projects):
         groups.append({"matcher": "Bash", "hooks": mine})
     words = shlex.split(mine[0]["command"])
     had = words[words.index(RULES) + 1:] if words else []
-    command = shlex.join(["python3", RULES] + had + [p for p in projects if p not in had])
+    command = shlex.join(["python3", "-I", RULES] + had + [p for p in projects if p not in had])
     if mine[0]["command"] == command:
         return text
     mine[0]["command"] = command
@@ -119,8 +122,9 @@ def main():
     lanes = str(pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache", "lanes"))
     git = [git_folder(p) for p in a.project]
     projects = [os.path.dirname(g) if os.path.basename(g) == ".git" else os.path.realpath(p) for g, p in zip(git, a.project)]
+    keep = [RULES] + [x for p in projects for x in [p + "/.claude"] + claude_rules.scripts(p)]
     changes = []
-    for name, new in (("config.toml", lambda old: plan(old, git, lanes, a.network)), ("hooks.json", lambda old: plan_hooks(old, projects))):
+    for name, new in (("config.toml", lambda old: plan(old, git, lanes, a.network, keep)), ("hooks.json", lambda old: plan_hooks(old, projects))):
         path = (home / name).resolve()
         old = path.read_text(encoding="utf-8") if path.exists() else ""
         try:
@@ -139,7 +143,8 @@ def main():
     print("""Before you say yes:
   - the profile holds for every project, not only these: all lanes under %s can be written
   - Codex can change the whole git history of these projects (.git), but not .git/hooks and .git/config
-  - the hooks in the .claude/ of these projects run outside the sandbox, as they do in Claude Code""" % lanes)
+  - the hooks in the .claude/ of these projects run outside the sandbox, as they do in Claude Code. Codex cannot
+    write .claude/ and the scripts named there, but it can write other files that such a script loads""" % lanes)
     if a.network:
         print("  - commands can reach the internet without asking, so also send away what they can read")
     else:

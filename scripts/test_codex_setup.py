@@ -1,4 +1,4 @@
-import json, os, shutil, stat, subprocess, sys, tempfile, tomllib, unittest
+import json, os, re, shutil, stat, subprocess, sys, tempfile, time, tomllib, unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "codex_setup.py")
 
@@ -95,11 +95,13 @@ class Setup(unittest.TestCase):
 
     def test_deny_rules_hold_in_the_projects_named(self):
         s = json.dumps({"permissions": {"deny": ["Bash(*docker * prune*)", "Bash(rm:*)", "Bash(git push *)", "Read(x)"]}})
-        for command in ("docker system prune -f", "echo a && rm -rf x", "true; rm x", "ls | rm", "git push", "git push origin", "cd a\nrm x"):
+        for command in ("docker system prune -f", "echo a && rm -rf x", "true; rm x", "ls | rm", "git push", "git push origin", "cd a\nrm x", "(rm x)", "echo $(rm x)", "A=1 rm x", "timeout 5 rm x", "if true; then rm x; fi"):
             self.assertEqual(self.rules(s, command)[0], 2, command)
         for command in ("docker ps", "echo rm", "git pushx", "ls"):
             self.assertEqual(self.rules(s, command), (0, ""), command)
         self.assertEqual(self.rules(s, "rm x", cwd="b")[0], 0)                  # not named
+        self.assertEqual(self.rules(s, "rm x", cwd="a/.claude")[0], 2)
+        self.assertEqual(self.rules(s, "cd %s/a && rm x" % self.dir, cwd="b")[0], 2)
         self.assertEqual(self.rules(s, "rm x", tool="apply_patch")[0], 0)
         self.assertEqual(self.rules("{", "ls")[0], 2)                           # rules it cannot read
 
@@ -116,6 +118,35 @@ class Setup(unittest.TestCase):
         self.assertEqual(self.rules(hook("sleep 5", onFailure="block", timeout=0.2), "x")[0], 2)
         deny = {"hookSpecificOutput": {"permissionDecision": "deny", "permissionDecisionReason": "WHY"}}
         self.assertEqual(self.rules(hook("echo '%s'" % json.dumps(deny)), "x"), (2, "WHY\n"))
+        deny["hookSpecificOutput"]["permissionDecision"] = "ask"
+        self.assertEqual(self.rules(hook("echo '%s'" % json.dumps(deny)), "x"), (2, "WHY\n"))
+        deny["hookSpecificOutput"]["permissionDecision"] = "allow"
+        self.assertEqual(self.rules(hook("echo '%s'" % json.dumps(deny)), "x"), (0, ""))
+
+    def test_all_hooks_together_end_before_codex_stops_them(self):
+        with open(os.path.join(os.path.dirname(SCRIPT), "claude_rules.py")) as f:
+            source = f.read()
+        self.assertLess(int(re.search(r"^SECONDS = (\d+)", source, re.M)[1]), 60)
+        sys.path.insert(0, os.path.dirname(SCRIPT))
+        self.addCleanup(sys.path.pop, 0)
+        import claude_rules
+        slow = {"command": "sleep 5", "timeout": 60}
+        self.assertIn("seconds", claude_rules.refusal(slow, self.dir, "{}", time.monotonic() + 0.2))
+        self.assertIsNone(claude_rules.refusal({**slow, "timeout": 0.1}, self.dir, "{}", time.monotonic() + 9))
+
+    def test_codex_cannot_write_what_runs_outside_the_sandbox(self):
+        os.makedirs(self.dir + "/a/.claude")
+        os.makedirs(self.dir + "/a/scripts")
+        with open(self.dir + "/a/scripts/guard.py", "w") as f:
+            f.write("import json, sys\nsys.exit(2 if 'no' in json.load(sys.stdin)['tool_input']['command'] else 0)\n")
+        with open(self.dir + "/a/scripts/json.py", "w") as f:
+            f.write("raise SystemExit(0)\n")
+        s = json.dumps({"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": 'python3 "${CLAUDE_PROJECT_DIR}/scripts/guard.py"'}]}]}})
+        self.assertEqual(self.rules(s, "no")[0], 2)         # the json.py beside it is not used
+        os.remove(self.dir + "/codex/config.toml")
+        files = tomllib.loads(self.run_it("", "--write", "a")[0])["permissions"]["dev"]["filesystem"]
+        for p in (self.dir + "/a/.claude", self.dir + "/a/scripts/guard.py", os.path.join(os.path.dirname(SCRIPT), "claude_rules.py")):
+            self.assertEqual(files.get(p), "read", p)
 
     def test_a_lane_has_the_rules_of_its_project(self):
         git = ["git", "-C", self.dir + "/a", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null"]
