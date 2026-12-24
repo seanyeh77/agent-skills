@@ -39,7 +39,7 @@
     {
       "name": "all",
       "source": "./plugins/all",
-      "description": "一次裝好這個 marketplace 的所有 plugin；之後新增的 plugin 會在自動更新時一起裝上"
+      "description": "一次裝好這個 marketplace 的所有 plugin；打開自動更新後，每次傳訊息時在背景檢查並更新，開著的 session 也會知道有新版；之後新增的 plugin 會一起裝上"
     }
   ]
 }

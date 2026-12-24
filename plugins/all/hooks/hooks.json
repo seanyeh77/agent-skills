@@ -1,0 +1,28 @@
+{
+  "description": "At each message of the user, in the background and at most once a minute on this machine, asks the repository of this marketplace whether it has a newer commit; if so, updates the plugins installed from it, and at a later message names the skills that changed once per session. Only where auto-update is on for this marketplace. Off: AGENT_SKILLS_UPDATE=off",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/update.py\" 2>/dev/null || exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/update.py\" 2>/dev/null || exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
