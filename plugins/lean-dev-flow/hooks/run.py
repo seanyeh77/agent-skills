@@ -5,13 +5,12 @@ changed or added hook works in open sessions without a restart. Only a new event
 
     run.py EVENT < the call as Claude Code sends it
 
-Each hook runs in this process with the same input, as if it were started alone; their answers are merged into one:
-a refusal (deny) carries every refusing hook's reason and the others' reminders, otherwise every
-reminder is kept. Anything unexpected means it says nothing; it never fails."""
+The hook runs in this process with the same input, as if it were started alone. Anything unexpected means it says nothing;
+it never fails."""
 import contextlib, io, json, os, re, runpy, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# event: [(tool names, or for SessionStart the sources, as a regular expression; None for all), hook]
+# event: [(tool names, or for SessionStart the sources, as a regular expression), hook]
 TABLE = {
     "PreToolUse": [("Bash", "wait_guard"), ("SubagentHandback", "handback_guard"), ("Agent", "dispatch_guard")],
     "SessionStart": [("startup|resume|clear", "stale_skill")],
@@ -19,60 +18,21 @@ TABLE = {
 
 
 def wanted(event, call):
+    """The hook for this call, or None. One at most: a second one for the same tool would need their answers merged."""
     what = call.get("source" if event == "SessionStart" else "tool_name") or ""
-    return [hook for match, hook in TABLE.get(event, []) if match is None or re.fullmatch(match, str(what))]
-
-
-def one(hook, data):
-    """The hook's answer as a dict, or None."""
-    out, env, argv = io.StringIO(), dict(os.environ), sys.argv[:]
-    sys.stdin = io.StringIO(data)
-    try:
-        with contextlib.redirect_stdout(out):
-            runpy.run_path(os.path.join(HERE, hook + ".py"), run_name="__main__")
-    except BaseException:   # the hooks end with sys.exit(0)
-        pass
-    finally:   # the next hook starts as if it ran alone
-        sys.stdin, sys.argv = sys.__stdin__, argv
-        if os.environ != env:
-            os.environ.clear()
-            os.environ.update(env)
-    answer = None
-    with contextlib.suppress(ValueError):
-        answer = json.loads(out.getvalue() or "null")
-    return answer if isinstance(answer, dict) else None
-
-
-def merge(event, answers):
-    said = [s for a in answers for s in [(a.get("hookSpecificOutput") or {}).get("additionalContext")] if s]
-    shown = [a["systemMessage"] for a in answers if a.get("systemMessage")]
-    why = [h.get("permissionDecisionReason") or "" for a in answers for h in [a.get("hookSpecificOutput") or {}]
-           if h.get("permissionDecision") == "deny"]
-    out = {}
-    if why:
-        out["hookSpecificOutput"] = {"hookEventName": event, "permissionDecision": "deny",
-                                     "permissionDecisionReason": "\n\n".join(why + said)}
-    elif said:
-        out["hookSpecificOutput"] = {"hookEventName": event, "additionalContext": "\n\n".join(said)}
-    if shown:
-        out["systemMessage"] = "\n".join(shown)
-    return out or None
+    return next((hook for match, hook in TABLE.get(event, []) if re.fullmatch(match, str(what))), None)
 
 
 def main():
-    event, data = sys.argv[1], sys.stdin.read()
-    call = json.loads(data)
-    if not isinstance(call, dict):
-        return
-    sys.path.insert(0, HERE)
-    answers = [a for a in (one(h, data) for h in wanted(event, call)) if a]
-    out = merge(event, answers)
-    if out:
-        sys.stdout = sys.__stdout__
-        print(json.dumps(out, ensure_ascii=False))
+    data = sys.stdin.read()
+    hook = wanted(sys.argv[1], json.loads(data))
+    if hook:
+        sys.path.insert(0, HERE)
+        sys.stdin = io.StringIO(data)
+        runpy.run_path(os.path.join(HERE, hook + ".py"), run_name="__main__")
 
 
 if __name__ == "__main__":
-    with contextlib.suppress(Exception):
+    with contextlib.suppress(Exception, SystemExit):
         main()
     sys.exit(0)

@@ -26,12 +26,6 @@ description: "Use when building or changing software with Claude Code: before de
 - 檢查和審查盡量跟其他工作同時跑，讓穩定不必用時間換。
 - 省 token 的規則只在不影響前兩項時適用，不跳過測試、審查或實際驗證。
 
-## 流程
-
-```
-弄清需求 → 假畫面或介面草稿 → 同意 → 小批實作 → 依風險驗證 → 給使用者試 → 合併
-```
-
 ## 1. 弄清需求
 
 - 誰用、要完成什麼、現在卡在哪。能從程式和文件查到的不要問。沒人需要的不做。
@@ -91,7 +85,7 @@ description: "Use when building or changing software with Claude Code: before de
 
 - 派出前跑 `scripts/lane.sh new --plan <計畫> <基準分支> <名稱>…`（名稱照 task：`task-3-4`），把印出的區塊貼進派工訊息；依賴與工具檢查寫進 `dev.json` 的 `lane_setup`、`lane_probe`。
 - **第 0 步**：平行開工前，一個代理先落地所有套件骨架、依賴、lockfile、公開簽章（空實作）、共用 helper 與 fixture。多分支都會加的清單檔一行一項、設 `merge=union`；決定與待修一件一檔（`acceptance.md`）。每次交回跑 `lane.sh status`，重疊要是空的。
-- 同時跑的程式要有記憶體上限。
+- 吃記憶體的指令（測試、瀏覽器、建置）經過 `scripts/capped.sh`。
 
 **派出與等待**：
 

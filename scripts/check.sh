@@ -14,7 +14,7 @@ limit(){
     slidev-decks) echo 24590 ;;
     pptx-decks) echo 23350 ;;
     motion-canvas) echo 9400 ;;
-    lean-dev-flow) echo 5418 ;;
+    lean-dev-flow) echo 5377 ;;
     teaching-materials-style) echo 6600 ;;
     ui-design-system) echo 12200 ;;
     bash-terminal-progress-ui) echo 10200 ;;
@@ -91,7 +91,7 @@ at_most(){ # COUNT LIMIT WHAT
   elif [ "$1" -gt "$2" ]; then fail "$ldf has $1 $3, the limit is $2: remove before adding"; fi
   sizes+="  lean-dev-flow: $1 of $2 $3"$'\n'
 }
-at_most "$code" 2252 "lines of code"
+at_most "$code" 2235 "lines of code"
 at_most "$hooks" 4 hooks
 at_most "$subs" 5 "lane.sh subcommands"
 for p in plugins/*/; do

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""hooks.json runs run.py of the newest installed version; run.py runs the right hooks and merges their answers."""
-import json, os, shutil, subprocess, sys, tempfile, unittest
+"""hooks.json runs run.py of the newest installed version; run.py runs the right hook."""
+import json, os, re, shutil, subprocess, sys, tempfile, unittest
 os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -136,40 +136,27 @@ class Run(unittest.TestCase):
 
     def test_sources(self):
         self.assertIsNone(self.call("Stop", {"session_id": "s", "last_assistant_message": "x"}))
-        self.assertEqual(run.wanted("SessionStart", {"source": "compact"}), [])
-        self.assertEqual(run.wanted("SessionStart", {"source": "resume"}), ["stale_skill"])
-        self.assertEqual(run.wanted("PreToolUse", {"tool_name": "Bash"}), ["wait_guard"])
+        self.assertIsNone(run.wanted("SessionStart", {"source": "compact"}))
+        self.assertEqual(run.wanted("SessionStart", {"source": "resume"}), "stale_skill")
+        self.assertEqual(run.wanted("PreToolUse", {"tool_name": "Bash"}), "wait_guard")
         for tool in ("Edit", "Write", "NotebookEdit", "Read"):
-            self.assertEqual(run.wanted("PreToolUse", {"tool_name": tool}), [], tool)
-        self.assertEqual(run.wanted("PostToolUse", {"tool_name": "Bash"}), [])
+            self.assertIsNone(run.wanted("PreToolUse", {"tool_name": tool}), tool)
+        self.assertIsNone(run.wanted("PostToolUse", {"tool_name": "Bash"}))
 
-    def test_merge(self):
-        say = lambda s: {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": s}}
-        deny = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "no"}}
-        deny2 = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "also"}}
-        self.assertEqual(run.merge("PreToolUse", [say("a"), deny, deny2])["hookSpecificOutput"],
-                         {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "no\n\nalso\n\na"})
-        self.assertEqual(run.merge("PreToolUse", [say("a"), {"systemMessage": "m"}, say("b")]),
-                         {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "a\n\nb"}, "systemMessage": "m"})
-        self.assertIsNone(run.merge("PreToolUse", []))
-        self.assertEqual(run.merge("PreToolUse", [{"systemMessage": "m"}, deny])["systemMessage"], "m")
+    def test_at_most_one_hook_for_a_call(self):
+        # wanted() takes the first: a second one for the same tool would never run
+        for event, names in (("PreToolUse", ("Bash", "Agent", "SubagentHandback")), ("SessionStart", ("startup", "resume", "clear"))):
+            for name in names:
+                self.assertEqual(sum(bool(re.fullmatch(match, name)) for match, _ in run.TABLE[event]), 1, name)
 
-    def test_each_hook_starts_as_if_alone(self):
+    def test_a_hook_that_breaks_is_silent(self):
         with tempfile.TemporaryDirectory() as d:
-            with open(os.path.join(d, "spoil.py"), "w") as f:
-                f.write("import os, sys\nsys.stdin.read()\nos.environ['SPOILED'] = '1'\nos.environ.pop('KEEP')\n"
-                        "sys.argv.append('x')\nsys.stdin = None\nsys.exit(3)\n")
-            with open(os.path.join(d, "look.py"), "w") as f:
-                f.write("import json, os, sys\nprint(json.dumps({'systemMessage': '%s %s %s %d' % (sys.stdin.read(), "
-                        "os.environ.get('SPOILED', '-'), os.environ.get('KEEP'), len(sys.argv))}))\n")
-            here, os.environ["KEEP"], argv = run.HERE, "k", sys.argv[:]
-            try:
-                run.HERE = d
-                self.assertIsNone(run.one("spoil", "{}"))
-                self.assertEqual(run.one("look", "{}"), {"systemMessage": "{} - k %d" % len(argv)})
-            finally:
-                run.HERE, sys.argv = here, argv
-                os.environ.pop("KEEP", None)
+            shutil.copy(os.path.join(HERE, "run.py"), d)
+            for text in ("this is no python", "raise ValueError", "import sys; sys.exit(3)"):
+                with open(os.path.join(d, "wait_guard.py"), "w") as f:
+                    f.write(text)
+                r = subprocess.run([sys.executable, os.path.join(d, "run.py"), "PreToolUse"], input='{"tool_name": "Bash"}', capture_output=True, text=True)
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""), text)
 
     def test_bad_input(self):
         r = subprocess.run([sys.executable, os.path.join(HERE, "run.py"), "PreToolUse"], input="[", capture_output=True, text=True)

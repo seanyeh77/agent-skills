@@ -57,8 +57,6 @@ def once(session, what):
 
 
 def main():
-    if os.environ.get("LEAN_DEV_FLOW_DISPATCH", "").strip().lower() in ("off", "0", "false", "no"):
-        return
     call = json.load(sys.stdin)
     if call.get("agent_id") or call.get("tool_name") != "Agent":
         return
@@ -98,4 +96,4 @@ def main():
 
 if __name__ == "__main__":
     import hook_log   # next to this file: runs main, counts what the hook did, exits 0
-    hook_log.run("dispatch_guard", main)
+    hook_log.run("dispatch_guard", main, "LEAN_DEV_FLOW_DISPATCH")

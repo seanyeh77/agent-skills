@@ -96,8 +96,6 @@ def problems(role, text):
 
 
 def main():
-    if os.environ.get("LEAN_DEV_FLOW_HANDBACK", "").strip().lower() in ("off", "0", "false", "no"):
-        return
     call = json.load(sys.stdin)
     kind = call.get("agent_type")
     if call.get("tool_name") != "SubagentHandback" or not isinstance(kind, str) or not kind.startswith("lean-dev-flow:"):
@@ -123,4 +121,4 @@ def main():
 
 if __name__ == "__main__":
     import hook_log   # next to this file: runs main, counts what the hook did, exits 0
-    hook_log.run("handback_guard", main)
+    hook_log.run("handback_guard", main, "LEAN_DEV_FLOW_HANDBACK")

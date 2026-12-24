@@ -7,11 +7,12 @@ writes elsewhere. Anything unexpected means no line; the hook's own answer alway
 import contextlib, datetime, io, json, os, re, sys
 
 MAX = 1_000_000   # bytes; past this it becomes NAME.old, and the .old before it is gone
+OFF = ("off", "0", "false", "no")
 
 
 def path():
     where = os.environ.get("LEAN_DEV_FLOW_LOG", "").strip()
-    if where.lower() in ("off", "0", "false", "no") or (where and not os.path.isabs(where)):
+    if where.lower() in OFF or (where and not os.path.isabs(where)):
         return None   # a relative path would write into the user's project
     return where or os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"),
                                  "lean-dev-flow-hooks.log")
@@ -37,13 +38,14 @@ def note(hook, what, session):
         f.write(line)
 
 
-def run(hook, main):
-    """Call main() with the same stdin, pass its output through, log what it did. Exits 0."""
+def run(hook, main, switch):
+    """Call main() with the same stdin unless the variable called switch is off, pass its output through, log what it did. Exits 0."""
     data = sys.stdin.read()
     sys.stdin = io.StringIO(data)
     out = io.StringIO()
     with contextlib.suppress(Exception), contextlib.redirect_stdout(out):
-        main()
+        if os.environ.get(switch, "").strip().lower() not in OFF:
+            main()
     text = out.getvalue()
     print(text, end="", flush=True)
     with contextlib.suppress(Exception):   # also when it said nothing, which is no JSON

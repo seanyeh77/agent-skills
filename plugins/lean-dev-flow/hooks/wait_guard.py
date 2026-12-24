@@ -20,8 +20,6 @@ USE = ("改用這份 skill 的 `scripts/bg.sh run 名稱 指令…` 啟動，再
 
 
 def main():
-    if os.environ.get("LEAN_DEV_FLOW_WAIT", "").strip().lower() in ("off", "0", "false", "no"):
-        return
     call = json.load(sys.stdin)
     command = ((call.get("tool_input") or {}).get("command") or "").strip()
     if call.get("tool_name") != "Bash" or "--pid" in command:
@@ -34,4 +32,4 @@ def main():
 
 if __name__ == "__main__":
     import hook_log   # next to this file: runs main, counts what the hook did, exits 0
-    hook_log.run("wait_guard", main)
+    hook_log.run("wait_guard", main, "LEAN_DEV_FLOW_WAIT")
