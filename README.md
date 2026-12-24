@@ -100,7 +100,7 @@ codex plugin add notify-when-needed@seanyeh77-skills
 
    - Codex 會讀專案的 `CLAUDE.md`，不用另外複製成 `AGENTS.md`。
    - `git commit` 和 `lane.sh` 在它的沙箱裡能用；`.git/hooks`、`.git/config`、`.claude/` 和 git hook 連結到的檔仍然不能寫。lane 改到這些檔時，由你在沙箱外合併。這擋得住意外，擋不住刻意的攻擊：寫得進 `.git` 就仍有辦法讓你在沙箱外跑的 git 執行指令。
-   - 這些專案的 `.claude/` 裡擋指令的 hook 和禁止規則，加上 `~/.claude` 裡的，在 Codex 也會擋。這些 hook 在唯讀、不能連網的沙箱裡跑，會寫檔的 hook 會失敗（規則還是只有一份；`scripts/claude_rules.py` 會複製到 `~/.codex/`，更新這個 repo 後再跑一次設定）。Codex 會問你一次要不要信任它；**沒信任之前不會擋**。不適用的規則會列出來。
+   - 這些專案的 `.claude/` 裡擋指令的 hook 和禁止規則，加上 `~/.claude` 裡的，在 Codex 也會擋。這些 hook 在唯讀、不能連網的沙箱裡跑，所以會寫檔的 hook 會失敗，失敗就擋下指令（規則還是只有一份；`scripts/claude_rules.py` 會複製到 `~/.codex/`，更新這個 repo 後再跑一次設定）。Codex 會問你一次要不要信任它；**沒信任之前不會擋**。不適用的規則會列出來。
    - 狀態列顯示 5 小時和一週的用量還剩多少（你沒設過狀態列才加）。
    - 測試要開 port 或連外網時加 `--network`。
 3. 要有記憶體上限，就讓整個 Codex 在上限裡跑（主機記憶體的一半；超過時只結束裡面的程式；要用 D-Bus 的指令如 `systemctl --user` 在裡面不能用）。在 `~/.bashrc` 加上，路徑換成你的 clone：

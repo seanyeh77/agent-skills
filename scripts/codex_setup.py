@@ -33,10 +33,10 @@ def git_folder(project):
 def linked(git, project):
     """the files of the project that git runs as hooks: Codex could write them, and the user's git runs them outside the sandbox"""
     path = subprocess.run(["git", "-C", project, "rev-parse", "--path-format=absolute", "--git-path", "hooks"], capture_output=True, text=True).stdout.strip()
-    found = [path] if path and not path.startswith(git + os.sep) else []
+    found = [os.path.realpath(path)] if path and path != git + "/hooks" else []
     for folder in {path, git + "/hooks"}:
-        found += [os.path.realpath(e) for e in os.scandir(folder) if e.is_symlink()] if os.path.isdir(folder) else []
-    return sorted(p for p in set(found) if p.startswith(project + os.sep) and os.path.exists(p))
+        found += [os.path.realpath(e) for e in os.scandir(folder) if e.is_symlink() and e.is_file()] if os.path.isdir(folder) else []
+    return sorted(p for p in set(found) if p.startswith(project + os.sep))
 
 
 def plan(text, folders, lanes, network, keep=()):
@@ -125,8 +125,9 @@ def write(path, text):
     os.makedirs(path.parent, exist_ok=True)
     if path.exists():
         mode = path.stat().st_mode & 0o7777
-        if not os.path.exists(str(path) + ".before-codex-setup"):
-            shutil.copy2(path, str(path) + ".before-codex-setup")
+    before = str(path) + ".before-codex-setup"
+    if path.name != "claude_rules.py" and not os.path.exists(before):
+        shutil.copy2(path, before) if path.exists() else open(before, "w").close()
     tmp = "%s.%d" % (path, os.getpid())
     with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8", newline="") as f:
         f.write(text)
@@ -146,10 +147,14 @@ def main():
     projects = [os.path.dirname(g) if os.path.basename(g) == ".git" else os.path.realpath(p) for g, p in zip(git, a.project)]
     try:
         had = (home / "hooks.json").read_text(encoding="utf-8") if (home / "hooks.json").exists() else ""
-        projects += [p for p in named(had) if p not in projects and os.path.isdir(p)]
+        more = [p for p in named(had) if p not in projects]
+        for p in [p for p in more if not claude_rules.git_folder(p)]:
+            print("%s was named before and is no repository any more: left out" % p)
+            more.remove(p)
+        projects += more
     except (ValueError, TypeError, AttributeError, KeyError) as e:
         sys.exit("%s left alone, nothing was written: %s" % (home / "hooks.json", e))
-    keep = [x for p in projects for x in [p + "/.claude"] + linked(git_folder(p), p)]
+    keep = [x for p in projects for x in [os.path.realpath(p + "/.claude")] + linked(git_folder(p), p)]
     changes = []
     rules = SOURCE.read_text(encoding="utf-8")
     for name, new in (("config.toml", lambda old: plan(old, git, lanes, a.network, keep)), ("claude_rules.py", lambda old: rules),
@@ -181,8 +186,10 @@ def main():
     print("""Before you say yes:
   - the profile holds for every project, not only these: all lanes under %s can be written
   - Codex can change the whole git history of these projects (.git), but not .git/hooks and .git/config.
-    That stops accidents, not an attack: who can write .git can still make a git that you run outside the sandbox run a command
-  - the hooks in .claude/ run in a sandbox that can only read: one that writes a file or needs the network fails""" % lanes)
+    That stops accidents, not an attack: who can write .git can still make a git that you run outside the sandbox run a command,
+    and so can who writes a script of the project that you or a git hook run
+  - the hooks in .claude/ run in a sandbox that can only read: one that writes a file or needs the network
+    fails, and then the command is refused. Codex can still change the script of a hook and so switch that rule off""" % lanes)
     if a.network:
         print("  - commands can reach the internet without asking, so also send away what they can read")
     else:
@@ -190,7 +197,8 @@ def main():
     if not a.write:
         print("Nothing was written. To add it: the same command with --write")
         return
-    os.makedirs(lanes, exist_ok=True)
+    for folder in [lanes] + [p for p in keep if not os.path.exists(p)]:      # else the sandbox puts an empty file there, and git add takes it
+        os.makedirs(folder, exist_ok=True)
     for path, _, new in changes[::-1]:       # the rules first: never a wider sandbox without them
         write(path, new)
         print("wrote %s" % path)
