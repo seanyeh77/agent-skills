@@ -1,6 +1,6 @@
 ---
 name: pptx-decks
-description: SeanYeh's house style for PowerPoint (.pptx) decks: use whenever he asks for a PowerPoint or .pptx file, or a briefing built from product screenshots (截圖做成簡報、PPT), and to change or check one. Use it together with the generic pptx skill: that one handles the file, this one the content, look, animation and checks.
+description: "SeanYeh's house style for PowerPoint (.pptx) decks: use whenever he asks for a PowerPoint or .pptx file, or a briefing built from product screenshots (截圖做成簡報、PPT), and to change or check one. Use it together with the generic pptx skill: that one handles the file, this one the content, look, animation and checks."
 ---
 
 # PowerPoint decks (pptx)

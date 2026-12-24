@@ -1,6 +1,6 @@
 ---
 name: slidev-decks
-description: SeanYeh's house style for Slidev slide decks: use for any talk, lecture, workshop, report or proposal deck (簡報、投影片) unless a .pptx is asked for, and to change, review, check or publish an existing Slidev deck. Covers planning, layout, animation, the deck scaffold and the slide checker.
+description: "SeanYeh's house style for Slidev slide decks: use for any talk, lecture, workshop, report or proposal deck (簡報、投影片) unless a .pptx is asked for, and to change, review, check or publish an existing Slidev deck. Covers planning, layout, animation, the deck scaffold and the slide checker."
 ---
 
 # Slidev decks (Textbook theme)

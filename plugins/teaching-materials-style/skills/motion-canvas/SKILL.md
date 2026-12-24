@@ -1,6 +1,6 @@
 ---
 name: motion-canvas
-description: SeanYeh's house style and template for Motion Canvas animations: use when the point is something moving (a job travelling between machines, packets crossing hops, a schedule filling up; 動畫), as a standalone web page or embedded in a Slidev deck. Includes the project template, the deck component and the checker.
+description: "SeanYeh's house style and template for Motion Canvas animations: use when the point is something moving (a job travelling between machines, packets crossing hops, a schedule filling up; 動畫), as a standalone web page or embedded in a Slidev deck. Includes the project template, the deck component and the checker."
 ---
 
 # Motion Canvas animations

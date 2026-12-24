@@ -61,25 +61,53 @@ cck trigger install --plugins-from seanyeh77-skills   # 查看用 cck trigger st
 - Desktop：在 plugin 設定加入 marketplace，指向 `seanyeh77/agent-skills`。
 - 網頁版：把 `plugins/<plugin>/skills/<skill>/` 這個資料夾壓成 zip 上傳，一個 skill 一個 zip。
 
+## 安裝（Codex）
+
+```bash
+codex plugin marketplace add seanyeh77/agent-skills
+codex plugin add lean-dev-flow@seanyeh77-skills        # 每個外掛各裝一次
+codex plugin add teaching-materials-style@seanyeh77-skills
+codex plugin add ui-design-system@seanyeh77-skills
+codex plugin add bash-terminal-progress-ui@seanyeh77-skills
+codex plugin add google-calendar-schedule-entry@seanyeh77-skills
+```
+
+裝好後開新的對話。更新：`codex plugin marketplace upgrade seanyeh77-skills`，再對要更新的外掛跑一次 `codex plugin add`。用 codex-cli 0.180.0 測過安裝和 skill 有沒有出現；整套開發流程還沒有在 Codex 裡實際做過一段工作。
+
+- 沒有 `all` 和 `notify-when-needed`：它們只有 Claude Code 的 hook，會改它的設定或呼叫它。
+- `lean-dev-flow` 的 hook 要你在 Codex 裡看過並信任才會跑；在 Codex 裡只有「擋下不會結束的等法」有作用。它的代理、沙箱設定和其他差別寫在 [`other-agents.md`](plugins/lean-dev-flow/skills/lean-dev-flow/references/other-agents.md)：**預設的沙箱擋住 `git commit` 和 `lane.sh`，要先照它設定**。
+
 ## 其他 agent 工具
 
-skill 本體是 `plugins/<plugin>/skills/<skill>/` 這個資料夾，支援 SKILL.md 的工具都能直接用。clone 之後把資料夾 symlink 到該工具讀 skills 的目錄即可，例如：
+skill 本體是 `plugins/<plugin>/skills/<skill>/` 這個資料夾，照開放的 [Agent Skills](https://agentskills.io/specification) 格式。用 [`skills`](https://github.com/vercel-labs/skills) 安裝程式：
+
+```bash
+npx skills add seanyeh77/agent-skills --list                          # 有哪些
+npx skills add seanyeh77/agent-skills -g --skill slidev-decks         # 裝一個，會問要裝到哪些工具
+npx skills update -g                                                  # 更新
+```
+
+它只裝 skill 資料夾，沒有 `lean-dev-flow` 的代理定義和 hook。想要完整的一份，或不用安裝程式，就 clone 再連結：
 
 ```bash
 git clone https://github.com/seanyeh77/agent-skills.git ~/agent-skills
-ln -s ~/agent-skills/plugins/<plugin>/skills/<skill> <工具的 skills 目錄>/<skill>
+mkdir -p ~/.agents/skills
+ln -s ~/agent-skills/plugins/<plugin>/skills/<skill> ~/.agents/skills/<skill>
 ```
+
+`~/.agents/skills` 是共用的位置，Codex、Gemini CLI、OpenCode 和 GitHub Copilot 的文件都列了它（2026-12 查的）；別的工具看它自己的文件。Codex 已經裝了外掛就不要再連結，同一個 skill 會出現兩次。更新用 `git -C ~/agent-skills pull`。
 
 ## 結構
 
 ```
-.claude-plugin/marketplace.json        marketplace 清單
+.claude-plugin/marketplace.json        marketplace 清單（Claude Code）
+.agents/plugins/marketplace.json       給 Codex 的清單：少了只適用 Claude Code 的 plugin
 plugins/<plugin>/.claude-plugin/plugin.json
 plugins/<plugin>/skills/<skill>/SKILL.md  skill 本體
 plugins/<plugin>/shared/*.md           多個 skill 共用的文字，由 scripts/sync_shared.py 寫進各個 SKILL.md
 ```
 
-新增 skill：照同樣結構新增 `plugins/<plugin>/`，在 `marketplace.json` 的 `plugins` 加一筆，也加進 `plugins/all` 的 `dependencies` 並升它的版本，然後跑：
+新增 skill：照同樣結構新增 `plugins/<plugin>/`，在 `marketplace.json` 的 `plugins` 加一筆，也加進 `plugins/all` 的 `dependencies` 並升它的版本，再加進 `.agents/plugins/marketplace.json`，然後跑：
 
 ```bash
 scripts/check.sh   # 格式、字數上限、hook 測試、版本號

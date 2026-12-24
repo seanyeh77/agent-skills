@@ -14,7 +14,7 @@ limit(){
     slidev-decks) echo 24590 ;;
     pptx-decks) echo 23350 ;;
     motion-canvas) echo 9400 ;;
-    lean-dev-flow) echo 5377 ;;
+    lean-dev-flow) echo 5418 ;;
     teaching-materials-style) echo 6600 ;;
     ui-design-system) echo 12200 ;;
     bash-terminal-progress-ui) echo 10200 ;;
@@ -107,6 +107,8 @@ for p in sorted(pathlib.Path("plugins").glob("*/.claude-plugin/plugin.json")):
     if n != "all" and n not in names: print(n)') || fail "could not read the dependencies of plugins/all"
 [ -z "$missing" ] || fail "not in the dependencies of plugins/all (add it, then raise its version): $missing"
 python3 scripts/sync_shared.py --check || fail "shared text (see above)"
+
+r=$(python3 scripts/check_other_agents.py) || fail "$r"
 
 # A rule marked 試行 (on trial) carries a date to decide by, and fails once that date passed.
 r=$(python3 -c '

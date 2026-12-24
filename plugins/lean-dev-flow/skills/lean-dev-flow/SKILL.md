@@ -1,6 +1,6 @@
 ---
 name: "lean-dev-flow"
-description: "Use when building or changing software with Claude Code: before designing a feature or screen, before briefing or coordinating implementer and reviewer agents, before writing tests or browser checks, when writing or rebuilding a README or project docs, when a session or agent grows long, and when rework or review rounds keep repeating. Whole flow from understanding the need to the user trying it."
+description: "Use when building or changing software: before designing a feature or screen, before briefing or coordinating implementer and reviewer agents, before writing tests or browser checks, when writing or rebuilding a README or project docs, when a session or agent grows long, and when rework or review rounds keep repeating. Whole flow from understanding the need to the user trying it."
 ---
 
 # 精簡開發流程
@@ -16,6 +16,7 @@ description: "Use when building or changing software with Claude Code: before de
 | `commits.md` | 寫 commit（一律英文） |
 | `faster-checks.md` | 檢查太慢，或改執行腳本時 |
 | `smoke.md` | 寫或改起真服務的檢查 |
+| `other-agents.md` | 在 Claude Code 以外的工具（Codex 等）裡，開始前 |
 | `acceptance.md` | 請使用者同意設計、寫驗收題目、派設計審查時 |
 
 ## 取捨順序
