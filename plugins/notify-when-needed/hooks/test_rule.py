@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """python3 test_rule.py: the hook as Claude Code calls it, on a settings folder of its own."""
-import json, os, shutil, subprocess, tempfile, tomllib, unittest
+import importlib.util, json, os, shutil, subprocess, tempfile, tomllib, unittest, unittest.mock
 
 HOOKS = os.path.dirname(os.path.abspath(__file__))
 KEYS = ["agentPushNotifEnabled", "inputNeededNotifEnabled", "remoteControlAtStartup"]
@@ -79,14 +79,14 @@ class Codex(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir, True)
         self.path = self.dir + "/config.toml"
 
-    def fake_tmux(self, says="ghostty 1.4.0 on on"):
+    def fake_tmux(self, says="ghostty 1.4.0 1 on"):
         """a PATH with a tmux that answers this"""
         with open(self.dir + "/tmux", "w") as f:
             f.write("#!/bin/sh\necho '%s'\n" % says)
         os.chmod(self.dir + "/tmux", 0o755)
         return self.dir + ":" + os.environ["PATH"]
 
-    def config(self, text, tmux="ghostty 1.4.0 on on", **env):
+    def config(self, text, tmux="ghostty 1.4.0 1 on", **env):
         """what is in config.toml after the hook ran on text (None: no file), and what the hook said"""
         if text is not None:
             with open(self.path, "w") as f:
@@ -126,7 +126,7 @@ class Codex(unittest.TestCase):
             self.assertEqual(self.config(text), (text, ""), text)
 
     def test_only_where_the_text_arrives(self):
-        for tmux in ("ghostty 1.4.0 on off", "ghostty 1.4.0 off on", "xterm 390 on on", " on on", ""):
+        for tmux in ("ghostty 1.4.0 1 off", "ghostty 1.4.0 0 on", "xterm 390 1 on", " 1 on", ""):
             self.assertEqual(self.config("", tmux), ("", ""), tmux)
         self.assertEqual(self.config("", TMUX=""), ("", ""))
         for off in ("NOTIFY_WHEN_NEEDED", "NOTIFY_WHEN_NEEDED_SETTINGS"):
@@ -142,6 +142,17 @@ class Codex(unittest.TestCase):
             self.assertIn(self.LINE.encode(), got)
             self.assertEqual(got.count(b"\n"), got.count(b"\r\n"))
             self.assertEqual([x for x in text.splitlines() if x not in got.splitlines()], [])
+
+    def test_nobody_else_reads_a_new_file_or_the_one_being_written(self):
+        self.config(None)
+        self.assertEqual(os.stat(self.path).st_mode & 0o7777, 0o600)
+        spec = importlib.util.spec_from_file_location("rule", HOOKS + "/rule.py")
+        rule = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rule)
+        seen = []
+        with unittest.mock.patch.object(rule.os, "chmod", lambda p, mode: seen.append(os.stat(p).st_mode & 0o7777)):
+            self.assertTrue(rule.write(self.path, "x"))
+        self.assertEqual(seen, [0o600])
 
     def test_the_mode_stays(self):
         for text in ("", 'model = "x"\n'):
