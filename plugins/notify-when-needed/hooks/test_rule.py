@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """python3 test_rule.py: the hook as Claude Code calls it, on a settings folder of its own."""
-import json, os, shutil, subprocess, tempfile, unittest
+import json, os, shutil, subprocess, tempfile, tomllib, unittest
 
 HOOKS = os.path.dirname(os.path.abspath(__file__))
 KEYS = ["agentPushNotifEnabled", "inputNeededNotifEnabled", "remoteControlAtStartup"]
@@ -69,6 +69,68 @@ class Rule(unittest.TestCase):
         with open(os.path.join(HOOKS, "hooks.json")) as f:
             matcher = json.load(f)["hooks"]["SessionStart"][0]["matcher"]
         self.assertEqual(set(matcher.split("|")), {"startup", "resume", "clear", "compact"})
+
+
+class Codex(unittest.TestCase):
+    LINE = 'notification_method = "osc9"'
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.path = self.dir + "/config.toml"
+
+    def config(self, text, tmux="ghostty 1.4.0 on", **env):
+        """what is in config.toml after the hook ran on text (None: no file), and what the hook said"""
+        if text is not None:
+            with open(self.path, "w") as f:
+                f.write(text)
+        with open(self.dir + "/tmux", "w") as f:
+            f.write("#!/bin/sh\necho '%s'\n" % tmux)
+        os.chmod(self.dir + "/tmux", 0o755)
+        with open(os.path.join(HOOKS, "hooks.json")) as f:
+            command = json.load(f)["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        root, e = os.path.dirname(HOOKS), {k: v for k, v in os.environ.items() if not k.startswith("NOTIFY_WHEN_NEEDED")}
+        e.update(PLUGIN_ROOT=root, CLAUDE_PLUGIN_ROOT=root, CODEX_HOME=self.dir, CLAUDE_CONFIG_DIR=self.dir + "/claude", TMUX="x",
+                 PATH=self.dir + ":" + os.environ["PATH"])
+        r = subprocess.run(["sh", "-c", command], input="{}", capture_output=True, text=True, env={**e, **env}, timeout=10)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertFalse(os.path.exists(self.dir + "/claude"))                  # the settings of Claude Code are not touched
+        self.assertNotIn("PushNotification", r.stdout)
+        if not os.path.exists(self.path):
+            return None, r.stdout
+        with open(self.path) as f:
+            return f.read(), r.stdout
+
+    def test_sets_it_once_and_changes_nothing_else(self):
+        for text in (None, "", 'model = "x"', 'model = "x"\n\n[tui]\ntheme = "a" # [tui]\n\n[projects."/a"]\ntrust_level = "trusted"\n',
+                     '[tui.keymap]\na = "b"\n', "[tui]  # mine\n"):
+            if os.path.exists(self.path):
+                os.remove(self.path)
+            got, said = self.config(text)
+            old, new = tomllib.loads(text or ""), tomllib.loads(got)
+            self.assertEqual(new["tui"].pop("notification_method"), "osc9", text)
+            self.assertEqual({k: v for k, v in new.items() if v}, {k: v for k, v in old.items() if v}, text)
+            for line in (text or "").splitlines():
+                self.assertIn(line, got.splitlines())
+            self.assertIn("osc9", said)
+            self.assertEqual(self.config(got), (got, ""))                       # the next time: nothing to do, nothing to tell
+
+    def test_leaves_alone_what_the_user_set_or_it_does_not_know(self):
+        for text in ('[tui]\nnotification_method = "bel"\n', "[tui]\nnotifications = false\n", '[tui]\nnotification_condition = "always"\n',
+                     'tui = { theme = "a" }\n', 'tui.theme = "a"\n', "[tui\n"):
+            self.assertEqual(self.config(text), (text, ""), text)
+
+    def test_only_where_the_text_arrives(self):
+        for tmux in ("ghostty 1.4.0 off", "xterm 390 on", " on", ""):
+            self.assertEqual(self.config("", tmux), ("", ""), tmux)
+        self.assertEqual(self.config("", TMUX=""), ("", ""))
+        for off in ("NOTIFY_WHEN_NEEDED", "NOTIFY_WHEN_NEEDED_SETTINGS"):
+            self.assertEqual(self.config("", **{off: "off"}), ("", ""))
+
+    def test_a_link_stays_a_link(self):
+        os.symlink("real.toml", self.path)
+        self.assertIn(self.LINE, self.config("")[0])
+        self.assertTrue(os.path.islink(self.path))
 
 
 if __name__ == "__main__":

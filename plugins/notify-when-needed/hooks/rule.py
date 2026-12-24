@@ -8,9 +8,14 @@ So the push for "done" is Claude's own call (PushNotification, "Push when Claude
 
 A plugin cannot ship settings, so this writes them into the user's settings.json: each of
 SETTINGS that the user never set is turned on; one they set, on or off, is left alone. When it
-turns one on, Claude says so once. Reads nothing of the conversation."""
+turns one on, Claude says so once. Reads nothing of the conversation.
+
+In Codex it only sets up what Codex has itself: a notification when a turn ends and its window is not looked at. Inside tmux
+that is a bell without text, so there, in a terminal that shows the text, notification_method is set to osc9."""
 import json
 import os
+import re
+import subprocess
 
 # key -> what Claude tells the user it does
 SETTINGS = {
@@ -33,6 +38,58 @@ TURNED_ON = """
 notify-when-needed 外掛剛在 {path} 打開了使用者從沒設過的設定：{what}。在這個 session 的第一則回覆裡用一兩句話告訴他：打開了哪些；遠端連線從下一個 session 起才生效，之後同一個帳號的手機和網頁都能連進這台電腦的每個 session；不要的話在 /config 關掉（關掉後不會再被打開），或設環境變數 NOTIFY_WHEN_NEEDED_SETTINGS=off。只說這一次。"""
 
 
+CODEX_LINE = 'notification_method = "osc9"  # notify-when-needed: a notification with text; the default inside tmux is a bell\n'
+CODEX_SAID = """notify-when-needed 外掛剛在 {path} 加了一行 [tui] notification_method = "osc9"。在這個對話的第一則回覆裡用一句話告訴使用者：從下一個 Codex 對話起，一輪結束而他沒看著視窗時，會有帶文字的桌面通知（原本在 tmux 裡只響鈴）；不要的話把那一行改成 "bel"，之後不會再改。只說這一次。"""
+
+
+def write(path, text, old):
+    """Replace the file in one step, keeping its mode; a link stays a link. False when it cannot be written."""
+    path = os.path.realpath(path)
+    tmp = "%s.notify-when-needed.%d" % (path, os.getpid())
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        if old:
+            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return False
+
+
+def codex(path):
+    """Set notification_method in the config.toml of Codex, unless the user set anything about notifications. True when it did."""
+    import tomllib      # Python 3.11: without it the hook says nothing
+    if not os.environ.get("TMUX"):
+        return False    # Codex itself picks a notification with text where the terminal has one
+    now = subprocess.run(["tmux", "display-message", "-p", "#{client_termtype} #{allow-passthrough}"], capture_output=True, text=True, timeout=3).stdout
+    if not re.match(r"(?i)(ghostty|iterm|wezterm|kitty).* (on|all)$", now.strip()):
+        return False    # the text would be lost, and the bell with it
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            text = f.read()
+    except FileNotFoundError:
+        text = ""
+    want = tomllib.loads(text)
+    tui = want.setdefault("tui", {})
+    if any(k.startswith("notification") for k in tui):
+        return False
+    tui["notification_method"] = "osc9"
+    new, n = re.subn(r"(?m)^\[tui\][ \t]*(#.*)?\n", lambda m: m[0] + CODEX_LINE, text, count=1)
+    if not n:
+        new = text + ("" if not text or text.endswith("\n") else "\n") + ("\n" if text else "") + "[tui]\n" + CODEX_LINE
+    try:
+        same = tomllib.loads(new) == want       # nothing else changed; a form this does not know is left alone
+    except tomllib.TOMLDecodeError:
+        same = False
+    return same and write(path, new, text)
+
+
 def turn_on(path):
     """Turn on the SETTINGS the user never set. Returns the ones turned on; leaves a file it cannot read alone."""
     try:
@@ -53,28 +110,19 @@ def turn_on(path):
         return []
     for k in added:
         settings[k] = True
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = "%s.notify-when-needed.%d" % (path, os.getpid())
-    try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write(json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
-        if text:
-            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
-        os.replace(tmp, path)
-    except OSError:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        return []
-    return added
+    return added if write(path, json.dumps(settings, indent=2, ensure_ascii=False) + "\n", text) else []
 
 
 def main():
     if os.environ.get("NOTIFY_WHEN_NEEDED", "").lower() == "off":
         return
-    said = RULE
-    if os.environ.get("NOTIFY_WHEN_NEEDED_SETTINGS", "").lower() != "off":
+    said, settings = RULE, os.environ.get("NOTIFY_WHEN_NEEDED_SETTINGS", "").lower() != "off"
+    if os.environ.get("PLUGIN_ROOT", "-") == os.environ.get("CLAUDE_PLUGIN_ROOT"):       # only Codex sets both
+        path = os.path.join(os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex"), "config.toml")
+        if not settings or not codex(path):
+            return
+        said = CODEX_SAID.format(path=path)
+    elif settings:
         home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
         path = os.path.join(home, "settings.json")
         added = turn_on(path)
