@@ -1514,6 +1514,10 @@ class Lane(unittest.TestCase):
         self.sh('bash "$LANE" new --plan plan.md integ task-1', cwd=self.top + "/integ")
         self.sh('bash "$LANE" new --plan plan.md main task-2')
         self.assertEqual(self.now().keys(), {"task-3"})
+        self.sh("git worktree add -q -b inside 'in/c++ (x)'")                             # in the checkout itself, and its name is no pattern
+        self.sh('bash "$LANE" new --plan plan.md inside task-3', cwd=self.repo + "/in/c++ (x)")
+        self.assertEqual(self.now(), {})
+        self.assertIn("計畫裡現在沒有能開的", self.sh('bash "$LANE" status'))
 
     def test_the_same_plan_by_any_path_and_a_plan_that_is_not_there(self):
         self.plan(("a.x", "none"), ("b.x", "none"))
@@ -1571,9 +1575,9 @@ class Lane(unittest.TestCase):
         self.assertEqual(len(self.now()), 3)                                             # it only waits for the merge
         self.sh(": > '%s/high'" % os.path.dirname(b["report"]))
         self.assertEqual(len(self.now()), 2)                                             # high risk, and no line 放錯
-        for planted, n in (("1/1", 2), ("3/3", 3)):
+        for planted, n in (("放錯 1/1", 2), ("\n放錯 3/3", 2), ("放錯 3/3", 3)):             # too few; not in line 4
             self.says_review(b, (0, 0))
-            self.sh("echo '放錯 %s' >> '%s/review-%s.md'" % (planted, os.path.dirname(b["report"]), self.at("task-2")))
+            self.sh("echo '%s' >> '%s/review-%s.md'" % (planted, os.path.dirname(b["report"]), self.at("task-2")))
             self.assertEqual(len(self.now()), n, planted)
         self.sh("rm '%s/high'" % os.path.dirname(b["report"]))
         self.new("main other")
