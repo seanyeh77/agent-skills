@@ -273,7 +273,7 @@ def beside(paths, root, branch, places, lanes, touched, most):
                 found.add(lane)
                 todo += [t for n in mine[lane] for t in waits.get(n, ())]
         return found
-    at, can, stay, begun = {t["name"]: t for t in items}, [], [], []
+    at, can, stay = {t["name"]: t for t in items}, [], []
     room = places - sum(n not in passed and not read(n, "waiting") for n in lanes)
     for group in cut(items, waits, done | set(owner), most):
         need, below, files = set().union(*(waits[t] for t in group)) - set(group) - done, under(group), [f for t in group for f in at[t]["files"]]
@@ -284,11 +284,10 @@ def beside(paths, root, branch, places, lanes, touched, most):
                else "等這幾段送審：" + "、".join(sorted(late)) if (late := [n for n in below if not seen[n] and not os.path.exists("%s/%s/handed" % (root, n))])
                else "等其中一段的審查：" + "、".join(sorted(n for n in below if not seen[n])) if sum(not seen[n] for n in below) > 1
                else "等 %s 先合併一段" % "、".join(sorted(below)) if not base else "和 %s 改同一個檔" % "、".join(others) if others
-               else "和上面的改同一個檔" if overlap(files, begun) else "" if len(can) < room else "等位子")
+               else "" if len(can) < room else "等位子")
         if why:
             stay.append("  %s：%s" % (", ".join(group), why))
             continue
-        begun += files
         prefix = re.sub(r"[^A-Za-z0-9]+", "-", at[group[0]]["plan"]).strip("-") + "-" if len(labels) > 1 else ""
         command = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "lane.sh"), "new", "--plan", at[group[0]]["path"], base, prefix.lstrip("-") + "task-" + "-".join(re.split(r"[ #]", t)[-1] for t in group)]
         can.append("  %s\n    %s" % ("; ".join(at[t]["body"].splitlines()[0].lstrip("# ") for t in group), " ".join(map(shlex.quote, command))))
