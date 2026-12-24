@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """What agent tools other than Claude Code need of this repository; prints what is wrong, exit code 1. check.sh runs it.
 
-  - Codex reads .agents/plugins/marketplace.json in place of .claude-plugin/marketplace.json: the same plugins with the same
-    sources, but for CLAUDE_ONLY, whose hooks change the settings of Claude Code or call it
+  - Codex reads .agents/plugins/marketplace.json in place of .claude-plugin/marketplace.json: the same name and the same plugins
+    with the same sources, but for CLAUDE_ONLY, whose hooks change the settings of Claude Code or call it
   - AGENTS.md is a link to CLAUDE.md
-  - the frontmatter of a SKILL.md is read as strict YAML: a plain text with ": " or " #" in it is an error, and the skill is
-    skipped without a word. A description has at most 1024 characters (agentskills.io/specification)"""
+  - the frontmatter of a SKILL.md is read as strict YAML, and a skill with an error in it is skipped without a word. So only the
+    simplest form is allowed: "key: value" on one line, in double quotes when the value has a sign that YAML may read in
+    another way. A description has at most 1024 characters (agentskills.io/specification)"""
 import json, pathlib, re, sys
 
 CLAUDE_ONLY = {"all", "notify-when-needed"}
@@ -14,21 +15,34 @@ NOT_PLAIN = re.compile(r""": | #|:$|^[\s"'&*!|>%@`\[\]{}#,?-]""")
 
 
 def problems(root):
-    load = lambda name: json.loads((root / name).read_text(encoding="utf-8"))["plugins"]
-    claude = {p["name"]: p["source"] for p in load(".claude-plugin/marketplace.json") if p["name"] not in CLAUDE_ONLY}
-    codex = {p["name"]: p["source"]["path"] for p in load(".agents/plugins/marketplace.json")}
-    for name in sorted(set(claude) | set(codex)):
-        if claude.get(name) != codex.get(name):
+    claude, codex = (json.loads((root / d / "marketplace.json").read_text(encoding="utf-8")) for d in (".claude-plugin", ".agents/plugins"))
+    if claude["name"] != codex["name"]:
+        yield "the two marketplace.json have different names"
+    want = sorted((p["name"], p["source"]) for p in claude["plugins"] if p["name"] not in CLAUDE_ONLY)
+    have = sorted((p["name"], p["source"]["path"] if p["source"].get("source") == "local" else "not local") for p in codex["plugins"])
+    for name in sorted({n for n, _ in want + have}):
+        if [p for p in want if p[0] == name] != [p for p in have if p[0] == name]:
             yield "%s: not the same in .claude-plugin/marketplace.json and .agents/plugins/marketplace.json" % name
     if (root / "AGENTS.md").resolve() != (root / "CLAUDE.md").resolve():
         yield "AGENTS.md must be a link to CLAUDE.md"
     for f in sorted(root.glob("plugins/*/skills/*/SKILL.md")):
-        head = f.read_text(encoding="utf-8").split("---\n")[1]
-        for key, value in re.findall(r"(?m)^([\w-]+):[ \t]*(.*)$", head):
-            if not QUOTED.fullmatch(value) and NOT_PLAIN.search(value):
-                yield "%s: put the %s in double quotes" % (f.relative_to(root), key)
-            if key == "description" and len(value.strip('"')) > 1024:
-                yield "%s: the description has %d characters, at most 1024" % (f.relative_to(root), len(value))
+        name = f.relative_to(root)
+        head = re.match(r"---\n(.*?\n)---\n", f.read_text(encoding="utf-8"), re.S)
+        if not head:
+            yield "%s: no frontmatter between two lines ---" % name
+            continue
+        found = {}
+        for line in head[1].splitlines():
+            m = re.fullmatch(r"([\w-]+): +(\S.*)", line)
+            if not m:
+                yield "%s: not \"key: value\" on one line: %s" % (name, line[:60])
+                continue
+            found[m[1]] = m[2]
+            if not QUOTED.fullmatch(m[2]) and NOT_PLAIN.search(m[2]):
+                yield "%s: put the %s in double quotes" % (name, m[1])
+        size = len(found.get("description", "").strip('"'))
+        if not 0 < size <= 1024:
+            yield "%s: the description has %d characters, it must have 1 to 1024" % (name, size)
 
 
 if __name__ == "__main__":

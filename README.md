@@ -54,7 +54,13 @@ cck trigger install --plugins-from seanyeh77-skills   # 查看用 cck trigger st
 
 它也帶兩個代理定義：`implementer`（從寫到修完）、`reviewer`（獨立審查）共用同一份「怎麼壞」固定題和回報規則（交回約 8 行、1500 字內），`reviewer` 用 Sonnet，唯讀但可以跑測試。
 
-它也附新專案的範本（`skills/lean-dev-flow/templates/`）：`CLAUDE.md`、同時跑測試並檢查時間和項數的腳本、推送前查密鑰、失敗會自動退回的部署骨架。在 Linux 上測過，還沒在 macOS 試過。
+它也附新專案的範本（`skills/lean-dev-flow/templates/`）：`CLAUDE.md`、同時跑測試並檢查時間和項數的腳本、替指令加記憶體上限的 `capped.sh`、推送前查密鑰、失敗會自動退回的部署骨架。在 Linux 上測過，還沒在 macOS 試過。
+
+記憶體上限（1.37.0 起）：範本的 `run_tests.py` 讓每一組測試都經過 `scripts/capped.sh`，其他吃記憶體的指令自己加：`scripts/capped.sh pnpm build`。這台電腦上同時經過它的指令，合計不超過 `dev.json` 的 `memory`（`"6G"`、`"800M"` 或 `"50%"`，沒寫是主機的一半），也不用 swap；超過時只結束裡面的程式。
+
+- 管不到容器（`docker run` 要加 `--memory`、compose 要寫 `mem_limit`），也管不到沒有經過它的指令。
+- 要有使用者的 systemd。沒有時（macOS、容器、多數 CI）印一行「no limit on memory」，照樣跑。
+- 已經在用範本的專案不會自動換新：把 `run_tests.py` 和 `capped.sh` 一起複製過去，少了 `capped.sh` 每一組測試都會失敗。
 
 ## 安裝（Claude Desktop / claude.ai）
 
@@ -75,7 +81,7 @@ codex plugin add google-calendar-schedule-entry@seanyeh77-skills
 裝好後開新的對話。更新：`codex plugin marketplace upgrade seanyeh77-skills`，再對要更新的外掛跑一次 `codex plugin add`。用 codex-cli 0.180.0 測過安裝和 skill 有沒有出現；整套開發流程還沒有在 Codex 裡實際做過一段工作。
 
 - 沒有 `all` 和 `notify-when-needed`：它們只有 Claude Code 的 hook，會改它的設定或呼叫它。
-- `lean-dev-flow` 的 hook 要你在 Codex 裡看過並信任才會跑；在 Codex 裡只有「擋下不會結束的等法」有作用。它的代理、沙箱設定和其他差別寫在 [`other-agents.md`](plugins/lean-dev-flow/skills/lean-dev-flow/references/other-agents.md)：**預設的沙箱擋住 `git commit` 和 `lane.sh`，要先照它設定**。
+- `lean-dev-flow` 的 hook 要你在 Codex 裡看過並信任才會跑；其中只有「擋下不會結束的等法」不靠 Claude Code 的功能，還沒有在真的 Codex 對話裡驗過。它的代理、沙箱設定和其他差別寫在 [`other-agents.md`](plugins/lean-dev-flow/skills/lean-dev-flow/references/other-agents.md)：**預設的沙箱擋住 `git commit` 和 `lane.sh`，要先照它設定**；設定後仍然沒有記憶體上限，背景工作也不會留到下一個指令。
 
 ## 其他 agent 工具
 
@@ -113,6 +119,15 @@ plugins/<plugin>/shared/*.md           多個 skill 共用的文字，由 script
 scripts/check.sh   # 格式、字數上限、hook 測試、版本號
 scripts/push.sh    # 列出會發佈的 commit 和代碼；帶代碼再跑，檢查通過才推送
 ```
+
+每個 clone 連結一次 git hook：
+
+```bash
+ln -s ../../.githooks/pre-push .git/hooks/pre-push       # 擋下沒經過 push.sh 的推送
+ln -s ../../.githooks/commit-msg .git/hooks/commit-msg   # 擋下格式不對或不是英文的 commit 訊息
+```
+
+`commit-msg` 查得到的是格式：type、長度、空行、英文、不相容改動的標示。有沒有寫清楚原因還是要人看。
 
 維護方式（回顧、規則的增減、發佈）寫在 [CLAUDE.md](CLAUDE.md)，每個 skill 都一樣。
 

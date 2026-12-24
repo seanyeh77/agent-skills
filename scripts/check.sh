@@ -14,7 +14,7 @@ limit(){
     slidev-decks) echo 24590 ;;
     pptx-decks) echo 23350 ;;
     motion-canvas) echo 9400 ;;
-    lean-dev-flow) echo 5418 ;;
+    lean-dev-flow) echo 5377 ;;
     teaching-materials-style) echo 6600 ;;
     ui-design-system) echo 12200 ;;
     bash-terminal-progress-ui) echo 10200 ;;
