@@ -7,20 +7,24 @@ What it adds to ~/.codex/config.toml (CODEX_HOME counts), and only what is not t
   - Codex reads CLAUDE.md where a folder has no AGENTS.md
   - a permission profile "dev", the default one: git and lane.sh work in the PROJECTs named. .git/hooks and .git/config stay
     read only: what is written there would run outside the sandbox the next time the user runs git
+  - the status line shows how much of the 5 hours and of the week is left
   - --network: commands may open ports and reach the internet (many tests need a port)
-Nothing else in the file changes, and the old one is kept beside it (config.toml.before-codex-setup). A file with another sandbox
+To ~/.codex/hooks.json: scripts/claude_rules.py of this clone, so that the hooks and deny rules in the .claude/ of the PROJECTs, and the
+hooks of ~/.claude, also hold in Codex. Codex asks once whether to trust it, and again when the PROJECTs change.
+Nothing else in the files changes, and the old ones are kept beside them (….before-codex-setup). A config.toml with another sandbox
 setting (sandbox_mode, another default_permissions) is left alone: only one of the two can hold."""
-import argparse, difflib, json, os, pathlib, re, shutil, subprocess, sys, tomllib
+import argparse, difflib, json, os, pathlib, re, shlex, shutil, subprocess, sys, tomllib
+
+import claude_rules
 
 OTHER = ("sandbox_mode", "sandbox_workspace_write")
 DOCS = "project_doc_fallback_filenames"
+LINE = ["model-with-reasoning", "current-dir", "context-remaining", "five-hour-limit", "weekly-limit"]
+RULES = str(pathlib.Path(__file__).resolve().parent / "claude_rules.py")
 
 
 def git_folder(project):
-    r = subprocess.run(["git", "-C", project, "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True)
-    if r.returncode:
-        sys.exit("%s: not a git repository" % project)
-    return r.stdout.strip()
+    return claude_rules.git_folder(project) or sys.exit("%s: not a git repository" % project)
 
 
 def plan(text, folders, lanes, network):
@@ -48,6 +52,9 @@ def plan(text, folders, lanes, network):
     tables.append(("permissions.dev.filesystem", dev.setdefault("filesystem", {}), access))
     if network:
         tables.append(("permissions.dev.network", dev.setdefault("network", {}), {"enabled": True}))
+    tui = want.setdefault("tui", {})
+    if "status_line" not in tui:
+        tables.append(("tui", tui, {"status_line": LINE}))
     for name, have, add in tables:
         for key, value in add.items():
             if have.get(key, value) != value:
@@ -72,16 +79,34 @@ def plan(text, folders, lanes, network):
     return text
 
 
-def not_carried_over(project):
-    """what the project's Claude Code settings refuse, and Codex does not know about"""
-    found = []
-    for name in ("settings.json", "settings.local.json"):
-        try:
-            s = json.loads(pathlib.Path(project, ".claude", name).read_text(encoding="utf-8"))
-            found += ["hook %s" % e for e in s.get("hooks", {})] + ["deny %s" % d for d in s.get("permissions", {}).get("deny", [])]
-        except (OSError, ValueError, AttributeError):
-            pass
-    return found
+def plan_hooks(text, projects):
+    """the new text of hooks.json: one entry that names these projects and those it had"""
+    hooks = json.loads(text) if text.strip() else {}
+    groups = hooks.setdefault("hooks", {}).setdefault("PreToolUse", [])
+    mine = [h for g in groups for h in g["hooks"] if RULES in shlex.split(h.get("command", ""))]
+    if not mine:
+        mine = [{"type": "command", "command": "", "timeout": 60}]
+        groups.append({"matcher": "Bash", "hooks": mine})
+    words = shlex.split(mine[0]["command"])
+    had = words[words.index(RULES) + 1:] if words else []
+    command = shlex.join(["python3", RULES] + had + [p for p in projects if p not in had])
+    if mine[0]["command"] == command:
+        return text
+    mine[0]["command"] = command
+    return json.dumps(hooks, indent=2, ensure_ascii=False) + "\n"
+
+
+def write(path, text):
+    mode = 0o600
+    os.makedirs(path.parent, exist_ok=True)
+    if path.exists():
+        mode = path.stat().st_mode & 0o7777
+        shutil.copy2(path, str(path) + ".before-codex-setup")
+    tmp = "%s.%d" % (path, os.getpid())
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
 
 
 def main():
@@ -90,44 +115,42 @@ def main():
     ap.add_argument("--network", action="store_true")
     ap.add_argument("project", nargs="+")
     a = ap.parse_args()
-    path = pathlib.Path(os.environ.get("CODEX_HOME") or pathlib.Path.home() / ".codex", "config.toml").resolve()
+    home = pathlib.Path(os.environ.get("CODEX_HOME") or pathlib.Path.home() / ".codex")
     lanes = str(pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache", "lanes"))
-    old = path.read_text(encoding="utf-8") if path.exists() else ""
-    try:
-        new = plan(old, [git_folder(p) for p in a.project], lanes, a.network)
-    except (ValueError, TypeError, AttributeError) as e:
-        sys.exit("%s left alone: %s" % (path, e))
-    if new == old:
-        print("%s: nothing to add" % path)
-    else:
+    git = [git_folder(p) for p in a.project]
+    projects = [os.path.dirname(g) if os.path.basename(g) == ".git" else os.path.realpath(p) for g, p in zip(git, a.project)]
+    changes = []
+    for name, new in (("config.toml", lambda old: plan(old, git, lanes, a.network)), ("hooks.json", lambda old: plan_hooks(old, projects))):
+        path = (home / name).resolve()
+        old = path.read_text(encoding="utf-8") if path.exists() else ""
+        try:
+            changes.append((path, old, new(old)))
+        except (ValueError, TypeError, AttributeError, KeyError) as e:
+            sys.exit("%s left alone, nothing was written: %s" % (path, e))
+    changes = [c for c in changes if c[1] != c[2]]
+    for path, old, new in changes:
         print("".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), str(path), "new")))
-        print("""Before you say yes:
-  - the profile holds for every project, not only these: all lanes under %s can be written
-  - Codex can change the whole git history of these projects (.git), but not .git/hooks and .git/config""" % lanes)
-        if a.network:
-            print("  - commands can reach the internet without asking, so also send away what they can read")
-        else:
-            print("  - commands cannot open a port or reach the internet: tests that need it fail (--network allows it)")
-    for p in a.project:
-        for x in not_carried_over(p):
+    for p in projects:
+        for x in claude_rules.read(p)[2]:
             print("NOT in Codex: %s: %s (from .claude/)" % (p, x))
-    if new == old:
+    if not changes:
+        print("%s: nothing to add" % home)
         return
+    print("""Before you say yes:
+  - the profile holds for every project, not only these: all lanes under %s can be written
+  - Codex can change the whole git history of these projects (.git), but not .git/hooks and .git/config
+  - the hooks in the .claude/ of these projects run outside the sandbox, as they do in Claude Code""" % lanes)
+    if a.network:
+        print("  - commands can reach the internet without asking, so also send away what they can read")
+    else:
+        print("  - commands cannot open a port or reach the internet: tests that need it fail (--network allows it)")
     if not a.write:
         print("Nothing was written. To add it: the same command with --write")
         return
     os.makedirs(lanes, exist_ok=True)
-    os.makedirs(path.parent, exist_ok=True)
-    mode = 0o600
-    if path.exists():
-        mode = path.stat().st_mode & 0o7777
-        shutil.copy2(path, str(path) + ".before-codex-setup")
-    tmp = "%s.%d" % (path, os.getpid())
-    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
-        f.write(new)
-    os.chmod(tmp, mode)
-    os.replace(tmp, path)
-    print("written; it holds from the next conversation in Codex")
+    for path, _, new in changes:
+        write(path, new)
+    print("written; it holds from the next conversation in Codex, which asks whether to trust the hook")
 
 
 if __name__ == "__main__":

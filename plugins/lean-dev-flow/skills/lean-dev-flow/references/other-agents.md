@@ -29,7 +29,7 @@ $L rm 名稱
 
 ## Codex 的沙箱
 
-預設的沙箱只能寫目前的資料夾和暫存目錄，`.git` 是唯讀：`git commit` 和 `lane.sh new` 都會失敗（`Read-only file system`）。不要因此改用不隔離的模式；請使用者在 `~/.codex/config.toml` 加一個權限設定檔。[`codex_setup.py`](https://github.com/seanyeh77/agent-skills/blob/main/scripts/codex_setup.py) 會照專案寫好，先列出來給他看；手寫的話（路徑換成真的，寫完整路徑；第一行要放在檔案最上面、所有 `[…]` 之前，不然會算進別的表）：
+預設的沙箱只能寫目前的資料夾和暫存目錄，`.git` 是唯讀：`git commit` 和 `lane.sh new` 都會失敗（`Read-only file system`）。不要因此改用不隔離的模式；請使用者在 `~/.codex/config.toml` 加一個權限設定檔。[`codex_setup.py`](https://github.com/seanyeh77/agent-skills/blob/main/scripts/codex_setup.py) 會照專案寫好，也讓 `.claude/` 裡擋指令的規則在 Codex 有效，先列出來給他看；手寫的話（路徑換成真的，寫完整路徑；第一行要放在檔案最上面、所有 `[…]` 之前，不然會算進別的表）：
 
 ```toml
 default_permissions = "dev"
@@ -65,7 +65,7 @@ enabled = true
 
 ### 記憶體
 
-`scripts/capped.sh` 在沙箱裡連不到使用者的 systemd，會印「no limit on memory」然後照跑，**沒有記憶體上限**。會吃記憶體的指令請使用者同意在沙箱外跑，或在 `dev.json` 把 `jobs` 設成 1（測試一組一組跑）、`lanes` 設成 `"1"`（一次一個 lane，之後也不往上加；lane 根資料夾已經有 `places` 檔時以它為準，把它改成 1）。
+`scripts/capped.sh` 在沙箱裡連不到使用者的 systemd，會印「no limit on memory」然後照跑，**沒有記憶體上限**。使用者可以讓整個 Codex 在上限裡跑（`capped.sh codex`，這時沙箱裡的指令都算在內，也不印那一行）。沒有這樣開的，會吃記憶體的指令請使用者同意在沙箱外跑，或在 `dev.json` 把 `jobs` 設成 1（測試一組一組跑）、`lanes` 設成 `"1"`（一次一個 lane，之後也不往上加；lane 根資料夾已經有 `places` 檔時以它為準，把它改成 1）。
 
 ## 只適用 Claude Code 的數字
 

@@ -1,4 +1,4 @@
-import os, shutil, stat, subprocess, sys, tempfile, tomllib, unittest
+import json, os, shutil, stat, subprocess, sys, tempfile, tomllib, unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "codex_setup.py")
 
@@ -8,7 +8,7 @@ class Setup(unittest.TestCase):
         self.dir = os.path.realpath(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir, True)
         self.path = self.dir + "/codex/config.toml"
-        self.env = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "CODEX_HOME": self.dir + "/codex", "XDG_CACHE_HOME": self.dir + "/cache"}
+        self.env = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "HOME": self.dir, "CODEX_HOME": self.dir + "/codex", "XDG_CACHE_HOME": self.dir + "/cache"}
         for p in ("a", "b"):
             subprocess.run(["git", "init", "-q", self.dir + "/" + p], check=True, env=self.env)
 
@@ -36,7 +36,7 @@ class Setup(unittest.TestCase):
 
     def test_adds_what_is_missing_and_keeps_the_rest(self):
         a, b = self.dir + "/a/.git", self.dir + "/b/.git"
-        for text in ("", 'model = "x"', 'model = "x"\n\n[tui]\ntheme = "a" # mine\n', '[permissions.dev]\nextends = ":workspace"\n',
+        for text in ("", 'model = "x"', 'model = "x"\n\n[tui]\ntheme = "a" # mine\n', '[tui]\nstatus_line = ["weekly-limit"]\n', '[permissions.dev]\nextends = ":workspace"\n',
                      '[permissions.dev.filesystem]\n"/x" = "read"\n'):
             got, _ = self.run_it(text, "--write", "a")
             new = tomllib.loads(got)
@@ -45,6 +45,7 @@ class Setup(unittest.TestCase):
             self.assertEqual([files[a], files[a + "/hooks"], files[a + "/config"], files[self.dir + "/cache/lanes"]], ["write", "read", "read", "write"])
             self.assertEqual(new["permissions"]["dev"]["extends"], ":workspace")
             self.assertNotIn("network", new["permissions"]["dev"])
+            self.assertIn("weekly-limit", new["tui"]["status_line"])
             for line in text.splitlines():
                 self.assertIn(line, got.splitlines())
             self.assertIn("nothing to add", self.run_it(None, "--write", "a")[1])
@@ -58,6 +59,7 @@ class Setup(unittest.TestCase):
             got, said = self.run_it(text, "--write", "a", rc=1)
             self.assertEqual(got, text)
             self.assertIn("left alone", said)
+            self.assertFalse(os.path.exists(self.dir + "/codex/hooks.json"))
         self.assertIn("not a git repository", self.run_it("", "--write", ".", rc=1)[1])
 
     def test_a_worktree_means_its_repository(self):
@@ -76,13 +78,71 @@ class Setup(unittest.TestCase):
         with open(self.path + ".before-codex-setup") as f:
             self.assertEqual(f.read(), 'model = "x"\n')
 
+    def rules(self, settings, command, cwd="a", tool="Bash", home=None):
+        """(exit code, stderr) of the hook that --write put into hooks.json"""
+        for folder, text in ((self.dir + "/a", settings), (self.dir, home or "{}")):
+            os.makedirs(folder + "/.claude", exist_ok=True)
+            with open(folder + "/.claude/settings.json", "w") as f:
+                f.write(text)
+        if not os.path.exists(self.dir + "/codex/hooks.json"):
+            self.run_it("", "--write", "a")
+        with open(self.dir + "/codex/hooks.json") as f:
+            (group,) = json.load(f)["hooks"]["PreToolUse"]
+        self.assertEqual(group["matcher"], "Bash")
+        event = {"tool_name": tool, "tool_input": {"command": command}, "cwd": os.path.join(self.dir, cwd)}
+        r = subprocess.run(["sh", "-c", group["hooks"][0]["command"]], input=json.dumps(event), capture_output=True, text=True, env=self.env, timeout=20)
+        return r.returncode, r.stderr
+
+    def test_deny_rules_hold_in_the_projects_named(self):
+        s = json.dumps({"permissions": {"deny": ["Bash(*docker * prune*)", "Bash(rm:*)", "Bash(git push *)", "Read(x)"]}})
+        for command in ("docker system prune -f", "echo a && rm -rf x", "true; rm x", "ls | rm", "git push", "git push origin", "cd a\nrm x"):
+            self.assertEqual(self.rules(s, command)[0], 2, command)
+        for command in ("docker ps", "echo rm", "git pushx", "ls"):
+            self.assertEqual(self.rules(s, command), (0, ""), command)
+        self.assertEqual(self.rules(s, "rm x", cwd="b")[0], 0)                  # not named
+        self.assertEqual(self.rules(s, "rm x", tool="apply_patch")[0], 0)
+        self.assertEqual(self.rules("{", "ls")[0], 2)                           # rules it cannot read
+
+    def test_hooks_hold_in_the_projects_named_and_those_of_the_user_everywhere(self):
+        def hook(command, **more):
+            return json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": command, **more}]}]}})
+        says_no = "grep -q word && { echo NO $CLAUDE_PROJECT_DIR >&2; exit 2; }; exit 0"
+        self.assertEqual(self.rules(hook(says_no), "word"), (2, "NO %s/a\n" % self.dir))
+        self.assertEqual(self.rules(hook(says_no), "other"), (0, ""))
+        self.assertEqual(self.rules(hook(says_no), "word", cwd="b")[0], 0)
+        self.assertEqual(self.rules("{}", "word", cwd="b", home=hook(says_no))[0], 2)
+        self.assertEqual(self.rules(hook("exit 1"), "x")[0], 0)
+        self.assertEqual(self.rules(hook("exit 1", onFailure="block"), "x")[0], 2)
+        self.assertEqual(self.rules(hook("sleep 5", onFailure="block", timeout=0.2), "x")[0], 2)
+        deny = {"hookSpecificOutput": {"permissionDecision": "deny", "permissionDecisionReason": "WHY"}}
+        self.assertEqual(self.rules(hook("echo '%s'" % json.dumps(deny)), "x"), (2, "WHY\n"))
+
+    def test_a_lane_has_the_rules_of_its_project(self):
+        git = ["git", "-C", self.dir + "/a", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null"]
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True, env=self.env)
+        subprocess.run([*git, "worktree", "add", "-q", self.dir + "/w"], check=True, env=self.env)
+        self.assertEqual(self.rules('{"permissions": {"deny": ["Bash"]}}', "ls", cwd="w")[0], 2)
+
+    def test_the_hook_joins_what_is_there(self):
+        os.makedirs(self.dir + "/codex")
+        mine = {"matcher": "x", "hooks": [{"type": "command", "command": "true"}]}
+        with open(self.dir + "/codex/hooks.json", "w") as f:
+            json.dump({"hooks": {"PreToolUse": [mine], "Stop": []}}, f)
+        for args in (["a"], ["b"], ["a"]):
+            self.run_it(None, "--write", *args)
+        with open(self.dir + "/codex/hooks.json") as f:
+            got = json.load(f)["hooks"]
+        self.assertEqual((got["Stop"], got["PreToolUse"][0], len(got["PreToolUse"])), ([], mine, 2))
+        self.assertTrue(got["PreToolUse"][1]["hooks"][0]["command"].endswith("claude_rules.py %s/a %s/b" % (self.dir, self.dir)))
+
     def test_names_the_rules_that_do_not_come_along(self):
         os.makedirs(self.dir + "/a/.claude")
         with open(self.dir + "/a/.claude/settings.json", "w") as f:
-            f.write('{"permissions": {"deny": ["Bash(rm *)"]}, "hooks": {"PreToolUse": []}}')
+            f.write('{"permissions": {"deny": ["Bash(rm *)", "Read(x)"]}, "hooks": {"Stop": [{"hooks": [{"type": "command"}]}]}}')
         said = self.run_it("", "a")[1]
-        self.assertIn("deny Bash(rm *)", said)
-        self.assertIn("hook PreToolUse", said)
+        self.assertNotIn("Bash(rm", said)
+        self.assertIn("deny Read(x)", said)
+        self.assertIn("hook Stop", said)
 
 
 if __name__ == "__main__":
