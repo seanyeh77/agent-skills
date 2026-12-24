@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """python3 test_dispatch_guard.py: the hook as Claude Code calls it before the main conversation starts an agent."""
-import glob, json, os, subprocess, sys, tempfile, time, unittest
+import datetime, glob, json, os, subprocess, sys, tempfile, time, unittest
 os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dispatch_guard.py")
@@ -75,12 +75,21 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(what, "deny")
         self.assertIn("97%", said)
         self.assertIn("不用問使用者", said)
-        self.assertNotIn("按了", said)                                            # the 5 hours: no reset is worth it
+        self.assertNotIn("通知使用者", said)                                      # the 5 hours: no reset is worth it
         self.assertEqual(self.call("general-purpose", prompt="build it\n" + BLOCK)[0], "deny")
-        self.assertEqual(self.call("lean-dev-flow:reviewer"), (None, ""))        # writes no code: not even asked
+        what, said = self.call("lean-dev-flow:reviewer", session_id="r")         # writes no code: never refused, but it can use up the rest
+        self.assertEqual(what, "say")
+        self.assertIn("CronCreate", said)
+        self.assertEqual(self.call("lean-dev-flow:reviewer", session_id="r"), (None, ""))
+        self.usage(10, seven=80)                                                 # what to start next is no question for a reviewer
+        self.assertNotIn("第一版", self.call("lean-dev-flow:reviewer", session_id="r2")[1])
+        self.assertIn("第一版", self.call(session_id="r2")[1])
         self.assertEqual(self.call("general-purpose", prompt="build it"), (None, ""))  # no lane: it writes no code here
         self.usage(10, seven=97)
         self.assertEqual(self.call()[0], "deny")
+        with open(os.path.join(self.dir, "sitecustomize.py"), "w") as f:          # no room for the marks: it still refuses
+            f.write("import os\nreal = os.open\ndef full(p, *a, **k):\n    if 'lean-dev-flow-said' in str(p): raise OSError(28, 'full')\n    return real(p, *a, **k)\nos.open = full\n")
+        self.assertEqual(self.call(session_id="full", env={"PYTHONPATH": self.dir})[0], "deny")
         self.usage(96, seven=96)                                                 # the Fable line (99%) is not read
         self.assertNotEqual(self.call()[0], "deny")
 
@@ -96,7 +105,10 @@ class Dispatch(unittest.TestCase):
                 f.write("# Plan\n\n%s\n\n### Task 1: x\n" % line)
             self.usage(used)
             return self.call(prompt=brief)
-        self.assertEqual(ask("- 額度到上限：繼續", 98), (None, ""))
+        what, said = ask("- 額度到上限：繼續", 98)
+        self.assertEqual(what, "say")
+        self.assertIn("CronCreate", said)
+        self.assertEqual(ask("- 額度到上限：繼續", 98), (None, ""))                 # once, the work goes on
         what, said = ask("**額度到上限**：關鍵路徑（12-22 同意）", 98)
         self.assertEqual(what, "say")
         self.assertIn("longest chain", said)
@@ -107,12 +119,14 @@ class Dispatch(unittest.TestCase):
                      "```\n額度到上限：繼續\n```", "~~~\n額度到上限：繼續\n~~~", "- 額度到上限：繼續\n- 額度到上限：等重置"):   # no answer: as before
             what, said = ask(line, 98)
             self.assertEqual(what, "deny", line)
-            self.assertIn("重置後自己接著做", said, line)
+            self.assertIn("直接接著派", said, line)
+            self.assertIn("CronCreate", said, line)                              # with every refusal
         for line in ("- 額度到上限：繼續", "- 額度到上限：關鍵路徑"):                # nothing left: an agent would only be cut off
-            self.assertEqual(ask(line, 100)[0], "deny", line)
+            what, said = ask(line, 100)
+            self.assertEqual(what, "deny", line)
+            self.assertIn("CronCreate", said, line)
         self.assertEqual(ask("```\n額度到上限：繼續\n```\n- 額度到上限：等重置", 98)[0], "deny")
         self.assertEqual(ask("```\n額度到上限：等重置\n```\n- 額度到上限：繼續", 98), (None, ""))
-        self.assertIn("照使用者選的「等重置」", ask("- 額度到上限：等重置", 80)[1])
         for mark in glob.glob(os.path.join(self.dir, "lean-dev-flow-said-*")):
             os.remove(mark)
         self.usage(80, seven=80)
@@ -133,19 +147,50 @@ class Dispatch(unittest.TestCase):
         what, said = self.call()
         self.assertEqual(what, "say")
         self.assertIn("每週額度已用 90%：通知使用者一次", said)
-        self.assertIn("照常派工", said)
+        self.assertIn("進行中的工作不停", said)
         self.usage(10, seven=96)
         self.assertEqual(self.call(), (None, ""))
         self.usage(10, seven=98)
         what, said = self.call(session_id="s2")                                  # first seen when it is too late to go on
         self.assertEqual(what, "deny")
-        self.assertIn("按了", said)
-        self.assertNotIn("照常派工", said)
+        self.assertIn("通知使用者一次", said)
+
+    def test_the_reset_wakes_the_conversation(self):
+        self.usage(80, seven=80)
+        now = datetime.datetime.now()
+        def at(hour, minute):
+            t = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            t += datetime.timedelta(days=t.replace(minute=minute - 3) < now.replace(second=0, microsecond=0))
+            return "cron「%d %d %d %d *」" % (minute, hour, t.day, t.month)
+        what, said = self.call()
+        self.assertEqual(what, "say")
+        self.assertIn("5 小時額度已用 80%", said)
+        self.assertIn(at(5, 33), said)
+        self.assertIn(at(15, 3), said)                                           # both are nearly used up: one for each
+        self.assertIn("recurring false", said)
+        self.assertEqual(self.call(), (None, ""))
+        ago = now - datetime.timedelta(minutes=60 + (now.minute % 30 == 0))                                  # no date and past for today: tomorrow; another reset: said again
+        with open(os.path.join(self.dir, "usage.txt"), "w") as f:
+            f.write("Current session: 80%% used · resets %s\nCurrent week (all models): 80%% used · resets 3pm\n" % ago.strftime("%I:%M%p").lower())
+        t = ago + datetime.timedelta(days=1, minutes=3)
+        what, said = self.call()
+        self.assertEqual(what, "say")
+        self.assertIn("cron「%d %d %d %d *」" % (t.minute, t.hour, t.day, t.month), said)
+        self.assertNotIn("每週額度", said)
+        for i, (text, cron) in enumerate((("Dec 29, 7am (UTC)", "3 7 29 12 *"), ("Dec 24, 4:50pm (UTC)", "53 16 24 12 *"), ("Jan 1 at 12am", "3 0 1 1 *"),
+                                          ("Jul 31, 11:59pm", "2 0 1 8 *"), ("Mar 5, 12:10pm", "13 12 5 3 *"),
+                                          ("in a while", "看 /usage 的重置時間"), ("Foo 9, 7am", "看 /usage 的重置時間"), ("Jun 31, 7am", "看 /usage 的重置時間"))):
+            with open(os.path.join(self.dir, "usage.txt"), "w") as f:
+                f.write("Current session: 12%% used · 1h 24m of 5h · resets 5:30am\nCurrent week (all models): 97%% used · day 3 of 7 · resets %s\n" % text)
+            what, said = self.call(session_id="w%d" % i)
+            self.assertEqual(what, "deny", text)                                 # the check itself goes on
+            self.assertIn("cron「" + cron, said, text)
+            self.assertNotIn("5 小時額度", said)
 
     def test_usage_warning_once(self):
         self.usage(80)
         self.assertNotIn("第一版", self.call()[1])                                 # only the 5 hours
-        self.usage(80, seven=80)
+        self.usage(10, seven=80)
         what, said = self.call()
         self.assertEqual(what, "say")
         self.assertIn("80%", said)
@@ -173,7 +218,6 @@ class Dispatch(unittest.TestCase):
             self.assertIn("讀不到額度", said)
             self.assertIn("不要請使用者貼", said)
             self.assertEqual(self.call(env=env), (None, ""), name)               # once
-        self.assertEqual(self.call("lean-dev-flow:reviewer", env={"FAKE_USAGE": "/nonexistent"}), (None, ""))
 
     def test_a_fix_in_a_reviewed_lane_is_not_refused(self):
         self.usage(98)
@@ -190,9 +234,10 @@ class Dispatch(unittest.TestCase):
                              ("", "do it\n" + BLOCK), ("Explore", "  branch:\tlane-x\n")):
             self.assertEqual(self.call(kind, prompt=prompt)[0], "deny", (kind, prompt))
         for kind, prompt in (("general-purpose", "read docs/x.md and sum it up"),
-                             ("Explore", "find where branch names are made"), ("general-purpose", "branch: main\n"),
-                             ("lean-dev-flow:reviewer", BLOCK), ("lean-dev-flow:reviewer", REVIEW_PLAN)):
+                             ("Explore", "find where branch names are made"), ("general-purpose", "branch: main\n")):
             self.assertEqual(self.call(kind, prompt=prompt), (None, ""), (kind, prompt))
+        for prompt in (BLOCK, REVIEW_PLAN):
+            self.assertNotEqual(self.call("lean-dev-flow:reviewer", prompt=prompt)[0], "deny", prompt)
 
     def test_the_block_of_review_plan_passes_the_brief_check(self):
         self.assertEqual(self.call("lean-dev-flow:reviewer", prompt=REVIEW_PLAN), (None, ""))

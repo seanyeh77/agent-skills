@@ -105,8 +105,7 @@ def agent(path, since, until):
     """One subagent's transcript: the spans it worked in (a hand-back ends one, the next message starts another), those in which it wrote."""
     spans, start, last, handed, writing, calls = [], None, None, set(), [], {}
     for t, d in load(path, since, until, writing, calls):
-        msg = d.get("message") or {}
-        content = msg.get("content")
+        content = (d.get("message") or {}).get("content")
         if d.get("type") not in ("user", "assistant") or not isinstance(content, (str, list)):
             continue
         if isinstance(content, list) and content and all(b.get("tool_use_id") in handed for b in content):
@@ -138,10 +137,9 @@ def main():
     print("lean-dev-flow %s (%s)" % (version(), os.path.abspath(__file__)))
     if not a.path:
         here = os.path.expanduser("~/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", os.getcwd()))      # how Claude Code names it
-        found = glob.glob(here + "/*.jsonl")
-        if not found:
+        a.path = max(glob.glob(here + "/*.jsonl"), key=os.path.getmtime, default=None)
+        if not a.path:
             sys.exit("no transcripts in %s; give the path" % here)
-        a.path = max(found, key=os.path.getmtime)
 
     calls, tools = {}, []
     wait, user, writing = collections.Counter(), [], []     # user: the spans of the waits for the user
@@ -149,8 +147,7 @@ def main():
     said = ""
     side = os.sep + "subagents" + os.sep in os.path.abspath(a.path)     # a subagent's own transcript: every row is a sidechain
     for t, d in load(a.path, a.since, a.until, writing, calls, side):
-        msg = d.get("message") or {}
-        content = msg.get("content")
+        content = (d.get("message") or {}).get("content")
         if d.get("type") not in ("user", "assistant") or content is None or d.get("isCompactSummary"):
             continue
         blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content

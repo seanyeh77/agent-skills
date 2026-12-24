@@ -37,9 +37,8 @@ def installed(top, pid):
             continue
         synced = path.startswith(top + "/synced/")
         base, _, gen = path.partition("~g") if synced else (os.path.dirname(path), "", "")
-        c = Copy(read(path + "/.claude-plugin/plugin.json"), path, base, int(gen) if gen.isdigit() else 1)
-        if not synced:
-            c.gen = 0 if os.path.exists(path + "/.orphaned_at") else 1
+        c = Copy(read(path + "/.claude-plugin/plugin.json"), path, base,
+                 int(gen) if gen.isdigit() else int(synced or not os.path.exists(path + "/.orphaned_at")))
         mark = path + "/.in_use/%s" % pid
         m = read(mark)
         if isinstance(m, dict) and (start is None or str(m.get("procStart")) == start):

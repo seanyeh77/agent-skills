@@ -20,9 +20,7 @@ def path():
 def kind(out):
     d = json.loads(out)
     h = d.get("hookSpecificOutput") or {}
-    if h.get("permissionDecision") == "deny":
-        return "deny"
-    return "say" if h.get("additionalContext") or d.get("systemMessage") else None
+    return "deny" if h.get("permissionDecision") == "deny" else "say" if h.get("additionalContext") or d.get("systemMessage") else None
 
 
 def note(hook, what, session):
@@ -47,8 +45,7 @@ def run(hook, main):
     with contextlib.suppress(Exception), contextlib.redirect_stdout(out):
         main()
     text = out.getvalue()
-    sys.stdout.write(text)
-    sys.stdout.flush()
+    print(text, end="", flush=True)
     with contextlib.suppress(Exception):   # also when it said nothing, which is no JSON
         note(hook, kind(text), json.loads(data).get("session_id"))
     sys.exit(0)
