@@ -36,7 +36,7 @@ set -euo pipefail
 verdict= # how the check went. Only its own run sets this: there the reason to stop becomes the last line of its log
 die(){ if [ -n "$verdict" ]; then verdict="no result: $(printf %s "$*" | tr '\n' ' ')"; else echo "lane.sh: $*" >&2; fi; exit 1; }
 usage(){ sed -n -e '2s/^# *//p' -e '3,40{/^#   lane\.sh /s/^# *//p;}' "$0" >&2; exit 1; }
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P); references=${here%/*}/references; codex=${CODEX_THREAD_ID:+1} # in Codex: its sandbox ends what a command leaves in the background, and its prompt cache lasts longer (references/other-agents.md)
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P); references=${here%/*}/references; codex=${CODEX_THREAD_ID:+1} # in Codex: its sandbox ends what a command leaves in the background (references/other-agents.md)
 gitbin=$(type -P git) || die "git is not installed"
 git(){ "$gitbin" "$@" 6<&- 7>&- 8>&- 9>&-; } # 8 and 9 hold our locks, 7 is the line to keeper(): what git leaves in the background (gc, a file system monitor) must not keep them
 common=$(cd "$(git rev-parse --git-common-dir)" && pwd -P) || die "not in a git repository"
@@ -145,7 +145,7 @@ new(){
   temp:     $root/$n/tmp (export TMPDIR to it, write to no shared temp folder)
   port:     $(cat "$root/$n/port")
   report:   $root/$n/report.md (write the hand-back here as well)
-  waiting:  $([ -n "$codex" ] && echo "run a long command directly and wait until it ends: what is left in the background is killed. No command of over 30 minutes" || echo "$here/bg.sh run NAME COMMAND..., then $here/bg.sh wait NAME (returns when it ends, or after 110 s: wait again). No command of over 5 minutes"), not the whole check, not the full smoke test (unless the brief is to change it): commit and hand back, they run $([ -n "$codex" ] || echo "beside the review or ")at the merge"
+  waiting:  $([ -n "$codex" ] && echo "run a long command directly and wait until it ends: what is left in the background is killed" || echo "$here/bg.sh run NAME COMMAND..., then $here/bg.sh wait NAME (returns when it ends, or after 110 s: wait again)"). No command of over 5 minutes, not the whole check, not the full smoke test (unless the brief is to change it): commit and hand back, they run $([ -n "$codex" ] || echo "beside the review or ")at the merge"
     [ -z "$plan" ] || echo "  done:     every item under 驗收題目 or Review Focus in $plan answered with a command and its result; what only the whole program running can show: name the step of the check that does, do not start it yourself"
     if [ -n "$lane_setup" ]; then echo "  setup:   ran in this worktree: $lane_setup"; else echo "  setup:   none (no lane_setup in dev.json)"; fi
     if [ -n "$lane_probe" ]; then echo "  probe:   passed: $lane_probe"; else echo "  probe:   none (no lane_probe in dev.json)"; fi

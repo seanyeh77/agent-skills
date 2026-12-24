@@ -873,10 +873,10 @@ class Lane(unittest.TestCase):
         self.assertIn("應修 0, directly, and wait until it ends: lane.sh merge a b. ", out)
         block = self.sh('bash "$LANE" new --no-plan x main c')
         self.assertIn("  waiting:  run a long command directly and wait until it ends", block)
-        self.assertIn("No command of over 30 minutes, not the whole check", block)
+        self.assertIn("is killed. No command of over 5 minutes, not the whole check", block)
         self.assertIn("they run at the merge\n", block)
         for text in (out, block):
-            for word in ("bg.sh", "beside", "in the background (", "5 minutes"):
+            for word in ("bg.sh", "beside", "in the background ("):
                 self.assertNotIn(word, text)
         self.assertEqual((self.logs(a), self.logs(b)), ([], []))
         for lane, name in ((a, "lane-a"), (b, "lane-b")):
