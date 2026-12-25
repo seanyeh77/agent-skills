@@ -31,7 +31,12 @@
 | `chore` | 其他雜項 |
 | `revert` | 退回，footer 寫 `Refs: <commit>` |
 
-合併的 commit 用 git 或 `lane.sh` 產生的訊息，不改。已經推送的舊訊息不為了格式重寫歷史。
+合併的 commit 用 git 或 `lane.sh` 產生的訊息，不改。
+
+已經推送的訊息要改格式時，看從最舊那個要改的到最新的 commit（它們的編號都會變）：
+
+- 全部是使用者自己的（`git log --format='%an <%ae>' <最舊的>^..` 只有他）：可以改寫。先說會改哪幾個，還有其他 clone、開著的分支、標籤和 PR 會對不上，他同意才推送。改之前留一個備份分支，改完 `git diff <備份分支>` 要是空的，用 `git push --force-with-lease` 推送。
+- 有別人的：不改寫，從下一個 commit 起照格式寫。
 
 ```
 fix(upload): keep the previous version when a build fails
