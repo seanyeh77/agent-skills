@@ -328,7 +328,7 @@ slow(){ # says that the whole check is slow, and the command that starts the wor
 passed(){ # says how the check went that record() found
   printf 'passed%s: %s merged into %s, in %d:%02d' "$([ "$ago" = 0 ] || echo " $ago min ago")" "${merged[*]}" "$into" $((secs / 60)) $((secs % 60))
   [ "$secs" -lt $((limit * 36)) ] || printf '. That is %d of the %d minutes it may take: %s/faster-checks.md' $((secs / 60)) "$limit" "$references"
-  [ "$bad" = - ] || printf '. It failed on the same files before, so it fails now and then (偶發): %s' "$root/$bad"
+  [ "$bad" = - ] || printf '. It failed on the same files before, so it fails now and then: %s' "$root/$bad"
 }
 start_check(){ # starts the check of the lanes NAME=COMMIT ($2...) merged into the branch of checkout $1, on its own: it outlives this command. Sets log.
   # Exit 10: it runs already. A check holds a lock on its log until it ends: of two that start it at once one does, and no pid is trusted
@@ -520,7 +520,7 @@ by_hand(){ # merges of a lane branch into HEAD made since lane.sh keeps merges.l
     echo "${t:0:12} lane-$n fast-forward (no merge commit): $(git log -1 --format=%s "$t")"
   done
 }
-hands(){ local c; c=$(by_hand); [ -z "$c" ] || { echo "merged by hand, so neither review nor check was asked for (手動合併，沒經過檢查):"; echo "$c" | sed 's/^/  /'; }; }
+hands(){ local c; c=$(by_hand); [ -z "$c" ] || { echo "merged by hand, so neither review nor check was asked for:"; echo "$c" | sed 's/^/  /'; }; }
 docker_(){ python3 -Ic 'import subprocess, sys
 try: sys.exit(subprocess.run(["docker"] + sys.argv[1:], stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode)
 except subprocess.TimeoutExpired: sys.exit(99)' "$@"; } # a docker that hangs must not hang status: 99
@@ -567,7 +567,7 @@ status(){
       elif c=$(collected "$n" "$head"); then state="collects $c, each reviewed: lane.sh merge $n"
       else state="needs review: lane.sh review $n"; fi
       [ -z "$(git -C "$tree" status --porcelain --untracked-files=normal)" ] || state="$state; uncommitted work"
-      [ ! -s "$root/$n/waiting" ] || state="等你：$(head -n 1 "$root/$n/waiting") (answered: rm $(printf %q "$root/$n/waiting")); $state"
+      [ ! -s "$root/$n/waiting" ] || state="waits for the user: $(head -n 1 "$root/$n/waiting") (answered: rm $(printf %q "$root/$n/waiting")); $state"
       printf '%-16s %s %2d commit(s)  %s\n' "$n" "${head:0:9}" "$ahead" "$state"
       log=; for c in "$root"/*/check-*.log; do ! grep -q "${head:0:12}" "$c" 2>/dev/null || [ "$log" -nt "$c" ] || log=$c; done
       c=; [ -z "$log" ] || c=$(tail -n 1 "$log"); case $c in ""|passed*|"failed: "*|"no result: "*) ;; *) alive "$log" || c="cut off, lane.sh merge $n runs it again: $c" ;; esac

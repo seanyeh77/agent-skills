@@ -90,7 +90,7 @@ description: "Use when building or changing software: before designing a feature
 
 **派出與等待**：
 
-- 有空位就照先後派 `lane.sh` 列的「現在能開的」，同一則訊息派出：等的 task 送審就能開，不等合併。
+- 有空位就照先後派 `lane.sh` 列的 `can start now`，同一則訊息派出：等的 task 送審就能開，不等合併。
 - 先開 4 個位子。有組在排隊、最近 5 次檢查沒有因機器太忙失敗就加 1，最多 6；失敗一次減 1（試行到 2027-01-31：看是否更快）。寫進 lane 根資料夾的 `places`；等使用者的 lane 在自己的資料夾寫一行 `waiting`，不佔位子。
 
 **合併**：審完的一次合，放背景跑。審查過，而且整套 `check`（含真的啟動程式一次）在合起來的結果上通過，主幹才動；同樣的內容通過過就不重跑。`check` 和超過 5 分鐘的檢查只由 `lane.sh` 跑，不手動跑（在改它除外）。`--no-check` 要告訴使用者。衝突退回代理。整合分支也是 lane，進出都用 `lane.sh merge`。

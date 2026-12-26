@@ -283,20 +283,20 @@ def beside(paths, root, branch, places, here, lanes, touched, most):
         need, below, files = set().union(*(waits[t] for t in group)) - set(group) - done, under(group), [f for t in group for f in at[t]["files"]]
         base = branch if not below else next((lanes[n][:12] for n in sorted(below) if below <= under(mine[n]) | {n}), None)
         others = [n for n in lanes if overlap(files, changes[n]) and not (n in passed and n in below)]
-        why = ("等：" + at[group[0]]["hold"] if at[group[0]]["hold"] else "沒有寫 Files" if not all(at[t]["files"] for t in group)
-               else "等 " + "、".join(t + "（併在別的分支）" * (t in away) for t in sorted(need - set(owner))) if need - set(owner)
-               else "等這幾段送審：" + "、".join(sorted(late)) if (late := [n for n in below if not seen[n] and not os.path.exists("%s/%s/handed" % (root, n))])
-               else "等其中一段的審查：" + "、".join(sorted(n for n in below if not seen[n])) if sum(not seen[n] for n in below) > 1
-               else "等 %s 先合併一段" % "、".join(sorted(below)) if not base else "和 %s 改同一個檔" % "、".join(others) if others
-               else "" if len(can) < room else "等位子")
+        why = ("waits for " + at[group[0]]["hold"] if at[group[0]]["hold"] else "no Files written" if not all(at[t]["files"] for t in group)
+               else "waits for " + ", ".join(t + " (merged into another branch)" * (t in away) for t in sorted(need - set(owner))) if need - set(owner)
+               else "waits until these are in review: " + ", ".join(sorted(late)) if (late := [n for n in below if not seen[n] and not os.path.exists("%s/%s/handed" % (root, n))])
+               else "waits for the review of all but one of: " + ", ".join(sorted(n for n in below if not seen[n])) if sum(not seen[n] for n in below) > 1
+               else "waits until one of these is merged: %s" % ", ".join(sorted(below)) if not base else "changes a file that %s changes" % ", ".join(others) if others
+               else "" if len(can) < room else "waits for a free place")
         if why:
-            stay.append("  %s：%s" % (", ".join(group), why))
+            stay.append("  %s: %s" % (", ".join(group), why))
             continue
         command = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "lane.sh"), "new", "--plan", at[group[0]]["path"], base, prefix[at[group[0]]["plan"]] + "task-" + "-".join(re.split(r"[ #]", t)[-1] for t in group)]
         can.append("  %s\n    %s" % ("; ".join(at[t]["body"].splitlines()[0].lstrip("# ") for t in group), " ".join(map(shlex.quote, command))))
-    print("計畫裡現在能開的，照先後（位子 %d 個，空 %d 個）：\n%s" % (places, max(room, 0), "\n".join(can)) if can else "計畫裡現在沒有能開的（位子 %d 個，空 %d 個）%s" % (places, max(room, 0), "\n" + "\n".join(stay) if stay else ""))
+    print("can start now, in this order (places %d, free %d):\n%s" % (places, max(room, 0), "\n".join(can)) if can else "nothing in the plans can start now (places %d, free %d)%s" % (places, max(room, 0), "\n" + "\n".join(stay) if stay else ""))
     if any(not mine[n] and key(read(n, "plan")) in label for n in lanes):
-        print("  看不出在做哪個 task 的 lane：%s（名稱寫成 task-3 就看得出來）" % "、".join(n for n in lanes if not mine[n] and key(read(n, "plan")) in label))
+        print("  lanes whose task is not known: %s (a name like task-3 tells it)" % ", ".join(n for n in lanes if not mine[n] and key(read(n, "plan")) in label))
 
 
 def main():
@@ -345,8 +345,8 @@ def main():
         os.makedirs(a.out, exist_ok=True)
     for i, g in enumerate(groups, 1):
         after = [t["name"] for t in items if t["name"] in set().union(*(waits[n] for n in g)) - set(g) - done]
-        print("%2d. %s%s%s" % (i, ", ".join(g), "" if at[g[0]]["late"] else "  [第一版]", "  [now]" if g in now else ""))
-        for what in ["after: " + ", ".join(after)] * bool(after) + ["等：%s" % at[g[0]]["hold"]] * bool(at[g[0]]["hold"]):
+        print("%2d. %s%s%s" % (i, ", ".join(g), "" if at[g[0]]["late"] else "  [first version]", "  [now]" if g in now else ""))
+        for what in ["after: " + ", ".join(after)] * bool(after) + ["waits for: %s" % at[g[0]]["hold"]] * bool(at[g[0]]["hold"]):
             print("    " + what)
         if a.out:
             with open(os.path.join(a.out, "%02d-%s.md" % (i, "-".join(re.sub(r"[^\w.]+", "-", n if k == 0 else re.split(r"[ #]", n)[-1]).lower() for k, n in enumerate(g)))), "w", encoding="utf-8") as f:

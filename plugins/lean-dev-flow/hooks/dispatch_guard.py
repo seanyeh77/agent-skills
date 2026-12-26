@@ -77,7 +77,7 @@ def main():
     if week >= 90 and once(session, "reset"):
         say.append("每週額度已用 %d%%：通知使用者一次，手上有額度重置的話現在可以按了；不用等回答，進行中的工作不停。" % week)
     if builds and week >= warn and chosen != "繼續" and once(session, "usage-week"):   # the 5-hour one is soon back
-        say.append("這週快用完了，只開第一版要的（`plan_slice.py` 的清單標 [第一版]；沒標就照先後）。")
+        say.append("這週快用完了，只開第一版要的（`plan_slice.py` 的清單標 [first version]；沒標就照先後）。")
     if full:
         deny.append("額度已用 %d%%：先不派新的實作代理。讓進行中的做完並提交，跑 `lane.sh status`；重置後（排好的時間到，或使用者按了重置）直接接著派，不用問使用者。" % used)
     elif used is not None and used >= stop and chosen == "關鍵路徑":

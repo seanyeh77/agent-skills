@@ -196,7 +196,7 @@ class Slice(unittest.TestCase):
         self.assertEqual(self.groups(self.run_(self.chain(*needs))[0]), ["Task 2, Task 3, Task 4", "Task 1, Task 5", "Task 6"])
         out, _ = self.run_(self.chain(*needs, head=["- **第一版**：Task 5、6"]))
         self.assertEqual(self.groups(out), ["Task 1, Task 5", "Task 6", "Task 2, Task 3, Task 4"])          # 1 too: 5 needs it
-        self.assertEqual(out.count("[第一版]"), 2)
+        self.assertEqual(out.count("[first version]"), 2)
         out, _ = self.run_(self.chain("none", "Task 1", "Task 2", head=["第一版：Task 2"]))
         self.assertEqual(self.groups(out), ["Task 1, Task 2", "Task 3"])                                     # never mixed with the rest
         out, _ = self.run_(self.chain("none", "Task 1", "Task 2", "none", head=["```", "第一版：Task 4", "```"]))
@@ -215,9 +215,9 @@ class Slice(unittest.TestCase):
     def test_a_task_that_waits_for_something_outside_is_alone_and_not_now(self):
         out, _ = self.run_(self.chain("none", "Task 1", "Task 2", "none", more={2: "- 等：0.9 發布"}))
         self.assertEqual(self.groups(out), ["Task 1", "Task 2", "Task 3", "Task 4"])
-        self.assertIn(" 2. Task 2\n    after: Task 1\n    等：0.9 發布\n", out)
+        self.assertIn(" 2. Task 2\n    after: Task 1\n    waits for: 0.9 發布\n", out)
         out, _ = self.run_(self.chain("none", "none", more={1: "- 等：你的決定"}))
-        self.assertIn(" 1. Task 1\n    等：你的決定\n", out)
+        self.assertIn(" 1. Task 1\n    waits for: 你的決定\n", out)
         self.assertIn("Task 2  [now]", out)
 
     def test_what_is_done_is_left_out(self):
