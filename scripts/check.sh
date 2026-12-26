@@ -15,6 +15,7 @@ limit(){
     pptx-decks) echo 23350 ;;
     motion-canvas) echo 9400 ;;
     lean-dev-flow) echo 5377 ;;
+    writing-style) echo 2800 ;;
     teaching-materials-style) echo 6600 ;;
     ui-design-system) echo 12200 ;;
     bash-terminal-progress-ui) echo 10200 ;;

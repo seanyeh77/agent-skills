@@ -4,6 +4,7 @@ SeanYeh 的 agent skills（SKILL.md 格式），同時整理成 Claude Code plug
 
 | Plugin | 用途 |
 |---|---|
+| `writing-style` | 文字風格：所有給人看的文字都適用的規則，加上簡報、筆記、圖、介面、README、註解、commit、通知各一節。其他 skill 寫字時會載入它 |
 | `teaching-materials-style` | 簡報與文件風格（不限教學），分四個 skill：`slidev-decks`（Slidev 投影片）、`pptx-decks`（PowerPoint）、`motion-canvas`（動畫）、`teaching-materials-style`（文件、筆記和各種工具畫的圖） |
 | `google-calendar-schedule-entry` | 把課表、作業與考試截止日加到 Google Calendar |
 | `bash-terminal-progress-ui` | bash 腳本與安裝程式的 spinner / 進度 UI |
@@ -72,6 +73,7 @@ cck trigger install --plugins-from seanyeh77-skills   # 查看用 cck trigger st
 ```bash
 codex plugin marketplace add seanyeh77/agent-skills
 codex plugin add lean-dev-flow@seanyeh77-skills        # 每個外掛各裝一次
+codex plugin add writing-style@seanyeh77-skills
 codex plugin add teaching-materials-style@seanyeh77-skills
 codex plugin add ui-design-system@seanyeh77-skills
 codex plugin add bash-terminal-progress-ui@seanyeh77-skills

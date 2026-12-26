@@ -27,7 +27,7 @@
 
 ## 修改與發佈
 
-1. 改 skill。新增 plugin 時也加進 `plugins/all` 的 `dependencies`，其他機器才會自動裝上。`<!-- shared:… -->` 之間的文字改 plugin 的 `shared/`，再跑 `scripts/sync_shared.py`。然後升它的 `plugin.json` 的 `version`。
+1. 改 skill。新增 plugin 時也加進 `plugins/all` 的 `dependencies`，其他機器才會自動裝上。文字風格的規則先改 `writing-style`，再搜尋其他 skill 裡同一條的寫法一起改。`<!-- shared:… -->` 之間的文字改 plugin 的 `shared/`，再跑 `scripts/sync_shared.py`。然後升它的 `plugin.json` 的 `version`。
 2. `scripts/check.sh` 通過後 commit。訊息一律英文，格式照 `plugins/lean-dev-flow/skills/lean-dev-flow/references/commits.md`；scope 寫外掛名稱。skill 的說明文字是產品，改規則用 `feat` 或 `fix`，不是 `docs`。`scripts/push.sh` 列出會發佈的 commit 和一個代碼；把清單給使用者看，同意後才帶代碼再跑一次。推送到 main 後它會更新本機安裝的外掛並比對版本；以 4 結束時，照它印的指令手動更新。之後開著的 session 由 [cck](https://github.com/xian208/cck) 的觸發器換新：裝好新版就重開閒置的舊版 session，對話會接上（每台機器裝一次，指令在 README）。沒裝的機器打 `/reload-plugins`，遠端連線不能用這個指令，只能重開。hook 不用：每次都跑已安裝的最新版（`hooks/run.py`），只有 `hooks.json` 多了新的事件才要重開。曾經連發三版都沒裝上，跑的一直是舊版。其他機器由 `plugins/all/hooks/update.py` 在使用者傳訊息時更新（要打開自動更新）。
 3. 字數上限和 lean-dev-flow 的程式上限在 `scripts/check.sh`，只降不升。lean-dev-flow 的新次版本要先用它自己做過一段產品工作，不然要給理由，`push.sh` 會擋。
 4. 不直接 `git push` 到 main：會跳過檢查。每個 clone 連結一次：`ln -s ../../.githooks/pre-push .git/hooks/pre-push`，`commit-msg` 也一樣：它擋下格式不對或有中日韓文字的 commit 訊息。

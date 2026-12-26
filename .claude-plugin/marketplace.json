@@ -7,6 +7,11 @@
   },
   "plugins": [
     {
+      "name": "writing-style",
+      "source": "./plugins/writing-style",
+      "description": "SeanYeh 的文字風格：文件、簡報、介面文字、註解、commit 訊息、通知等所有給人看的文字怎麼寫"
+    },
+    {
       "name": "teaching-materials-style",
       "source": "./plugins/teaching-materials-style",
       "description": "SeanYeh 的簡報與文件風格：Slidev 投影片、Notion 等文件與筆記、各種工具畫的圖、Motion Canvas 動畫（不限教學）"

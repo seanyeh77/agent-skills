@@ -1,0 +1,9 @@
+{
+  "name": "writing-style",
+  "description": "SeanYeh 的文字風格：文件、簡報、介面文字、註解、commit 訊息、通知等所有給人看的文字怎麼寫",
+  "version": "1.0.0",
+  "author": {
+    "name": "Hsiu-An Yeh",
+    "url": "https://github.com/seanyeh77"
+  }
+}

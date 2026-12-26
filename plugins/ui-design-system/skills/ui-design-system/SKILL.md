@@ -47,7 +47,7 @@ The source of truth is the repo `seanyeh77/ui-design-system` and its docs site. 
 - Tables: gray bold sticky header, 48 px rows, zebra plus grid lines, numbers right-aligned with the unit after each number, sort arrows and row checkboxes appear on hover, page numbers for paging, rows become cards on phones.
 - Feedback: skeletons shown immediately while loading; toasts bottom-right, 3 s, with Undo; dialogs centered, 400 px, blurred backdrop, secondary button left and primary right.
 - Formats: dates `2026/11/04（三）`, relative time within a week, 24-hour clock; amounts `NT$ 1,280`; file sizes `186 KB`, `54.9 MB`; large numbers are abbreviated (萬, 億) only in KPI cards. Use `UI.format` and `UI.t()`.
-- Copy: Traditional Chinese UI text; error messages state the cause and the fix. Only the point, in formal written wording: explanations at most 2 short sentences, nothing the screen already shows is said again, the same thing is said once, no question-style titles or links (「重看導覽」, not 「第一次使用？重看導覽」; confirm dialog titles may ask), common English terms kept and explained with `UI.Term`, long explanations moved to a linked doc.
+- Copy: load the `writing-style` skill. Traditional Chinese UI text; error messages state the cause and the fix. Only the point, in formal written wording: explanations at most 2 short sentences, nothing the screen already shows is said again, the same thing is said once, no question-style titles or links (「重看導覽」, not 「第一次使用？重看導覽」; confirm dialog titles may ask), common English terms kept and explained with `UI.Term`, long explanations moved to a linked doc.
 - Motion: hover 150 ms, tabs and switches 300 ms, theme change 300 ms, entrance 700 ms staggered 90 ms; tab and sidebar indicators move with a stretching "droplet" effect.
 - Source code with line numbers: `UI.CodeView`. Component architecture: `UI.LayerGraph` (layers, shared components listed below, line width by calls, inferred relations dashed). Other box-and-arrow diagrams: the `ui-graph-*` classes with `UI.GraphDefs` and `UI.GraphLegend`. In trees, label only the exceptional relations and explain the default once.
 - Tables, filters, overlays, forms, data viz, tree lists and page templates have fixed choices: follow the component README instead of re-deciding them.
@@ -64,7 +64,7 @@ Check the page against this list, at 390 px and 1280 px wide, in light and dark.
 - Sizes: body text is one size; secondary text is one step smaller. No ad-hoc sizes for a single row.
 - Wrapping: no label, heading, table header, tab or button text wraps. Widen it, shorten it, or truncate with an ellipsis and a tooltip.
 - Markdown: rendered, never shown raw. No visible backticks, asterisks or `#`; code inside a sentence uses the inline code style.
-- Text: only the point, in formal written Chinese. Explanations are at most 2 short sentences; nothing the screen already shows is said again; no question-style titles or links. See 文字語氣 in `docs/guidelines.md`.
+- Text: every sentence follows Copy above, the `writing-style` skill and 文字語氣 in `docs/guidelines.md`.
 - Cards: no card inside a card (one shadow per block). Blocks use `UI.Card`; TreeList, KpiCard, Alert and SettingsSection are already cards and lose their shadow inside `UI.Card`.
 - Titles: the page title appears once, in the top bar or as the page heading, not both.
 - Links: file paths, line references, IDs and anything else that points somewhere are links.
