@@ -89,6 +89,19 @@ class Capped(unittest.TestCase):
         self.assertEqual(self.run_it(*EAT, before=outer).stdout, "ate 200\noutside rc=0\n")
 
     @needs_systemd
+    def test_the_rest_goes_on_whatever_the_default_of_systemd_is(self):
+        seen = 'systemctl --user show "$(basename "$(cut -d: -f3 /proc/self/cgroup)")" -p OOMPolicy'
+        known = subprocess.run(["systemd-run", "--user", "--scope", "-q", "-p", "OOMPolicy=continue", "--", "true"], capture_output=True).returncode == 0
+        if known:
+            self.assertEqual(self.run_it("/bin/sh", "-c", seen).stdout, "OOMPolicy=continue\n")
+        with tempfile.TemporaryDirectory() as d:                             # a systemd before 253: the limit stays
+            with open(d + "/systemd-run", "w") as f:
+                f.write('#!/bin/sh\ncase "$*" in *OOMPolicy*) exit 1 ;; esac\nexec %s "$@"\n' % shutil.which("systemd-run"))
+            os.chmod(d + "/systemd-run", 0o755)
+            r = self.run_it("cat", "/proc/self/cgroup", PATH=d + ":" + os.environ["PATH"])
+        self.assertEqual((r.returncode, r.stderr, r.stdout.count(SLICE)), (0, "", 1))
+
+    @needs_systemd
     def test_two_at_once_share_one_limit(self):
         self.memory("300M")
         self.assertEqual(self.run_it(*EAT).returncode, 0)
