@@ -1,0 +1,81 @@
+name: Deploy slides to GitHub Pages
+
+# Needs Settings > Pages > Source: GitHub Actions. A pull request is checked, not published.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: SLIDES_DIR
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - if: hashFiles('MOTION_DIR/package-lock.json') != ''
+        run: npm ci && cd "$GITHUB_WORKSPACE/SLIDES_DIR" && OUT=$RUNNER_TEMP/check PY=python bash scripts/check-motion.sh
+        working-directory: MOTION_DIR
+      - run: OUT=$RUNNER_TEMP/check PY=python bash scripts/check-all.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: slide-check
+          path: ${{ runner.temp }}/check/*.txt
+
+  build:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - run: npm ci
+      - if: hashFiles('MOTION_DIR/package-lock.json') != ''
+        run: npm ci
+        working-directory: MOTION_DIR
+      - run: node scripts/build-all.mjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: SLIDES_DIR/dist
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

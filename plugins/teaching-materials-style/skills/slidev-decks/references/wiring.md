@@ -15,6 +15,11 @@
 - An older component that reads `useSlideContext().$clicks` jumps on the first click after a page change: replace it with `useClicks(key)`, the key unique to what the component shows.
 - A step that highlights every line of a code block, such as the `all` of `{all|2-3}`, gets no band: the code stays on its plain background in its syntax colors. The theme rule `.slidev-code:not(:has(.dishonored))` does this; keep it when you change the highlight styles.
 
+## Components for two common figures
+- `SyncCode`: the state of an algorithm (variables, two to five areas, processes that move between them) beside its program; the line highlight of the code block takes the same clicks. Every list has one entry per step, the opening included. The slot `stage` replaces the left side by another drawing, 740 px wide.
+- `DgLanes`: several rows on one time axis (threads on a core, requests), rows appear per click. One row only: `Gantt`.
+- The props are described at the top of each file.
+
 ## Accent picker
 - Viewers choose the accent color in every deck, with the color dot at the right end of the Slidev nav bar. The default is 青 #027874 for the teaching theme and 藍 #2457d6 for the UI variant (`DEFAULT_ACCENT` in `accent.ts`, always one of its 8 swatches). When the deck has transitions, the popover also offers the page-transition choice, which the template does not have yet.
 - Build the picker from `templates/slidev/`: `custom-nav-controls.vue` goes in the deck root, `accent.ts` in `utils/`, and `setup/main.ts` calls `applyAccent(storedAccent(), true)` once. `new_deck.py` does this only when the deck has no `setup/main.*`; otherwise add the three by hand. The popover is styled for the teaching theme; restyle it when the deck uses the UI variant.

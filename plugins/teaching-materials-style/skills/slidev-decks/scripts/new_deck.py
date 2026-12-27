@@ -3,6 +3,7 @@
 
     uv run --no-project python new_deck.py <slides_dir> <name> [--title TITLE] [--class CLS]
     uv run --no-project python new_deck.py --check OUTLINE-<name>.md
+    uv run --no-project python new_deck.py --site <slides_dir> [--title TITLE]
 
 Creates in <slides_dir>:
   <name>.md          headmatter (transition: view-transition, canvas 1920, hash router ...), a cover
@@ -16,6 +17,9 @@ A directory with no styles/index.* also gets the Textbook look (templates/slidev
 the other layouts and what they import. One that has its own stylesheet does not, so its look stays.
 Never overwrites a file: one that is there already and differs from the template is named.
 
+--site adds what publishes every deck of <slides_dir> on GitHub Pages (templates/site/): scripts to build and
+check all decks with copies of the checkers, a landing page with its list of decks, and the workflow.
+
 --check validates an OUTLINE file: every row says animated or static, every static has a reason,
 and it prints the share of animated slides for information (there is no minimum). In a table with a
 變化 column (every OUTLINE since 1.23.0) an animated row also names its change, and a figure that
@@ -25,8 +29,11 @@ it (check_facts.py; written by somebody who has not seen the slides, references/
 Standard library only.
 """
 import argparse
+import html
+import json
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -43,6 +50,7 @@ ANIM_HEADER = 'animated'  # the OUTLINE column whose header contains this word
 CHANGES = {'出現': 'appear', '標示': 'mark', '移動': 'move', '成長': 'grow', '數值': 'value', '輸入': 'type'}
 MOVING = {'移動', '成長', '數值', '輸入'}
 PROCESS = ('跟著的例子', '哪次執行', '什麼變成什麼')  # in the headers of the three columns for a process
+SITE = HERE.parent / 'templates' / 'site'
 TEXTBOOK = TEMPLATES / 'textbook'  # the look: laid out like the deck directory
 
 
@@ -321,6 +329,77 @@ def wiring(root: Path):
     return create, notices, scopes, has_nav, has_vt
 
 
+# ---------------------------------------------------------------- publishing
+
+def site_files(root: Path, title):
+    """Return (files to create as {path: content or source Path}, notices) for --site."""
+    notices = []
+    git = subprocess.run(['git', '-C', str(root), 'rev-parse', '--show-toplevel'], capture_output=True, text=True)
+    top = Path(git.stdout.strip()).resolve() if git.returncode == 0 else None
+    decks = []
+    for p in sorted(root.glob('*.md')):
+        text = p.read_text(encoding='utf-8-sig', errors='replace')
+        if text.startswith('---') and not re.match(r'(BRIEF|OUTLINE|NOTES|FACTS)-|README', p.name, re.I):
+            m = re.search(r'(?m)^title:[ \t]*(.+)$', text.split('\n---', 1)[0])
+            decks.append({'title': m[1].strip().strip('\'"') if m else p.stem, 'path': p.stem + '/', 'description': ''})
+    if not decks:
+        notices.append('這個目錄還沒有簡報，請先建立簡報，再把它加進 site/slides.json。')
+    title = title or (top or root).name
+    page = (SITE / 'site' / 'index.html').read_text(encoding='utf-8').replace('SITE_TITLE', html.escape(title))
+    files = {root / 'scripts' / n: SITE / 'scripts' / n for n in ('build-all.mjs', 'check-all.sh', 'decks.mjs')}
+    files[root / 'scripts' / 'slide-index.mjs'] = TEMPLATES / 'scripts' / 'slide-index.mjs'
+    for name in ('check_slides.py', 'check_facts.py'):
+        files[root / 'scripts' / name] = HERE / name
+    motion = next((d for d in (root / 'motion', root.parent / 'motion') if (d / 'package.json').is_file()), None)
+    if motion:
+        checker = HERE.parents[1] / 'motion-canvas' / 'scripts' / 'check_motion.py'
+        files[root / 'scripts' / 'check-motion.sh'] = SITE / 'scripts' / 'check-motion.sh'
+        if checker.is_file():
+            files[root / 'scripts' / 'check_motion.py'] = checker
+        elif not (root / 'scripts' / 'check_motion.py').exists():
+            notices.append('找不到 motion-canvas skill 的 check_motion.py，請複製到 scripts/，check-motion.sh 才能執行。')
+    files[root / 'site' / 'index.html'] = page
+    files[root / 'site' / 'slides.json'] = json.dumps(decks, ensure_ascii=False, indent=2) + '\n'
+    if top:
+        where = root.relative_to(top).as_posix()
+        flow = (SITE / 'pages.yml').read_text(encoding='utf-8')
+        beside = motion.relative_to(top).as_posix() if motion and motion.is_relative_to(top) else 'motion'
+        flow = flow.replace('SLIDES_DIR/dist', 'dist' if where == '.' else where + '/dist')
+        files[top / '.github' / 'workflows' / 'pages.yml'] = flow.replace('SLIDES_DIR', where).replace('MOTION_DIR', beside)
+        ignored = subprocess.run(['git', '-C', str(root), 'check-ignore', 'node_modules/x', 'dist/x', 'public/motion/x'], capture_output=True, text=True).stdout.split()
+        lacking = [n for n in ['node_modules/', 'dist/'] + ['public/motion/'] * bool(motion) if n + 'x' not in ignored]
+        if lacking:
+            notices.append('.gitignore 要加上：' + '、'.join(lacking) + '。')
+    else:
+        notices.append('這個目錄不在 git repo 裡，沒有建立部署用的 .github/workflows/pages.yml。')
+    if not (root / 'package-lock.json').exists():
+        notices.append('找不到 package-lock.json：workflow 用 npm ci 安裝套件，請先執行 npm install 並 commit 這個檔案。')
+    return files, notices
+
+
+def add_site(root: Path, title):
+    files, notices = site_files(root, title)
+    made, differ = [], []
+    for p, content in files.items():
+        data = content.read_bytes() if isinstance(content, Path) else content.encode('utf-8')
+        if not p.exists():
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
+            made.append(p)
+        elif p.read_bytes() != data and p.name not in ('index.html', 'slides.json'):
+            differ.append(p)
+    print('建立的檔案：' + ('' if made else '無'))
+    for p in made:
+        print(f'  {p}')
+    if differ:
+        notices.append('已存在而且和範本不同，沒有修改：' + '、'.join(p.name for p in differ) + '。請比對差異，決定要不要更新。')
+    for n in notices:
+        print('注意：' + n)
+    print(f'先讀 {REFERENCES / "publish.md"}：建置、檢查與部署')
+    print('\n下一步：在 site/slides.json 填每份簡報的 description，執行 bash scripts/check-all.sh 與 node scripts/build-all.mjs；'
+          '在 GitHub 的 Settings > Pages 把 Source 設為 GitHub Actions。')
+
+
 # ---------------------------------------------------------------- outline check
 
 def split_row(line):
@@ -462,10 +541,17 @@ def main():
     ap.add_argument('--title', help='deck title (default: the name)')
     ap.add_argument('--class', dest='cls', help='deck class on every slide (default: the name)')
     ap.add_argument('--check', metavar='OUTLINE', help='validate an OUTLINE file and exit')
+    ap.add_argument('--site', metavar='SLIDES_DIR', help='add the build, check and publish files for every deck of a directory')
     a = ap.parse_args()
 
     if a.check:
         sys.exit(check_outline(Path(a.check)))
+    if a.site:
+        root = Path(a.site).expanduser().resolve()
+        if not root.is_dir():
+            ap.error(f'沒有這個目錄：{root}')
+        add_site(root, a.title)
+        return
     if not a.slides_dir or not a.name:
         ap.error('需要 slides_dir 與 name（或用 --check OUTLINE 檔）')
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*', a.name):
@@ -495,6 +581,10 @@ def main():
             print('注意：' + n, file=sys.stderr)
         sys.exit(1)
 
+    for listed in (root / 'site' / 'slides.json', root / 'slides.json'):
+        if listed.is_file() and f'"{a.name}/' not in listed.read_text(encoding='utf-8'):
+            notices.append(f'{listed.relative_to(root)} 沒有修改。請加上 {{ "title": "{title}", "path": "{a.name}/" }}：'
+                           '沒有列出的簡報不會建置，也搜尋不到。')
     other_decks = sorted(p.stem[8:] for p in root.glob('OUTLINE-*.md'))
     made = []
     for p, content in {**deck, **create}.items():

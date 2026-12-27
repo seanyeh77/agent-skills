@@ -91,6 +91,57 @@ class Scaffold(unittest.TestCase):
         self.assertIn("utils/hl.js", self.files())
 
 
+class Site(unittest.TestCase):
+    def setUp(self):
+        self.top = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.top, True)
+        self.root = self.top / "slides"
+        subprocess.run(["git", "init", "-q", str(self.top)], check=True)
+        for name in ("one", "two"):
+            self.run_it(str(self.root), name, "--title", f"Deck {name}")
+
+    def run_it(self, *args):
+        r = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def test_files(self):
+        out = self.run_it("--site", str(self.root), "--title", "A & B")
+        self.assertEqual([(d["title"], d["path"]) for d in json.loads((self.root / "site/slides.json").read_text())],
+                         [("Deck one", "one/"), ("Deck two", "two/")])
+        page = (self.root / "site/index.html").read_text()
+        self.assertIn("<h1>A &amp; B</h1>", page)
+        self.assertIn("<!-- decks -->", page)
+        flow = (self.top / ".github/workflows/pages.yml").read_text()
+        self.assertIn("path: slides/dist", flow)
+        self.assertNotRegex(flow, "SLIDES_DIR|MOTION_DIR")
+        self.assertFalse((self.root / "scripts/check-motion.sh").exists())
+        for word in (".gitignore", "package-lock.json"):
+            self.assertIn(word, out)
+        for name in ("check_slides.py", "check_facts.py"):
+            self.assertEqual((self.root / "scripts" / name).read_bytes(), (SCRIPT.parent / name).read_bytes())
+
+    def test_motion_and_a_second_run(self):
+        self.run_it("--site", str(self.root))
+        (self.top / "motion").mkdir()
+        (self.top / "motion/package.json").write_text("{}")
+        (self.root / "scripts/check-all.sh").write_text("mine")
+        out = self.run_it("--site", str(self.root))
+        self.assertTrue((self.root / "scripts/check-motion.sh").is_file())
+        self.assertTrue((self.root / "scripts/check_motion.py").is_file())
+        self.assertEqual((self.root / "scripts/check-all.sh").read_text(), "mine")
+        self.assertIn("沒有修改：check-all.sh。", out)
+
+    def test_a_new_deck_is_missing_in_the_list(self):
+        self.run_it("--site", str(self.root))
+        self.assertIn('"path": "three/"', self.run_it(str(self.root), "three"))
+
+    def test_slides_at_the_top_of_the_repo(self):
+        self.run_it(str(self.top), "solo")
+        self.run_it("--site", str(self.top))
+        self.assertIn("path: dist", (self.top / ".github/workflows/pages.yml").read_text())
+
+
 class Change(unittest.TestCase):
     HEAD = nd.outline_md("T", "t").split("| 2 |")[0].replace("|  |  |  |  |", "| A | 1 | do x | y |")
 
