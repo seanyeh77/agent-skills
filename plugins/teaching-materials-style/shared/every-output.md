@@ -7,4 +7,4 @@ Throughout, "audience" means whoever reads or watches: students, reviewers, team
 - Fill tables of results from the data files with a script (print every number from the JSON or CSV, then copy), not by retyping from memory or from another report.
 - When results on one slide or table come from different versions of a method, program or rule set, say which version each comes from on that slide (title or note), for example "P and S2 under rules /4, S1 under /5".
 - Commands, output and measured numbers shown in a document or slide come from an actual run, never invented: run the commands when possible, keep example output faithful to current versions, and keep the same object's IDs, sizes and names consistent everywhere it appears.
-- Invented numbers that could be read as measurements (times, sizes, rates, counts with units) carry 示意 in the figure's caption row. Structure diagrams and plain labels such as block numbers do not.
+- Invented numbers that could be read as measurements (times, sizes, rates) carry 示意 in the caption row, unless the user says the audience knows. Structure diagrams and plain labels such as block numbers do not.

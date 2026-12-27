@@ -5,6 +5,7 @@ Walks every slide and every click step with the arrow key, waits until each step
 animation, no [data-busy], no change for 250 ms; at least --settle, at most 6 s longer) and reports:
   outside      element runs past the slide edge
   clipped      content cut off inside a box with hidden overflow, or a code line past the edge of its box
+               (outside, clipped, covers: the screenshot of a Camera counts as large as its window)
   covers       text, table, code or picture over the words of the title or the chapter label, or past the rule of
                the footer. Not checked: inside an iframe, shapes inside an SVG (its text is)
   wrap         heading, quiz question, table header, row label (tables and rows layouts), focus item,
@@ -32,6 +33,8 @@ animation, no [data-busy], no change for 250 ms; at least --settle, at most 6 s 
                within 100 ms (the layout around it changed height for a moment, such as a caption that types onto
                an extra line). Not checked for drift and jump: text whose words change (typing moves its edge),
                endless animations
+  frame        (warning) a side of the accent frame on a screenshot (Camera.vue) runs through text or a control. A frame
+               around something that floats over other content is reported too: leave it when it looks right
   dense        (warning) more than 450 characters visible at once in a step-by-step figure (.sd)
   statement    statement sentence wrapped in a card, shadow, box or colored bar
   quiz-icon    icon or check mark on a quiz option
@@ -170,8 +173,9 @@ CHECK_JS = r"""
     const cs = getComputedStyle(el);
     const op = opacityOf(el);
     if (op < 0.05) continue;
-    if (r.right > S.right + 2 || r.bottom > S.bottom + 2 || r.left < S.left - 2 || r.top < S.top - 2) out.push(['outside', cls(el), short(el)]);
-    if (['hidden', 'clip'].includes(cs.overflowX) && el.scrollWidth > el.clientWidth + 2 && !el.closest('.slidev-code')) out.push(['clipped', cls(el), short(el)]);
+    const inCam = el.closest('.cam-page');  // Camera.vue: a picture larger than its window, cut on purpose
+    if (!inCam && (r.right > S.right + 2 || r.bottom > S.bottom + 2 || r.left < S.left - 2 || r.top < S.top - 2)) out.push(['outside', cls(el), short(el)]);
+    if (['hidden', 'clip'].includes(cs.overflowX) && el.scrollWidth > el.clientWidth + 2 && !el.closest('.slidev-code') && !el.matches('.cam')) out.push(['clipped', cls(el), short(el)]);
     const decor = [];
     if (variant !== 'ui') {
       // the third length of each shadow is its blur; without blur it is a ring or a band
@@ -319,12 +323,39 @@ CHECK_JS = r"""
     const solid = el.matches('.slidev-code, .term, table, img, video');
     if (!solid && (!ownTextOf(el) || el.closest('.slidev-code, .term, table'))) continue;
     if (el.closest('.tb-foot, style, script') || heads.some(h => h.contains(el)) || !visible(el) || opacityOf(el) < 0.05) continue;
-    for (const q of solid ? [el.getBoundingClientRect()] : glyphs(el)) {
+    for (const q of solid ? [(el.closest('.cam') || el).getBoundingClientRect()] : glyphs(el)) {
       const h = heads.find(h => glyphs(h).some(t => Math.min(t.right, q.right) - Math.max(t.left, q.left) > 2 * sc && Math.min(t.bottom, q.bottom) - Math.max(t.top, q.top) > 2 * sc));
       const low = (q.bottom - footTop) / sc;
       if (!h && low <= 2) continue;
       out.push(['covers', cls(el) + (h ? ' over ' + short(h) : ' ' + Math.round(low) + ' px past the footer rule'), short(el)]);
       break;
+    }
+  }
+  // Camera.vue: the frame on a screenshot. Along each side, count the places where the picture changes from one pixel
+  // to the next: a line on empty ground has at most the borders it crosses (4 seen), one through text or buttons 12 to 26.
+  for (const hl of page.querySelectorAll('.cam-hl.on')) {
+    const img = hl.parentElement.querySelector('img.on');
+    if (!img || !img.naturalWidth || !visible(hl)) continue;
+    const a = img.getBoundingClientRect(), b = hl.getBoundingClientRect(), k = img.naturalWidth / a.width;
+    const cv = Object.assign(document.createElement('canvas'), { width: img.naturalWidth, height: img.naturalHeight });
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    let px;
+    try { g.drawImage(img, 0, 0); px = g.getImageData(0, 0, cv.width, cv.height).data; } catch { continue; }
+    const x = (b.left - a.left) * k, y = (b.top - a.top) * k, w = b.width * k, h = b.height * k;
+    const thick = Math.max(1, 5 * sc * k), skip = Math.round(14 * w / hl.offsetWidth);
+    const at = (u, v) => {
+      const i = 4 * (Math.min(Math.max(Math.trunc(v), 0), cv.height - 1) * cv.width + Math.min(Math.max(Math.trunc(u), 0), cv.width - 1));
+      return 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+    };
+    for (const [side, len, point] of [['top', w, (i, d) => at(x + i, y + d)], ['bottom', w, (i, d) => at(x + i, y + h - d)],
+      ['left', h, (i, d) => at(x + d, y + i)], ['right', h, (i, d) => at(x + w - d, y + i)]]) {
+      let most = 0;
+      for (let s = 0; s <= 4; s++) {
+        let n = 0;
+        for (let i = skip; i + 3 < len - skip; i++) if (Math.abs(point(i + 3, s * thick / 4) - point(i, s * thick / 4)) > 30) { n++; i += 4; }
+        most = Math.max(most, n);
+      }
+      if (most > 5) out.push(['frame', side + ' side runs through text or controls', img.getAttribute('alt') || '']);
     }
   }
   if (page.querySelector('.qz-opt svg, .qz-check')) out.push(['quiz-icon', '', '']);
@@ -1066,7 +1097,7 @@ def outline_problems(path, maxclick):
 
 
 REFERENCES_URL = 'https://github.com/seanyeh77/agent-skills/blob/main/plugins/teaching-materials-style/skills/slidev-decks/references/'
-WARNINGS = {'formula', 'contrast-bg', 'reference', 'dense'}
+WARNINGS = {'formula', 'contrast-bg', 'reference', 'dense', 'frame'}
 
 
 def next_steps(problems, warnings, theme, shots):

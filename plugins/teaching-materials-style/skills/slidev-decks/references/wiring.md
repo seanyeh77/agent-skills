@@ -8,12 +8,19 @@
 - Present from Chrome: Firefox switches pages without animation. Check the transitions by sampling `document.documentElement.getAnimations({ subtree: true })` during a page change in a headless browser: the `::view-transition-*` animations must run, and the content animation must change with the direction.
 
 ## Clicks inside a slide
-- `templates/slidev/` holds `utils/clicks.js`, `utils/phases.js`, `styles/motion.css`, the components `Stepper`, `Dg`, `RevealTable`, `Gantt`, `TerminalTyping`, `Note` and `ProcessStage`, and the layouts `compare` and `focus`. `new_deck.py` copies the ones a deck lacks and names the ones that differ. They depend on each other, so update them together.
+- `templates/slidev/` holds `utils/clicks.js`, `utils/phases.js`, `styles/motion.css`, the components `Stepper`, `Dg`, `RevealTable`, `Gantt`, `TerminalTyping`, `Note`, `Camera` and `ProcessStage`, and the layouts `compare` and `focus`. `new_deck.py` copies the ones a deck lacks and names the ones that differ. They depend on each other, so update them together.
 - `sample` on `Stepper`, `Dg`, `Gantt` or `ProcessStage` prints 示意 in the caption row.
 - `styles/motion.css` holds the transitions and the rule that hides every stacked text but the current one. `styles/index.css` imports it on its first line; its selectors start with `.slidev-layout`, so it still wins over the theme below it.
 - The Textbook look is in `templates/slidev/textbook/`: `styles/theme.css`, the other layouts (`cover`, `textbook`, `figure`, `section`, `quiz` and more), `slide-top.vue` (progress bar and footer), `Tile` for `bento`, `utils/split.js` and two setup files. `new_deck.py` copies it only into a directory with no `styles/index.*`; into an older deck copy what it names by hand. The components need the theme's rules for `.sd`, `.term`, `.cmp`, `.fc` and `.rt`. `theme.css` is mostly built CSS on two long lines: do not edit those, add rules at its end or in the deck's `styles/index.css`.
 - An older component that reads `useSlideContext().$clicks` jumps on the first click after a page change: replace it with `useClicks(key)`, the key unique to what the component shows.
 - A step that highlights every line of a code block, such as the `all` of `{all|2-3}`, gets no band: the code stays on its plain background in its syntax colors. The theme rule `.slidev-code:not(:has(.dishonored))` does this; keep it when you change the highlight styles.
+
+## Walking through a screenshot
+- `Camera` shows a real screenshot through a window: the whole picture first, then every click moves and zooms to one part and frames it. The props are described at the top of the file.
+- Take the screenshots with a script (Playwright, `deviceScaleFactor: 2`, one viewport size for all) with made-up data, no customer names or addresses, so they can be taken again after the product changes. Save as webp: a tenth of the size of a PNG.
+- One panel per click. Four panels in one frame with one sentence did not explain any of them. The note answers: what is this number, what is normal, and what does it mean when it turns red. Take the meaning from the product's own code or configuration, not from its label.
+- Read the coordinates from the page (`getBoundingClientRect()` in the capture script) and put the frame in the empty space around the panel: not through a title, a button or an axis. The checker warns (`frame`) when a side runs through something; look at every step anyway.
+- Several states of one page (normal, no data, connection lost) are several pictures of the same size: the window stays, the picture fades.
 
 ## Components for two common figures
 - `SyncCode`: the state of an algorithm (variables, two to five areas, processes that move between them) beside its program; the line highlight of the code block takes the same clicks. Every list has one entry per step, the opening included. The slot `stage` replaces the left side by another drawing, 740 px wide.
@@ -28,6 +35,7 @@
 - Every new deck has it: `/` or the magnifier in the nav bar finds slides by title, chapter and text, in every deck of the directory, and goes to the page. Leave it out only when the user asks.
 - Files from `templates/slidev/`: `components/SlideSearch.vue`, `utils/search.js`, `scripts/slide-index.mjs`, `vite.config.ts` (the plugin `slideIndex()`), `setup/shortcuts.ts` and the `<SlideSearch />` line in `custom-nav-controls.vue`. `new_deck.py` never changes an existing one of the last three and names what to add; add the Vite plugin first, because the build fails when the dialog is used without it.
 - The index is made from the source files at every build; nothing is kept by hand. `node scripts/slide-index.mjs` prints the slides without a title, which can only be found by their text.
+- `/` also works while a Chinese input method is on: the browser then reports ㄥ or `Process` instead of `/`, so `setup/shortcuts.ts` listens for the key itself. An older deck copies that file again.
 - It reads the decks with `@slidev/parser`, which npm installs with `@slidev/cli`; with pnpm add it to `devDependencies`.
 - Several decks: see `publish.md`.
 

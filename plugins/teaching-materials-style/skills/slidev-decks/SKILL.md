@@ -44,7 +44,7 @@ Throughout, "audience" means whoever reads or watches: students, reviewers, team
 - Fill tables of results from the data files with a script (print every number from the JSON or CSV, then copy), not by retyping from memory or from another report.
 - When results on one slide or table come from different versions of a method, program or rule set, say which version each comes from on that slide (title or note), for example "P and S2 under rules /4, S1 under /5".
 - Commands, output and measured numbers shown in a document or slide come from an actual run, never invented: run the commands when possible, keep example output faithful to current versions, and keep the same object's IDs, sizes and names consistent everywhere it appears.
-- Invented numbers that could be read as measurements (times, sizes, rates, counts with units) carry 示意 in the figure's caption row. Structure diagrams and plain labels such as block numbers do not.
+- Invented numbers that could be read as measurements (times, sizes, rates) carry 示意 in the caption row, unless the user says the audience knows. Structure diagrams and plain labels such as block numbers do not.
 <!-- /shared:every-output -->
 
 <!-- shared:titles -->
@@ -83,32 +83,33 @@ Design the argument before the look.
 - Layouts: cover; section divider; objectives or agenda; focus; statement; definition (term left, meaning and example right); compare table; quiz; figure with a one-line takeaway in the accent color; reference table; Bento grid for summaries; end slide naming the next topic.
 - Turn a rule that would be a paragraph into something visible, in this order: a step-by-step diagram; a real example or output first, the rule as its takeaway; short sentences one per click (focus layout); a condition-and-result table; before/after diff; a quiz whose explanation is the rule. Only when none fits, a statement: the conclusion as a one-line heading, at most one short muted sentence below it, left-aligned and vertically centered.
 - Headings and labels never wrap: shorten them or widen the column. "Not yet" and "not chosen" use the muted ink color, never opacity.
-- Compare tables: name the first column (項目, 情況); two equal cells become one cell across both columns.
+- Tables only for values compared side by side; first try a real picture, a diagram or a chart. Compare tables: name the first column (項目, 情況); two equal cells become one cell across both columns.
 - Bold text needs a family that has the weight (Noto Sans TC 400 to 700); a one-weight face such as 芫荽 Iansui gets a fake bold. Colors, radii and fonts come from the design-system tokens, never hard-coded.
 - Formulas use KaTeX, also the ones the checker only warns about (plain prose excepted) (`$…$`; in an SVG, a `foreignObject` with `tex('…$x$…')` from `utils/tex.js`), at the body size and in the ink and accent tokens. Name quantities with short words, `\text{waiting} = \text{cycles} - \text{busy}`, unless the field always uses the letter (n, p) and the slide says what it is.
 
 ## Animation
 - An algorithm is animated on one example before its code, proof or rules. An API gets a complete program that uses it, not only a list of calls.
 - A slide about a process (a request, a lookup, a state change) follows one real example from an actual run: each step shows what it receives, what it works on and what it hands on, and the result moves to become the next input. Build it with `ProcessStage` and `usePhases`, fill its OUTLINE columns first, and have the ledger of facts written blind (`process-slide.md`). Else only fades; text changed in place types per character (`TypeText`). Measured results animate the data itself (`references/data-animation.md`).
-- Never: 3D scenes, a camera that pans or zooms, a box on top of another box, more than one thing moving per click, more than 3.5 s of automatic play per click. A second click during play goes straight to the next step.
+- Never: 3D scenes, a camera that pans or zooms (except `Camera` on screenshots), a box on top of another box, more than one thing moving per click, more than 3.5 s of automatic play per click. A second click during play goes straight to the next step.
+- A product is shown with real screenshots in `Camera` (`wiring.md`): the whole picture, then one panel per click; the note says what its number means and what a warning color means. A frame never crosses text or a button.
 - For a new deck or process slide, show two directions as stills (start, mid-step, end) of the key slide; the user picks before you build.
 - A component that follows the clicks reads `useClicks(key)` from `utils/clicks.js` (copied by `new_deck.py`), never `useSlideContext().$clicks`, and never names a variable `$clicks`. Every position is a function of the click count, so going back works. Every property a click changes is in a CSS transition, from `styles/motion.css` or the component's own style; a component that plays in timed phases sets `data-busy` on its root while it plays.
-- Tool by OUTLINE change: appear, mark, value: clicks, `RevealTable` or `Dg`; a path that is the point: Motion Canvas (`motion-canvas`). Also: Magic Move, line highlight (one band), terminal typing (15 ms per character, a long command in 0.8 s; full-slide `.term.big` 40 px), code-to-diagram sync, before/after diff, annotated commands. No countdown timers.
-- Step-by-step diagrams carry "Step x of y" and a caption, and end with the contrast case when there is one: what goes wrong without the key action, the changed element in the accent color. A quiz on that point comes right after it.
+- Tool by OUTLINE change: appear, mark, value: clicks, `RevealTable` or `Dg`; a path that is the point: Motion Canvas (`motion-canvas`). Also: Magic Move, line highlight (one band), terminal typing, code-to-diagram sync. No countdown timers.
+- Step-by-step diagrams carry "Step x of y" and a caption, and end with the contrast case when there is one: what goes wrong without the key action, the changed element in the accent color.
 - Diagrams fill at least 70 % of the content width or height (1760 x 720 px), box text 24 px or more. With many rows, tighten the row pitch (down to 56 px, boxes 44 px) instead of scaling the picture down.
-- Never animate the same content twice: after a line-by-line reveal, later slides show those lines at once. A complete file appears in full on one slide only, the earlier one; explanation from the later one goes to the script.
+- Never animate the same content twice: after a line-by-line reveal, later slides show those lines at once. A complete file appears in full on one slide only, the earlier one.
 
 ## Terminal, demos and quizzes
 - The prompt is a plain `$`; inside a container or remote shell, that shell's own prompt (`/ # `). When the working directory matters, show it in the terminal title bar, updated after each `cd`; otherwise leave the bar empty.
 - Trim output to the columns and lines that make the point, mark skipped lines with `...` and say in the note what was omitted and which moment a snapshot shows. No display-only flags such as `--format`. With grep, also match the header line (`grep -E 'Proto|9877'`).
 - The final click state shows every command typed on the slide. Output matches the audience's environment, and examples that stand for different data look different.
-- Commands run in order from the state earlier slides leave: create every file a slide reads with a command, cover what a repeat run causes (a name already in use), show how to leave interactive sessions (`exit`). Use small, fast downloads.
-- Errors people really hit become 「常見錯誤」 slides: the real error first, then the fix. Two approaches are compared with the same command or metric and the same columns, ideally on the same subject.
+- Commands run in order from the state earlier slides leave: create every file a slide reads with a command, cover what a repeat run causes (a name already in use), show how to leave interactive sessions (`exit`).
+- Errors people really hit become 「常見錯誤」 slides: the real error first, then the fix. Two approaches are compared with the same command or metric and the same columns.
 - Quiz (A/B/C/D, show of hands, no Slido; its data in a small table between question and options): asked only after every concept, rule and term it depends on has been shown, options included (add a definition slide right before it when needed), and setting up content that comes later, never a joke. The question fits on one line (down to 46 px). The next click marks the correct option in the accent, mutes the others and fades in a short explanation.
 
 ## Flow
 - Code or text that does not fit is shortened first; a smaller font is the last resort.
-- Decks are reusable: no wording tied to one event or class (本課程, 學員, TA, 休息 10 分鐘, 今天 3 小時) on slides or in the script; use 接下來, 重點整理, 專案. Describe the audience's environment neutrally (「提供的 Linux 主機」), without the infrastructure behind it (virtualization platform, internal tools, hosts). Environment-specific steps and presenter-only details go in the script file, with the alternative.
+- Decks are reusable: no wording tied to one event or class (本課程, 學員, TA, 休息 10 分鐘, 今天 3 小時) on slides or in the script; use 接下來, 重點整理, 專案. Describe the audience's environment neutrally (「提供的 Linux 主機」), without the infrastructure behind it (virtualization platform, internal tools, hosts). Environment-specific steps and presenter-only details go in the script file.
 - No abrupt jumps: add or reorder a bridging slide. Recap slides add something, such as a map of what was covered.
 - Ask the user before restructuring a section.
 
@@ -116,7 +117,7 @@ Design the argument before the look.
 - Run the checker once more with `--theme`, then switch two swatches by hand and look at the diagrams.
 - After every rebuild, restart the preview server and pass `--expect '<changed text>'`: a stale build then fails.
 - Look at the screenshots (`--shots`) of changed slides at every click, then give them to a reader who has not seen the deck (`reading-test.md`).
-- Check every SVG diagram at every click with a geometry script (reference: scripts/check-diagrams.py in seanyeh77/cluster-slurm-slides): a line running inside a box or across a label, overlapping labels, a label sticking out of its box, anything outside the viewBox. Then look at a full-resolution screenshot of the diagram alone.
+- Check every SVG diagram at every click with a geometry script (reference: scripts/check-diagrams.py in seanyeh77/cluster-slurm-slides): a line running inside a box or across a label, overlapping labels, a label sticking out of its box, anything outside the viewBox.
 - `check_zh.py` gives two false alarms on a Slidev file: the half-width colon in `::note::`, and missing spaces inside a later slide's frontmatter. Every other report counts.
 - In Vue template attribute props, write `&amp;lt;` to show a literal `<`.
 - Test interactive features in a real browser; arrow keys and space must still change slides afterwards.

@@ -6,6 +6,7 @@ cache, or the one named in CHROME. Without uv or Chromium it fails; a skipped ch
 """
 import contextlib, functools, glob, http.server, importlib.util, io, json, os, shutil, subprocess, sys, tempfile, threading, time, unittest
 from pathlib import Path
+from urllib.parse import quote
 
 PLAYWRIGHT = "playwright==1.66.0"
 if importlib.util.find_spec("playwright") is None:
@@ -303,6 +304,24 @@ class Browser(unittest.TestCase):
         fig = '<div class="sd" style="font-size:24px"><p>WORDS</p><p style="visibility:hidden">' + "word " * 200 + '</p></div>'
         self.each("dense", bad=[fig.replace("WORDS", "word " * 120)], good=[fig.replace("WORDS", "word " * 100)])
         self.assertIn("dense", cs.WARNINGS)
+
+    def camera(self, top, scale=2, on="on"):
+        """A screenshot of 1000 x 500 with a row of ten buttons at y 100 to 140, zoomed inside a window of 1400 x 700."""
+        buttons = "".join(f"<rect x='{60 + 90 * i}' y='100' width='60' height='40' fill='white' stroke='black' stroke-width='2'/>" for i in range(10))
+        svg = f"<svg xmlns='http://www.w3.org/2000/svg' width='1000' height='500'><rect width='1000' height='500' fill='white'/>{buttons}</svg>"
+        return ('<div class="cam" style="position:absolute;left:80px;top:200px;width:1400px;height:700px;overflow:hidden">'
+                f'<div class="cam-page" style="position:absolute;left:0;top:0;width:1000px;height:500px;transform-origin:0 0;transform:scale({scale})">'
+                f'<img class="on" alt="buttons" style="position:absolute;width:100%;height:100%" src="data:image/svg+xml,{quote(svg)}">'
+                f'<div class="cam-hl {on}" style="position:absolute;box-sizing:border-box;border:2px solid #027874;left:20px;top:{top}px;width:960px;height:200px"></div></div></div>')
+
+    def test_frame_through_the_controls_of_a_screenshot_is_a_warning(self):
+        self.each("frame", bad=[self.camera(120), self.camera(138)], good=[self.camera(80), self.camera(160), self.camera(120, on="")])
+        self.assertIn("frame", cs.WARNINGS)
+
+    def test_zoomed_screenshot_is_cut_on_purpose(self):
+        self.assertEqual(self.kinds('<h1 class="tb-title">Title</h1>' + self.camera(80, scale=3)), [])
+        # only the picture may be larger than its window; the window itself still has to fit
+        self.assertIn("outside", self.kinds(self.camera(80).replace("left:80px", "left:900px")))
 
     def test_movement_on_purpose_is_no_shift(self):
         bar = '<svg width="1800" height="800"><rect id="a" y="9" height="80" style="x:0px;width:200px;%s"/></svg>'
