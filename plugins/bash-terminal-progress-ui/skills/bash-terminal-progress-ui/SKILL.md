@@ -5,7 +5,14 @@ description: "SeanYeh's look for terminal programs, in bash, Python or any langu
 
 # Terminal UI
 
-The look and technique of the dotfiles installer (github.com/seanyeh77/dotfiles, install.sh): ANSI control sequences, no libraries. The code here is bash, for macOS's bash 3.2 and `curl ... | bash` too. In another language keep the look and the rules, and use its standard library.
+The look and technique of the dotfiles installer (github.com/seanyeh77/dotfiles, install.sh): ANSI control sequences, no libraries.
+
+1. Copy the template instead of writing the code again: every part of the look is in it, and the mistakes below are solved.
+   - bash 3.2 and later: `templates/ui.sh`. Source it, or paste it into a script that runs as `curl ... | bash`.
+   - Python 3.9 and later: `templates/ui.py`. Copy it beside the program, or paste the class into it.
+   - Another language: port one of them with its standard library. In Python not `curses`: it takes the whole screen.
+2. Try it first: `bash ui.sh demo`, `python3 ui.py demo`. The demo at the end is also the example of how to call each part.
+3. Afterwards run `scripts/check_terminal.py` on the program, also when only its menu changed.
 
 ## The look
 
@@ -47,134 +54,53 @@ The look and technique of the dotfiles installer (github.com/seanyeh77/dotfiles,
 - Colours only on a terminal, not with `NO_COLOR` set. Plain mode (pipe, file, `TERM=dumb`) keeps every fact as text without control sequences: `==> step`, `!! warning`, `xx error`. A question needs a terminal: without one, stop with an error that names the options.
 - Texts: short English.
 
-Menus and questions, in bash and in Python: read `references/menus.md` before writing one.
+## What the templates have
 
-## Idea
+| | `ui.sh` | `ui.py` |
+|---|---|---|
+| Start | `ui_start NAME DESCRIPTION [FACTS]` | `ui = UI(name, about, facts)` |
+| Lines | `section` `row` `note` `info` `ok` `warn` `die` | the same, as methods |
+| Menu | `m_new`, `m_add`, `m_run TITLE one\|many` | `ui.menu(title, options, many=False)` |
+| Default yes, one key | `ask_yn` | `ui.yes` |
+| Default no, whole line | `ask_sure` | `ui.sure` |
+| A line of text | `ask_line` | `ui.line` |
+| One step | `run LABEL COMMAND...` | `ui.steps((label, [command, ...]))` |
+| Steps at once | `job NAME LABEL COMMAND...`, `jobs_wait` | `ui.steps(..., at_once=4)` |
+| Countdown | | `ui.countdown(seconds, text)` |
 
-An animation is the same line (or block of lines) redrawn every 0.2 s with the next frame. The commands' own output never reaches the screen: it goes to a log file, and only the UI writes to the terminal through a separate file descriptor.
+- The commands' own output goes to `~/.local/state/NAME/run.log`; the screen shows its last line, cleaned and cut.
+- `ui.sh` sets the EXIT, INT, TERM, QUIT and HUP traps. A script that needs its own EXIT trap calls `ui_end` in it: a second `trap ... EXIT` replaces the first.
+- In `ui.sh` a step runs in a subshell: variables that it sets are lost. A step that is a function of several commands: `job NAME LABEL FUNCTION; jobs_wait || ...`. In `run ... || ...` and `if run ...` bash goes on after a failure inside the function; the template stops with an error there. `ok`, `warn` and the like inside a step go to the log; print what matters after it.
+- `q`, Esc and Ctrl+D: `m_run` is false, `ask_yn` ends the program, `ui.py` raises `Quit`: catch it once around all questions.
+- With little memory (`MemAvailable` under 2 GB) run one at a time: `SERIAL=1`, `at_once=1`, and limit what a compiler starts (`MAKEFLAGS=-j2`).
 
-## Building blocks
-
-| Sequence | Effect |
-|---|---|
-| `\r` | cursor to the start of the line |
-| `\e[K` | clear from the cursor to the end of the line |
-| `\e[<n>A` | cursor up n lines |
-| `\e[?25l` / `\e[?25h` | hide / show the cursor |
-| `\e[1m` `\e[2m` `\e[31m` `\e[32m` `\e[33m` `\e[36m` `\e[0m` | bold, dim, red, green, yellow, cyan, reset |
-
-## 1. Decide UI or plain mode, split screen and log
-
-```bash
-ESC=$'\033'
-UI=0
-# A real terminal on /dev/tty, not CI, not forced plain. stdin may be the curl pipe, so test the tty itself.
-if [ -z "${CI:-}" ] && [ "${MY_PLAIN:-0}" != 1 ] && [ -t 1 ] && { : </dev/tty; } 2>/dev/null; then UI=1; fi
-case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in *[Uu][Tt][Ff]*8*) FRAMES=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏) ;; *) FRAMES=('|' '/' '-' '\') ;; esac
-
-LOG="${XDG_STATE_HOME:-$HOME/.local/state}/myscript/install.log"; mkdir -p "${LOG%/*}"; : > "$LOG"
-exec 3>&1 4>&2                       # fd 3 / 4 = the real screen
-[ "$UI" = 1 ] && exec >>"$LOG" 2>&1  # everything else goes to the log
-```
-
-In plain mode (no TTY, CI, `> file`) print `==> step [t=Ns]` lines and let all command output through.
-
-## 2. Window width, measured again while drawing
-
-```bash
-COLS=80
-term_cols() {
-  local c; c="$(stty size </dev/tty 2>/dev/null | awk '{print $2}')"
-  case "$c" in ''|*[!0-9]*) ;; *) [ "$c" -gt 20 ] && COLS="$c" ;; esac
-}
-term_cols
-```
-
-Re-measure every second or so inside the redraw loops: the window can be narrowed mid-run. A line that wraps makes the next redraw land one line too low, and the screen fills with copies.
-
-Always cut variable text to the space left, counted in **columns**, not characters: `${#s}` and `${s:0:$w}` count characters, but a Chinese, Japanese or Korean character or an emoji takes two columns. Clean log text before showing it: a tab is one character and up to eight columns, and a control sequence in a job's output can clear the screen.
-
-```bash
-cols_of() { # cols_of TEXT -> $WIDTH; every non-ASCII character counts as 2, so never too few
-  local a="${1//[![:ascii:]]/}"; WIDTH=$((${#a} + 2 * (${#1} - ${#a})))
-}
-cut_cols() { # cut_cols TEXT COLUMNS -> $CUT (a variable: no subshell per frame)
-  local s="$1" max="$2" i=0 w=0 c
-  cols_of "$s"; if [ "$WIDTH" -le "$max" ]; then CUT="$s"; return; fi
-  CUT=""
-  while [ "$i" -lt "${#s}" ]; do
-    c="${s:$i:1}"; case "$c" in [[:ascii:]]) w=$((w + 1)) ;; *) w=$((w + 2)) ;; esac
-    [ "$w" -le "$max" ] || return 0
-    CUT="$CUT$c"; i=$((i + 1))
-  done
-}
-last_line() { # last_line FILE: its last line as plain text
-  tail -n 1 "$1" 2>/dev/null | sed "s/${ESC}\[[0-9;?]*[A-Za-z]//g" | tr '\t' ' ' | tr -d '\000-\010\013-\037\177'
-}
-```
-
-## 3. One step: a background spinner
-
-```bash
-SPIN_PID=""
-spin_start() { # spin_start LABEL
-  [ "$UI" = 1 ] || { printf '==> %s\n' "$1"; return; }
-  local label="$1" t0="$SECONDS"
-  (
-    trap - INT TERM; exec 2>/dev/null   # bash 3.2 otherwise prints trap warnings when it is killed
-    i=0
-    while :; do
-      [ $((i % 5)) = 0 ] && term_cols
-      cols_of "$label"; w=$((COLS - WIDTH - 14)); [ "$w" -gt 0 ] || w=0
-      cut_cols "$(last_line "$LOG")" "$w"
-      printf '\r%s[K  %s[36m%s%s[0m %s %s[2m%ss  %s%s[0m' "$ESC" "$ESC" "${FRAMES[$((i % ${#FRAMES[@]}))]}" "$ESC" "$label" \
-        "$ESC" "$((SECONDS - t0))" "$CUT" "$ESC" >&3
-      i=$((i + 1)); sleep 0.2
-    done
-  ) &
-  SPIN_PID=$!
-}
-spin_stop() { # spin_stop OK|FAIL LABEL ELAPSED
-  [ -z "$SPIN_PID" ] || { kill "$SPIN_PID" 2>/dev/null || true; wait "$SPIN_PID" 2>/dev/null || true; SPIN_PID=""; }   # wait returns 143
-  [ "$UI" = 1 ] || return 0
-  if [ "$1" = OK ]; then m="${ESC}[32m✓${ESC}[0m"; else m="${ESC}[33m!${ESC}[0m"; fi
-  printf '\r%s[K  %s %s %s[2m(%ss)%s[0m\n' "$ESC" "$m" "$2" "$ESC" "$3" "$ESC" >&3
-}
-```
-
-## 4. Several jobs at once
-
-One line per job, all redrawn in place: code in `references/parallel-jobs.md`. The block is always exactly n physical lines, no job reads the terminal, and with little memory they run one at a time.
-
-## 5. Clean up on exit and Ctrl-C
-
-```bash
-trap '[ "$?" = 0 ] || spin_stop FAIL "stopped" 0 2>/dev/null; printf "%s[?25h" "$ESC" >&3; stty echo </dev/tty 2>/dev/null' EXIT
-trap 'exit 130' INT TERM
-```
-
-## 6. Test it in a real terminal
-
-Run it in a tmux server of its own, at several widths, and look at the screen:
+## Check it
 
 ```console
-$ export TMUX_TMPDIR="$(mktemp -d)"; unset TMUX      # or it types into the user's own tmux
-$ tmux -f /dev/null new-session -d -x 60 -y 24 'env -u CI LC_ALL=C.UTF-8 bash ./install.sh'
-$ sleep 2; tmux capture-pane -p                      # add -e to keep the colours
-$ tmux kill-server                                   # this private server only
+$ python3 scripts/check_terminal.py --text "Choose what to install" -- env HOME="$(mktemp -d)" bash install.sh
+q        ok
+Ctrl+Z   when stopped: the cursor is hidden; after fg: the menu is not drawn again
 ```
 
-- 40, 60 and 120 columns, with Chinese, tabs and colour codes in it.
-- Also test Ctrl-C in the middle (cursor back, no job left), a failing step, and plain mode (`| cat`).
-- To wait for the end, wait for a result file or the exit code, not for text on the screen: a spinner or an old line can match.
+TEXT is a line of the menu. It tries q, Esc, Ctrl+C, Ctrl+D, Ctrl+\, SIGTERM and SIGHUP to the program alone, Ctrl+Z, and Ctrl+Z with `bg` before `fg`, and Down pressed many times, each in a new run, so the program must be harmless until the menu: a HOME of its own or a dry run. With `--running`, TEXT is the label of a step that is under way. It also finds programs that were left running. It does not check the look or the other questions. Those:
 
-## Pitfalls seen in practice
+- In a tmux server of its own (`export TMUX_TMPDIR="$(mktemp -d)"; unset TMUX`, then `tmux -f /dev/null new-session -d -x 40 -y 12 ...` and `tmux capture-pane -p`), at 40, 60 and 120 columns, with more rows than fit, Chinese names, tabs and colour codes: no line wraps.
+- At the last question type the answer too early, and paste a command that contains a `y`: neither may start anything.
+- A failing step, more steps than rows, and plain mode (`| cat`).
+- Wait for a result file or the exit code, not for text that an old line can match. Not from a job started with `&` in a script: it ignores Ctrl+C.
 
-- **Line wraps → screen fills with copies**: seen with one Chinese log line at 60 columns. Re-measure while drawing and cut every variable part with `cut_cols`.
-- **A job's output wipes the block**: `ESC[2J` in a log line shown as it is clears the screen.
-- **Colour codes break alignment**: pad the plain text first (`printf '%-20s'`), then add colour around it; escape codes count as characters for `%-20s` and `${#var}`.
-- **`curl | bash`**: stdin is the script itself. Read answers with `read ... </dev/tty`, and a script that re-executes itself must drain stdin first (`[ -t 0 ] || cat >/dev/null`) or curl gets SIGPIPE.
-- **A spinner that stops moving** means the main loop itself is not running: usually the machine is out of memory (swapping), not a slow download. Run fewer jobs when free memory is low (e.g. `MemAvailable` under 2 GB → `SERIAL=1`), and cap compiler parallelism.
-- **Stalled downloads hang forever** behind a happy spinner: `curl --connect-timeout 20 --speed-limit 1024 --speed-time 60` and retry; wrap other network commands in `timeout`.
-- **bash 3.2 (macOS)**: no `${var,,}`, no associative arrays, `"${arr[@]}"` on an empty array fails under `set -u` (use `${arr[@]+"${arr[@]}"}`); background subshells print trap warnings unless they reset traps and silence stderr.
-- **Elapsed time**: `$SECONDS`, no `date` calls in the loop.
+## Mistakes seen, for a port or an older program
+
+- **Ctrl+Z leaves the shell without cursor and echo, and the menu dead after `fg`.** In bash: switch it off while a menu or one-key question is open, `stty -echo -icanon min 1 time 0 susp undef` (macOS also `dsusp undef`), and restore the saved `stty -g`. In another language: on SIGTSTP restore the terminal, then stop; notice the return by looking whether the terminal is in line mode again, because bash's `fg` sends no SIGCONT to a job that still runs. bash repairs part of this at the prompt, dash does not: test in dash.
+- **A lock jumps around in the menu** (Ghostty): line mode without echo looks like a password question, and `read -s` leaves that state between two keys. Never `stty -echo` without `-icanon`, and restore the saved `stty -g`, not `stty echo`.
+- **Only one way out restores the terminal.** `finally` does not run on SIGTERM, SIGQUIT and SIGHUP without a handler; a trap must name them.
+- **A program in the background is stopped** when it changes the terminal (SIGTTOU): only do it in the foreground, and do not read there either (SIGTTIN): those keys are for the shell.
+- **A typed-ahead or pasted `y` starts something**: flush, then compare a whole line. `input()` and `sys.stdin` read ahead into a buffer that the flush and `select` do not see: `os.read(fd, 1)`.
+- **A line wraps and the screen fills with copies**: measure the window at every draw and cut in columns, not characters: Chinese, Japanese, Korean and emoji take two. Pad before adding colour.
+- **A step's output wipes the block**: a log line can hold `ESC[2J` or a tab. Clean it.
+- **`curl | bash`**: stdin is the script. Read answers from `/dev/tty`; a script that runs itself again drains stdin first (`[ -t 0 ] || cat >/dev/null`).
+- **The program ends and its steps go on**: a job in bash ignores Ctrl+C, and a signal to a program does not reach its children. End the whole tree.
+- **A step hangs behind the spinner**: no terminal for it (`</dev/null`, `GIT_TERMINAL_PROMPT=0`), and time limits: `curl --connect-timeout 20 --speed-limit 1024 --speed-time 60` and retry, `timeout`.
+- **A spinner that stops moving**: the machine is out of memory, not a slow download. Fewer jobs at once.
+- **`set -e`**: `wait` for a killed spinner returns 143, and `[ ... ] && command` as a function's last line returns 1.
+- **bash 3.2**: no `${var,,}`, no associative arrays, and `"${arr[@]}"` of an empty array fails under `set -u` (`${arr[@]+"${arr[@]}"}`).

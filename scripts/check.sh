@@ -18,7 +18,7 @@ limit(){
     writing-style) echo 2800 ;;
     teaching-materials-style) echo 6600 ;;
     ui-design-system) echo 12200 ;;
-    bash-terminal-progress-ui) echo 10180 ;;
+    bash-terminal-progress-ui) echo 9430 ;;
     *) echo 6000 ;;
   esac
 }
