@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""SessionStart hook: gives Claude the rule for notifying the user, and turns on the settings it needs.
+"""SessionStart hook: gives Claude the rules for notifying the user and for not stopping to ask, and turns on the settings it needs.
+
+KEEP_GOING is a standing permission, not a reminder: told "do not stop to ask", Claude still stopped for hours to ask
+whether to commit, because Claude Code itself says to commit only when asked.
 
 Claude Code itself pushes when an action needs the user (a permission or the question dialog,
 "Push when actions required"). Whether the work is done is something only Claude knows: it ends
@@ -32,6 +35,17 @@ RULE = """通知使用者（PushNotification 工具：終端機的桌面通知�
 其他時候都不發，包括：還在等子代理、背景指令、workflow 或排定的喚醒回報，這一輪先停下來時；只是回報進度時；他剛問、顯然還在看的簡短回答。
 
 一次交付只發一則：在最後一則回覆送出前發，內容一行、200 字內，先寫他要做什麼（例如「推播腳本改好了，要你決定要不要推送」），不寫「完成了」這種沒有資訊的話。"""
+
+KEEP_GOING = """
+
+開始做之後不停下來問。使用者交代或同意做一件事，就是同意做到最後：實作、測試、審查、修正找到的問題、在本機 commit、合併到本機主幹。這是他對本機 commit 和合併的固定授權，優先於「使用者要求才 commit」和 skill 裡逐步請他同意的規定；專案的 CLAUDE.md 或他自己另有規定時照那個。
+
+- 要問的在動手前一次問完。只有答案會改變成果、又查不到的才問。
+- 中途有疑問：先想有沒有更好的做法，沒有就照自己的建議做。最後的回報列出替他決定了什麼、怎麼改回來。
+- 還有下一步就直接做，不用「要我繼續嗎」「要我 commit 嗎」結束回覆。
+- 仍然要他同意：推送、發佈、部署，刪除不是自己建立的東西，改資料庫結構或主機設定，花錢，以及其他退不回來的事。他已經同意過的不再問。先做完不受影響的，最後一次問完；他說過不要問的，這些就留著不做，寫在回報裡。
+
+他只是問問題、討論、選設計或練習時不適用：回答就好，不自己動手改。"""
 
 TURNED_ON = """
 
@@ -119,7 +133,8 @@ def turn_on(path):
 def main():
     if os.environ.get("NOTIFY_WHEN_NEEDED", "").lower() == "off":
         return
-    said, settings = RULE, os.environ.get("NOTIFY_WHEN_NEEDED_SETTINGS", "").lower() != "off"
+    said = RULE + ("" if os.environ.get("NOTIFY_WHEN_NEEDED_KEEP_GOING", "").lower() == "off" else KEEP_GOING)
+    settings = os.environ.get("NOTIFY_WHEN_NEEDED_SETTINGS", "").lower() != "off"
     if os.environ.get("PLUGIN_ROOT", "-") == os.environ.get("CLAUDE_PLUGIN_ROOT"):       # only Codex sets both
         path = os.path.join(os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex"), "config.toml")
         if not settings or not codex(path):

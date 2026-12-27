@@ -1,7 +1,7 @@
 {
   "name": "notify-when-needed",
-  "description": "通知（桌面與手機）只在需要使用者時發：真的做完、或要他回答才能繼續；還在等子代理或背景工作時不發。在 Codex 裡設定它自己的通知",
-  "version": "1.2.0",
+  "description": "通知（桌面與手機）只在需要使用者時發：真的做完、或要他回答才能繼續；還在等子代理或背景工作時不發。開始做之後不停下來問，本機 commit 和合併也直接做；推送、部署和退不回來的事仍然先問。在 Codex 裡設定它自己的通知",
+  "version": "1.3.0",
   "author": {
     "name": "Hsiu-An Yeh",
     "url": "https://github.com/seanyeh77"

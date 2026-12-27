@@ -65,6 +65,14 @@ class Rule(unittest.TestCase):
         self.assertEqual(self.run_hook({"NOTIFY_WHEN_NEEDED": "off"}), "")
         self.assertFalse(os.path.exists(self.path))
 
+    def test_keep_going_has_its_own_switch(self):
+        said = self.run_hook()
+        self.assertIn("固定授權", said)
+        self.assertIn("仍然要他同意：推送", said)
+        said = self.run_hook({"NOTIFY_WHEN_NEEDED_KEEP_GOING": "off"})
+        self.assertNotIn("固定授權", said)
+        self.assertIn("PushNotification", said)
+
     def test_matcher_covers_compaction(self):
         with open(os.path.join(HOOKS, "hooks.json")) as f:
             matcher = json.load(f)["hooks"]["SessionStart"][0]["matcher"]
