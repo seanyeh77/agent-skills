@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Terminal UI for Python 3.9 and later, standard library only: header, result lines, steps, countdown, menus, questions.
 
-Copy it beside a program (or paste the class into it), then: ui = UI("name", "description").
+Copy it beside a program (or paste it from >>> to <<<), then: ui = UI("name", "description").
 Try it: python3 ui.py demo"""
+# >>> bash-terminal-progress-ui ui.py (keep this line and the last one: check_terminal.py compares what is between them)
 import contextlib, math, os, re, select, signal, subprocess, sys, tempfile, time, unicodedata
 from pathlib import Path
 
@@ -22,7 +23,7 @@ class UI:
     def __init__(self, name, about, facts=""):
         env = os.environ
         self.out = sys.stdout
-        self.ui = bool(termios) and self.out.isatty() and env.get("TERM", "dumb") != "dumb" and not env.get("CI")
+        self.ui = bool(termios) and self.out.isatty() and env.get("TERM", "dumb") != "dumb" and not env.get("CI") and env.get("UI_PLAIN") != "1"
         self.color = self.ui and not env.get("NO_COLOR")
         utf = re.search("utf-?8", env.get("LC_ALL") or env.get("LC_CTYPE") or env.get("LANG") or "", re.IGNORECASE)
         names = ("ok", "bad", "warn", "dot", "on", "off", "no", "bar", "more", "move")
@@ -113,9 +114,10 @@ class UI:
             return False
 
     @contextlib.contextmanager
-    def keys(self, hide=True):
+    def keys(self, hide=True, drop=False):
         """Keys one by one and not shown; the terminal is put back however this ends, and before Ctrl+Z stops the program.
-        Yields on(): call it in every round of the loop. True means that the program is back from Ctrl+Z: draw again."""
+        Yields on(): call it in every round of the loop. True means that the program is back from Ctrl+Z: draw again.
+        DROP: keys pressed meanwhile are thrown away; they would answer the next question, or go to the shell."""
         before = None
 
         def on():
@@ -133,9 +135,9 @@ class UI:
                 os.write(self.out.fileno(), b"\033[?25l")   # unbuffered: Ctrl+Z can come in the middle of a write
             return back
 
-        def off():
+        def off(when=termios.TCSADRAIN if termios else 0):
             if before and self._foreground():
-                termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, before)
+                termios.tcsetattr(sys.stdin.fileno(), when, before)
                 if hide:
                     os.write(self.out.fileno(), b"\033[?25h")
 
@@ -159,7 +161,7 @@ class UI:
         finally:
             if pausable:
                 signal.signal(signal.SIGTSTP, signal.SIG_DFL)
-            off()
+            off(*[termios.TCSAFLUSH] if drop and termios else [])
 
     def _press(self, on):
         """the key, or "again" when the program is back from Ctrl+Z"""
@@ -303,7 +305,7 @@ class UI:
         if not self.ui:
             print(f"==> {text(math.ceil(seconds))}", flush=True)
             return time.sleep(seconds)
-        with self.keys() as on:
+        with self.keys(drop=True) as on:
             while (left := end - time.monotonic()) > 0:
                 on()
                 line = self.cut(text(math.ceil(left)), self.size()[0] - 5)
@@ -334,7 +336,7 @@ class UI:
             return (f"  {self.paint(self.frames[tick % len(self.frames)], 'cyan')} {label} "
                     + self.paint(f"{int(time.monotonic() - start[i])}s  {self.cut(last, room) if room > 3 else ''}", "dim"))
 
-        with tempfile.TemporaryDirectory() as tmp, self.keys() if self.ui else contextlib.nullcontext(lambda: False) as on:
+        with tempfile.TemporaryDirectory() as tmp, self.keys(drop=True) if self.ui else contextlib.nullcontext(lambda: False) as on:
             try:
                 while len(done) < len(steps):
                     while waiting and len(running) < at_once:
@@ -384,6 +386,8 @@ class UI:
             for label in failed:
                 self.warn(f"{label} failed")
         return failed
+
+# <<< bash-terminal-progress-ui
 
 
 def demo():

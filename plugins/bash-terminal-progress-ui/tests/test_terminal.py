@@ -1,5 +1,5 @@
 """The demos of both templates leave the terminal as it was, and check_terminal.py notices when one does not."""
-import importlib.util, os, shutil, subprocess, sys, tempfile, time, unittest
+import importlib.util, os, shutil, signal, subprocess, sys, tempfile, time, unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -7,6 +7,73 @@ SKILL = Path(__file__).parents[1] / "skills/bash-terminal-progress-ui"
 CHECK = SKILL / "scripts/check_terminal.py"
 MENU = "Where to install?"
 RUN = {"ui.sh": "bash", "ui.py": sys.executable}
+
+
+class Files(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def test_copies_of_the_template(self):
+        """after a change of a template: add a line "VERSION FILE HASH" to templates/versions, with the new version of the plugin"""
+        def copy(text):
+            (self.tmp / "copy").write_text(text)
+            r = subprocess.run([sys.executable, str(CHECK), "--copy", str(self.tmp / "copy")], capture_output=True, text=True)
+            return r.returncode, r.stdout
+        for name in RUN:
+            text = (SKILL / "templates" / name).read_text()
+            code, out = copy("#!/bin/sh\nmine\n" + text + "\nmore\n")
+            self.assertEqual(code, 0, out)
+            code, out = copy(text.replace("0.2", "0.3"))
+            self.assertEqual(code, 1)
+            self.assertIn("changed by hand", out)
+            code, out = copy("\n".join(line for line in text.splitlines() if "bash-terminal-progress-ui" not in line))
+            self.assertEqual(code, 1)
+            self.assertIn("without its marks", out)
+        self.assertEqual(copy("no template\n")[0], 2)
+        self.assertEqual(copy(text.replace("progress-ui ui.py", "progress-ui ui.zsh"))[0], 1)
+
+    def test_an_old_copy_is_noticed(self):
+        skill = self.tmp / "skill"
+        shutil.copytree(SKILL, skill)
+        with (skill / "templates/versions").open("a") as f:
+            f.write("9.9.9 ui.sh 0123456789abcdef\n")
+        r = subprocess.run([sys.executable, str(skill / "scripts/check_terminal.py"), "--copy", str(SKILL / "templates/ui.sh")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertRegex(r.stdout, r"ui.sh \d+\.\d+\.\d+: replace it with 9.9.9")
+
+    def test_no_half_characters_without_utf8(self):
+        r = subprocess.run(["bash", "-c", '. "$1"; for n in 4 5 6 7 8; do cut_cols "ab中文" $n; echo "$CUT"; done', "x", str(SKILL / "templates/ui.sh")],
+                           capture_output=True, env={**os.environ, "LC_ALL": "C"})
+        self.assertEqual(r.stdout.decode().split(), ["ab", "ab中", "ab中", "ab中", "ab中文"])
+        r = subprocess.run(["bash", "-euc", '. "$1"; cut_cols "" -1', "x", str(SKILL / "templates/ui.sh")], capture_output=True, env={**os.environ, "LC_ALL": "C"})
+        self.assertEqual((r.returncode, r.stderr), (0, b""))
+
+    def test_the_screen(self):
+        spec = importlib.util.spec_from_file_location("check_terminal", CHECK)
+        ct = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ct)
+        menu = "Title\r\none\r\ntwo\r\n"
+        for again in ("\033[3A", "\033[3F", "\0338", "\033[u", "\033[H", "\033[1;1H", "\033[2J\033[H", "\033[3A\033[1G\033[J"):
+            screen = ct.Screen("\0337\033[s" + menu + (again + menu) * 5, 20, 5)
+            self.assertEqual((screen.count("Title"), screen.wrapped, screen.unknown), (1, [], set()), repr(again))
+        self.assertEqual(ct.Screen(menu * 3, 20, 5).count("Title"), 3)
+        for fits in ("a" * 20 + "\033(B\033[m\r\n", "\033]0;" + "t" * 50 + "\a", "-\b" * 50, "中" * 10, "a" * 10 + "\t" + "b" * 4):
+            self.assertEqual(ct.Screen(fits, 20, 5).wrapped, [], repr(fits))
+        for wraps in ("a" * 21, "中" * 11, "a" * 19 + "中", "a" * 10 + "\t" + "b" * 8):
+            self.assertEqual(len(ct.Screen(wraps, 20, 5).wrapped), 1, repr(wraps))
+        self.assertEqual(ct.Screen("\033[2L", 20, 5).unknown, {"L"})
+        harmless = ct.Screen("\033[2 q\033[!p\033[38:5:1m\033[?25l\033=\033H", 20, 5)
+        self.assertEqual((harmless.unknown, harmless.lines), (set(), [[]]))
+
+    def test_released_versions_stay(self):
+        """a line that was published says which version an old copy is: add lines, never change one"""
+        name = "templates/versions"
+        old = subprocess.run(["git", "show", "origin/main:./" + name], cwd=SKILL, capture_output=True, text=True)
+        if old.returncode:
+            self.skipTest("nothing published to compare with")
+        now = (SKILL / name).read_text().splitlines()
+        self.assertEqual(now[:len(old.stdout.splitlines())], old.stdout.splitlines())
 
 
 @unittest.skipUnless(shutil.which("dash"), "dash is not installed")
@@ -57,7 +124,7 @@ class Terminal(unittest.TestCase):
         with ThreadPoolExecutor(2) as pool:
             for name, (code, out) in zip(broken, pool.map(lambda c: self.check(c[0]), broken.values())):
                 self.assertEqual(code, 1, name + "\n" + out)
-                bad = [line.split()[0] for line in out.splitlines() if not line.endswith(" ok")]
+                bad = [line.split()[0] for line in out.splitlines() if not line.endswith(" ok") and ": template " not in line]
                 self.assertEqual(bad, broken[name][1], out)
 
     def test_reading_in_the_background_is_noticed(self):
@@ -105,6 +172,69 @@ class Terminal(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertRegex(out, "q +still running: sleep 48.1")
 
+    def test_keys_pressed_during_steps_answer_nothing(self):
+        bodies = {"ui.sh": "run Step-1 sleep 2\nif ask_yn Sure?; then row YES; else row NO; fi\n",
+                  "ui.py": "ui.steps(('Step-1', ['sleep', '2'])); ui.row('YES' if ui.yes('Sure?') else 'NO')\n"}
+        bodies = list(bodies.items()) + [("ui.py", "ui.countdown(2, lambda left: 'Step-1'); ui.row('YES' if ui.yes('Sure?') else 'NO')\n")]
+        for name, body in bodies:
+            with self.subTest(body):
+                s = self.terminal(self.program(name, body))
+                self.assertTrue(s.until("Step-1"))
+                s.type("\ny\n")
+                self.assertTrue(s.until("[Y/n]"))
+                s.rest(1)
+                s.type("n")
+                self.assertTrue(s.until("NO", 5), s.raw)
+                self.assertNotIn("YES", s.raw)
+
+    def test_keys_pressed_during_steps_do_not_reach_the_shell(self):
+        for name in RUN:
+            with self.subTest(name):
+                s = self.terminal(self.program(name, self.STEPS[name]))
+                self.assertTrue(s.until("Step A"))
+                s.type("QQ")
+                time.sleep(0.5)
+                for group in s.children():
+                    os.kill(group, signal.SIGTERM)
+                self.assertTrue(s.until("$ "))
+                s.type("echo do''ne\n")
+                self.assertTrue(s.until("done"), s.raw)
+                self.assertNotIn("QQ", s.raw)
+
+    def test_a_long_title_is_no_mistake(self):
+        for name, body in {"ui.sh": "m_new; m_add First x 0; m_run 'Choose which components to install on this machine' one || true\n",
+                           "ui.py": "from ui import Quit\ntry: ui.menu('Choose which components to install on this machine', [('First', 'x', '')])\nexcept Quit: pass\n"}.items():
+            with self.subTest(name):
+                code, out = self.check(self.program(name, body), text="Choose which components to install on this machine")
+                self.assertEqual(code, 0, out)
+                self.assertIn(f"{name}: template {name}", out)   # found beside the program
+
+    def test_a_long_label_and_a_long_argument(self):
+        label = "Downloading and installing the components that you chose earlier"
+        for name, body in {"ui.sh": f"run '{label}' sleep 47.3\n", "ui.py": f"ui.steps(('{label}', ['sleep', '47.3']))\n"}.items():
+            with self.subTest(name):
+                command = ["sh", "-c", ": " + "x" * 300 + "; exec " + " ".join(self.program(name, body))]
+                code, out = self.check(command, text=label, options=["--running"])
+                self.assertEqual(code, 0, out)
+
+    def test_steps_with_similar_names_are_no_copies(self):
+        body = "run 'Install packages of Node' sleep 1.5\nrun 'Install packages of Ruby' sleep 47.4\n"
+        code, out = self.check(self.program("ui.sh", body), text="Install packages of Node", options=["--running"])
+        self.assertRegex(out, "40 cols +ok")
+
+    def test_a_bad_layout_is_noticed(self):
+        long = "a very long description that goes on and on and on, and then a little more"
+        body = f'm_new; m_add First "{long}" 0; m_add Second "{long}" 0; m_run Title one || true\n'
+        command = self.program("ui.sh", body)
+        self.assertEqual(self.check(command, text="Title")[0], 0)
+        ui = self.tmp / "ui.sh"
+        ui.write_text(ui.read_text().replace('if [ "$WIDTH" -le "$2" ]; then CUT', "if true; then CUT"))
+        code, out = self.check(command, text="Title")
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, "40 cols +a line wraps.*; drawing again leaves copies")
+        self.assertRegex(out, "120 cols +ok")
+
+    @unittest.skipUnless(Path("/proc/self/stat").exists(), "this system has ps and no /proc")
     def test_without_ps(self):
         """small images have none"""
         bin = self.tmp / "bin"
@@ -201,6 +331,9 @@ class Terminal(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("==> A step that fails", r.stdout)
             self.assertIn("!! A step that fails failed", r.stderr)
+            s = self.terminal(["env", "UI_PLAIN=1", *self.command(name)])
+            self.assertTrue(s.until("==> A step that fails"), s.raw)
+            self.assertNotIn("\033[", s.raw.replace("\033[2J", ""))
 
 
 def load_tests(loader, tests, pattern):

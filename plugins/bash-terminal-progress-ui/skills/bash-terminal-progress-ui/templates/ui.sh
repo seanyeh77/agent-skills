@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # Terminal UI for bash 3.2 and later: header, result lines, spinner, parallel jobs, menus, questions.
-# Source it, or paste it into a script that is run as "curl ... | bash". Then: ui_start NAME DESCRIPTION [FACTS].
+# Source it, or paste it from >>> to <<< into a script that is run as "curl ... | bash". Then: ui_start NAME DESCRIPTION [FACTS].
 # Try it: bash ui.sh demo
 
+# >>> bash-terminal-progress-ui ui.sh (keep this line and the last one: check_terminal.py compares what is between them)
 ESC=$'\033'; UI=0; HAS_TTY=0; COLS=80; UI_STTY=""; LOG=/dev/null
 J_NAMES=(); J_T0=(); J_BAD=0; J_DRAWN=0; UI_TMP=""; M_DONE=0; WIDE=1
 
 # ---- start and end ----
 ui_start() { # ui_start NAME DESCRIPTION [FACTS]: header on the screen, everything that commands print in the log
   if { : </dev/tty; } 2>/dev/null; then HAS_TTY=1; UI_STTY="$(stty -g </dev/tty 2>/dev/null || true)"; fi
-  # stdin may be the script itself, so it does not count; MY_PLAIN=1 forces plain text
-  if [ "$HAS_TTY" = 1 ] && [ -t 1 ] && [ -z "${CI:-}" ] && [ "${TERM:-dumb}" != dumb ] && [ "${MY_PLAIN:-0}" != 1 ]; then UI=1; fi
+  # stdin may be the script itself, so it does not count; UI_PLAIN=1 forces plain text
+  if [ "$HAS_TTY" = 1 ] && [ -t 1 ] && [ -z "${CI:-}" ] && [ "${TERM:-dumb}" != dumb ] && [ "${UI_PLAIN:-0}" != 1 ]; then UI=1; fi
   B=""; D=""; G=""; Y=""; R=""; C=""; N=""
   if [ "$UI" = 1 ] && [ -z "${NO_COLOR:-}" ]; then
     B="${ESC}[1m"; D="${ESC}[2m"; G="${ESC}[32m"; Y="${ESC}[33m"; R="${ESC}[31m"; C="${ESC}[36m"; N="${ESC}[0m"
@@ -38,7 +39,11 @@ ui_end() { # at every end: no step goes on, the cursor and the keys as they were
     [ -f "$UI_TMP/job.$j.rc" ] || kill $(tree "$(cat "$UI_TMP/job.$j.pid")") 2>/dev/null || true
     cat "$UI_TMP/job.$j.log" 2>/dev/null || true
   done
-  if [ "$UI" = 1 ]; then printf '%s[?25h' "$ESC" >&3; keys_off 2>/dev/null || true; fi
+  if [ "$UI" = 1 ]; then
+    printf '%s[?25h' "$ESC" >&3
+    [ ${#J_NAMES[@]} = 0 ] || drop_keys 2>/dev/null || true
+    keys_off 2>/dev/null || true
+  fi
   rm -rf "${UI_TMP:?}"
 }
 procs() { # PID PARENT GROUP FOREGROUND-GROUP of every process; from /proc first: small images have no ps
@@ -59,6 +64,10 @@ keys_on() { # typed keys are not shown, and Ctrl+Z does nothing: a stopped menu 
   # -icanon too: Ghostty takes line mode without echo for a password question and draws a lock at the cursor
   stty -echo -icanon min 1 time 0 susp undef </dev/tty; stty dsusp undef </dev/tty 2>/dev/null || true   # dsusp: Ctrl+Y on macOS
 }
+drop_keys() { # keys pressed while steps ran would answer the next question, or go to the shell
+  foreground || return 0
+  stty -icanon min 0 time 0 </dev/tty; cat </dev/tty >/dev/null
+}
 keys_off() { if [ -n "$UI_STTY" ] && foreground; then stty "$UI_STTY" </dev/tty; fi; }
 
 # ---- width: counted in columns, measured again while drawing ----
@@ -70,14 +79,19 @@ cols_of() { # cols_of TEXT -> WIDTH; every non-ASCII character counts as 2 (with
   local a="${1//[![:ascii:]]/}"; WIDTH=$((${#a} + WIDE * (${#1} - ${#a})))
 }
 cut_cols() { # cut_cols TEXT COLUMNS -> CUT (a variable: no subshell per frame)
-  local s="$1" i=0 w=0 c
+  local s="$1" i=0 w=0 c=""
   cols_of "$s"; if [ "$WIDTH" -le "$2" ]; then CUT="$s"; return 0; fi
   CUT=""
   while [ "$i" -lt "${#s}" ]; do
     c="${s:$i:1}"; case "$c" in [[:ascii:]]) w=$((w + 1)) ;; *) w=$((w + WIDE)) ;; esac
-    [ "$w" -le "$2" ] || return 0
+    [ "$w" -le "$2" ] || break
     CUT="$CUT$c"; i=$((i + 1))
   done
+  if [ "$WIDE" = 1 ]; then   # characters are bytes here: do not leave a part of a UTF-8 one
+    case "$c" in [$'\200'-$'\277'])
+      while :; do case "$CUT" in *[$'\200'-$'\277']) CUT="${CUT%?}" ;; *) break ;; esac; done; CUT="${CUT%?}" ;;
+    esac
+  fi
 }
 last_line() { # last_line FILE: its last line without control sequences, which could clear the screen
   tail -n 1 "$1" 2>/dev/null | sed "s/${ESC}\[[0-9;?]*[A-Za-z]//g" | tr '\t' ' ' | tr -d '\000-\010\013-\037\177'
@@ -170,7 +184,7 @@ jobs_end() { # waits for the jobs so far; J_BAD=1 when one failed
     [ "$left" -gt 0 ] || break
     TICK=$((TICK + 1)); sleep 0.2
   done
-  if [ "$UI" = 1 ]; then printf '%s[?25h' "$ESC" >&3; keys_off; fi
+  if [ "$UI" = 1 ]; then printf '%s[?25h' "$ESC" >&3; drop_keys; keys_off; fi
   for i in "${!J_NAMES[@]}"; do
     jd="$UI_TMP/job.${J_NAMES[$i]}"; wait "$(cat "$jd.pid")" 2>/dev/null || true
     cat "$jd.log"; [ "$(cat "$jd.rc")" = 0 ] || { J_BAD=1; [ "$UI" = 1 ] || warn "$(cat "$jd.label") failed ($(cat "$jd.rc"))"; }
@@ -273,7 +287,7 @@ ask_yn() { # ask_yn QUESTION: default yes, one key, no Enter. Only for what can 
 ask_sure() { # ask_sure QUESTION: default no, for what cannot be undone. Keys typed ahead are dropped and the whole
   local a="" # line must be y, so a pasted command with a y in it does not count
   [ "$UI" = 1 ] || die "this asks questions and needs a terminal: $1"
-  stty -icanon min 0 time 0 </dev/tty; cat </dev/tty >/dev/null; keys_off
+  drop_keys; keys_off
   printf '\n  %s%s%s %s[y/N]%s ' "$B" "$1" "$N" "$D" "$N" >/dev/tty
   IFS= read -r a </dev/tty || return 1
   case "$a" in [Yy]|[Yy][Ee][Ss]) return 0 ;; *) return 1 ;; esac
@@ -284,6 +298,8 @@ ask_line() { # ask_line QUESTION DEFAULT -> ANSWER; ends with Enter
   IFS= read -r ANSWER </dev/tty || return 1
   ANSWER="${ANSWER:-$2}"
 }
+
+# <<< bash-terminal-progress-ui
 
 # ---- demo: delete from here when pasting ----
 if [ "${1:-}" = demo ] && [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then

@@ -1,0 +1,29 @@
+# The terminal templates on a real Mac: bash 3.2, ps instead of /proc, and other terminal settings than on Linux.
+name: terminal
+on:
+  push:
+    paths: ["plugins/bash-terminal-progress-ui/**", ".github/workflows/terminal.yml"]
+  pull_request:
+    paths: ["plugins/bash-terminal-progress-ui/**", ".github/workflows/terminal.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+      - name: Test with the system's own bash
+        run: |
+          mkdir "$RUNNER_TEMP/first" && ln -s /bin/bash "$RUNNER_TEMP/first/bash"
+          export PATH="$RUNNER_TEMP/first:$PATH"
+          bash --version | head -1; python3 --version; command -v dash
+          python3 plugins/bash-terminal-progress-ui/tests/test_terminal.py
