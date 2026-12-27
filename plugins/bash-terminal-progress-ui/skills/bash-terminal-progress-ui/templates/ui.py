@@ -35,7 +35,7 @@ class UI:
         self.log.parent.mkdir(parents=True, exist_ok=True)
         self.log.write_bytes(b"")
         for sig in ("SIGTERM", "SIGQUIT", "SIGHUP"):   # without a handler, finally does not run and the terminal stays broken
-            if hasattr(signal, sig):
+            if hasattr(signal, sig) and signal.getsignal(getattr(signal, sig)) != signal.SIG_IGN:   # nohup: goes on
                 signal.signal(getattr(signal, sig), self._end)
         if self.ui:
             self.write(f"\n  {self.paint(name, 'bold')}  {self.paint(self.cut(about, self.size()[0] - len(name) - 5), 'dim')}\n")

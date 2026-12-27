@@ -13,12 +13,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-24.04, macos-latest]   # newer Ubuntu images have no Python 3.9
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.9"
       - name: Test with the system's own bash
@@ -26,4 +26,4 @@ jobs:
           mkdir "$RUNNER_TEMP/first" && ln -s /bin/bash "$RUNNER_TEMP/first/bash"
           export PATH="$RUNNER_TEMP/first:$PATH"
           bash --version | head -1; python3 --version; command -v dash
-          python3 plugins/bash-terminal-progress-ui/tests/test_terminal.py
+          python3 plugins/bash-terminal-progress-ui/tests/test_terminal.py -v

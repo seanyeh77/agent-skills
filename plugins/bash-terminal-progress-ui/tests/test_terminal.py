@@ -1,5 +1,5 @@
 """The demos of both templates leave the terminal as it was, and check_terminal.py notices when one does not."""
-import importlib.util, os, shutil, signal, subprocess, sys, tempfile, time, unittest
+import faulthandler, importlib.util, os, shutil, signal, subprocess, sys, tempfile, time, unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -106,9 +106,17 @@ class Terminal(unittest.TestCase):
         self.addCleanup(s.close)
         return s
 
-    def check(self, command, cols=80, text=MENU, options=()):
-        r = subprocess.run([sys.executable, str(CHECK), *options, "--text", text, "--cols", str(cols), "--", *command], capture_output=True, text=True)
-        return r.returncode, r.stdout + r.stderr
+    def check(self, command, cols=80, text=MENU, options=(), before=()):
+        p = subprocess.Popen([*before, sys.executable, "-X", "faulthandler", str(CHECK), *options, "--text", text, "--cols", str(cols), "--", *command],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            out, err = p.communicate(timeout=90)
+        except subprocess.TimeoutExpired:
+            p.send_signal(signal.SIGABRT)   # faulthandler says where every thread waits
+            out, err = p.communicate()
+            print("the check hangs\n" + out + err, file=sys.stderr, flush=True)   # now: the report at the end may never come
+            self.fail("the check hangs")
+        return p.returncode, out + err
 
     def test_templates_pass(self):
         commands = {n: self.command(n) for n in RUN}
@@ -248,9 +256,33 @@ class Terminal(unittest.TestCase):
                 self.assertEqual(code, 0, out)
 
     def test_ignored_signals_of_the_caller(self):
-        command = [sys.executable, str(CHECK), "--running", "--text", "Step A", "--", *self.program("ui.sh", self.STEPS["ui.sh"])]
-        r = subprocess.run(["bash", "-c", "trap '' HUP INT; exec \"$@\"", "x", *command], capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stdout)
+        code, out = self.check(self.program("ui.sh", self.STEPS["ui.sh"]), text="Step A", options=["--running"], before=["bash", "-c", "trap '' HUP INT; exec \"$@\"", "x"])
+        self.assertEqual(code, 0, out)
+
+    def test_signals_are_as_in_a_real_terminal(self):
+        """Python ignores SIGPIPE, and a program would inherit that"""
+        s = self.terminal(["yes", "|", "head", "-n1;", "echo", "do''ne"])
+        self.assertTrue(s.until("done"), s.raw)
+        s.rest()
+        self.assertNotIn("roken pipe", s.raw)
+
+    def test_nohup_goes_on(self):
+        bodies = {"ui.sh": "run Step-1 sleep 2; row END\n", "ui.py": "ui.steps(('Step-1', ['sleep', '2'])); ui.row('END')\n"}
+        for name in RUN:
+            with self.subTest(name):
+                s = self.terminal(["sh", "-c", "'trap \"\" HUP; exec " + " ".join(self.program(name, bodies[name])) + "'"])
+                self.assertTrue(s.until("Step-1"), s.raw)
+                for group in s.children():
+                    os.kill(group, signal.SIGHUP)
+                self.assertTrue(s.until("END"), s.raw)
+
+    def test_a_shell_that_does_not_start_is_no_result(self):
+        dash = self.tmp / "dash"
+        dash.write_text("#!/bin/sh\necho no shell today\nexit 1\n")
+        dash.chmod(0o755)
+        code, out = self.check(["true"], before=["env", f"PATH={self.tmp}:{os.environ['PATH']}"])
+        self.assertEqual(code, 2, out)
+        self.assertIn("the shell did not start: no shell today", out)
 
     def test_steps_are_drawn_without_stdin(self):
         s = self.terminal([*self.program("ui.py", self.STEPS["ui.py"]), "</dev/null"])
@@ -359,4 +391,5 @@ def load_tests(loader, tests, pattern):
 
 
 if __name__ == "__main__":
+    faulthandler.dump_traceback_later(480, exit=True)   # says where it hangs before GitHub ends the job without a word
     unittest.main()

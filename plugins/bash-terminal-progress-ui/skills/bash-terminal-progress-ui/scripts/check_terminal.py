@@ -16,11 +16,17 @@ half of these mistakes. COMMAND really runs, once for each way: use a dry run or
 At 40, 60 and 120 columns and 12 rows no line may wrap, and drawing again may not leave a second copy of TEXT.
 --copy compares the template inside FILE with the current one: a copy does not get later fixes by itself.
 Exit code 1 when something is wrong, 2 when it could not be checked."""
-import argparse, fcntl, hashlib, os, pty, re, select, shlex, shutil, signal, struct, subprocess, sys, termios, time, unicodedata
+import argparse, fcntl, hashlib, os, pty, re, select, shlex, shutil, signal, struct, subprocess, sys, termios, time, traceback, unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 PROMPT = "$ "
+# A program of its own and no preexec_fn: Python code between fork and exec can wait for ever when other threads run.
+SHELL = """import fcntl, os, signal, termios
+for name in ("SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM", "SIGTSTP", "SIGTTIN", "SIGTTOU", "SIGPIPE", "SIGXFSZ"):   # nohup, jobs and Python itself hand on ignored ones
+    signal.signal(getattr(signal, name), signal.SIG_DFL)
+fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+os.execvp("dash", ["dash", "-i"])"""
 OLD = False, "a template without its marks: from before 1.4.0, or only a part of it. Replace it with everything from >>> to <<<"
 
 
@@ -30,32 +36,27 @@ class Session:
         fcntl.ioctl(child, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         env = {**os.environ, "TERM": "xterm", "LC_ALL": "C.UTF-8", "ENV": "", "PS1": PROMPT}
         env.pop("CI", None)
-        self.p = subprocess.Popen(["dash", "-i"], stdin=child, stdout=child, stderr=child, env=env, start_new_session=True,
-                                  preexec_fn=self.start)
+        self.p = subprocess.Popen([sys.executable, "-I", "-c", SHELL], stdin=child, stdout=child, stderr=child, env=env, start_new_session=True)
         os.close(child)
-        self.raw, self.at = "", 0
-        self.until(PROMPT)
+        self.raw, self.at, self.over = "", 0, False
+        if not self.until(PROMPT):
+            self.close()
+            raise RuntimeError("the shell did not start: " + self.raw)
         self.type(command + "\n")
         self.until("\n")
         self.begin = self.raw.index("\n") + 1   # after the echo of the command
-
-    @staticmethod
-    def start():
-        for name in ("SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM", "SIGTSTP", "SIGTTIN", "SIGTTOU"):   # nohup and jobs hand on ignored ones
-            signal.signal(getattr(signal, name), signal.SIG_DFL)
-        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
     def read(self, wait):
         if select.select([self.fd], [], [], wait)[0]:
             try:
                 self.raw += os.read(self.fd, 65536).decode("utf-8", "replace")
-            except OSError:
-                pass
+            except OSError:   # nothing has this terminal open any more
+                self.over = True
 
     def until(self, text, seconds=20):
         end = time.monotonic() + seconds
         while text not in self.plain():
-            if time.monotonic() > end:
+            if self.over or time.monotonic() > end:
                 return False
             self.read(0.1)
         self.at = len(re.sub(r"\033\[[0-9;?]*[A-Za-z]|\r", "", self.raw)) - len(self.plain()) + self.plain().index(text) + len(text)
@@ -79,13 +80,13 @@ class Session:
 
     def children(self):
         """process groups of this session other than the shell's"""
-        out = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid="], capture_output=True, text=True).stdout
+        out = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid="], capture_output=True, text=True, timeout=20).stdout
         return {int(g) for _, parent, g in map(str.split, out.splitlines()) if int(parent) == self.p.pid}
 
     def left(self):
         """processes of this session other than the shell"""
         found = {}
-        for line in subprocess.run(["ps", "-A", "-o", "pid=", "-o", "args="], capture_output=True, text=True).stdout.splitlines():
+        for line in subprocess.run(["ps", "-A", "-o", "pid=", "-o", "args="], capture_output=True, text=True, timeout=20).stdout.splitlines():
             pid, args = line.split(None, 1) if len(line.split(None, 1)) == 2 else (line, "")
             try:
                 if int(pid) != self.p.pid and os.getsid(int(pid)) == self.p.pid:
@@ -103,14 +104,16 @@ class Session:
         return found
 
     def close(self):
-        for pid in self.left():
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except OSError:
-                pass
-        self.p.kill()
-        self.p.wait()
-        os.close(self.fd)
+        try:
+            for pid in self.left():
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+        finally:
+            self.p.kill()
+            os.close(self.fd)   # before wait: on macOS a program ends only when its output was read or the terminal is gone
+            self.p.wait(20)
 
 
 class Screen:
@@ -335,4 +338,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (RuntimeError, subprocess.TimeoutExpired):
+        traceback.print_exc()
+        print("cannot check: see above", file=sys.stderr)
+        sys.exit(2)
