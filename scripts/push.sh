@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publish the committed work of this branch, in two steps, so that a yes always refers to a list that was shown:
+# Publish the committed work of this branch, in two steps, so that what goes out is always a list that was looked at:
 #   scripts/push.sh         lists every commit that would be published and the plugins it touches, and prints a code
 #   scripts/push.sh CODE    runs scripts/check.sh (unless lane.sh merge just did) and pushes, if that list is still the same
 # After a push to main it updates the plugins installed on this machine from this marketplace and compares versions:
@@ -70,7 +70,7 @@ if [ $# = 0 ]; then
   done
   [ -z "$rows" ] || printf 'product work done with this version:\n%s\n' "$rows"
   [ -z "$because" ] || echo "released without product work done with it, because: $because"
-  echo "Show the user this list. After a yes: scripts/push.sh $([ -z "$because" ] || printf -- '--because %q ' "$because")$code"
+  echo "Look through this list: only the work meant to go out, nothing private. Then: scripts/push.sh $([ -z "$because" ] || printf -- '--because %q ' "$because")$code"
   exit 3
 fi
 [ "$1" = "$code" ] || { echo "wrong code, or the commits changed since the list was shown: run scripts/push.sh and show the new list" >&2; exit 1; }

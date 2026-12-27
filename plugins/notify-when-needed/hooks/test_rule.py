@@ -68,7 +68,8 @@ class Rule(unittest.TestCase):
     def test_keep_going_has_its_own_switch(self):
         said = self.run_hook()
         self.assertIn("固定授權", said)
-        self.assertIn("仍然要他同意：推送", said)
+        self.assertIn("commit、合併和推送的固定授權", said)
+        self.assertIn("仍然要他同意：強制推送", said)
         said = self.run_hook({"NOTIFY_WHEN_NEEDED_KEEP_GOING": "off"})
         self.assertNotIn("固定授權", said)
         self.assertIn("PushNotification", said)

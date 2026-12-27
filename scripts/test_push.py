@@ -268,7 +268,7 @@ class Push(unittest.TestCase):
             quoted = shlex.quote(why)
             out = self.sh("scripts/push.sh --because " + quoted, 3)
             self.assertIn("because: " + why, out)
-            step = re.search(r"After a yes: (.*)$", out, re.M)[1]
+            step = re.search(r"Then: (scripts/push.sh.*)$", out, re.M)[1]
             code = step.split()[-1]
             self.sh("scripts/push.sh " + code, 1)                                              # the reason is part of the yes
             self.sh("scripts/push.sh --because 'something else' " + code, 1)
