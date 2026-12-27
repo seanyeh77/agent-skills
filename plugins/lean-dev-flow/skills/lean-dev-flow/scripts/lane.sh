@@ -122,7 +122,7 @@ new(){
     mkdir "$root/$n" 2>/dev/null || die "lane $n exists already: lane.sh rm $n, or another name"   # one at a time: two runs cannot both take it
     made_dirs+=("$n"); mkdir "$root/$n/tmp"
     made_trees+=("$n")   # before: a failed add can leave the branch (lane-$n did not exist, and the folder is this run's)
-    git worktree add -q -b "lane-$n" "$root/$n/tree" "$base" >&2 || die "lane $n: git worktree add failed"
+    for i in 1 2 3 4 5; do why=$(git worktree add -q -B "lane-$n" "$root/$n/tree" "$base" 2>&1) && break; [ "$i" -lt 5 ] || die "lane $n: git worktree add failed: $why"; sleep 0.2; done   # again: git stops when the worktree of a check comes or goes meanwhile, and can leave the branch
     others=" $({ cat "$all"/*/*/port 2>/dev/null || true; } | tr '\n' ' ') "
     while [[ $others == *" $port "* ]] || (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; do port=$((port+1)); done
     echo "$port" > "$root/$n/port"; echo "$base" > "$root/$n/base"; : > "$root/$n/report.md"
@@ -282,7 +282,7 @@ owner(){ # the lane that has commit $1 among its own
 }
 together(){ # merges the lanes on the tip of $into, in a worktree of its own; no branch moves
   local i n head base f msg; merged=() commits=(); start=$(tip "$into") || die "there is no branch $into any more"
-  wipe "$work" || true; git worktree prune || true; git worktree add -q --detach "$work" "$start" >&2 || die "git worktree add failed, nothing merged"
+  wipe "$work" || true; git worktree prune || true; for i in 1 2 3 4 5; do msg=$(git worktree add -q --detach "$work" "$start" 2>&1) && break; [ "$i" -lt 5 ] || die "git worktree add failed, nothing merged: $msg"; sleep 0.2; done   # as in new
   for i in "${!names[@]}"; do
     n=${names[$i]} head=${heads[$i]}; base=$(cat "$root/$n/base" 2>/dev/null) || die "lane $n is gone: there is no $root/$n/base. Nothing merged"
     if git merge-base --is-ancestor "$head" "$start"; then [ -n "$at" ] || echo "lane $n: already in $into"; continue; fi

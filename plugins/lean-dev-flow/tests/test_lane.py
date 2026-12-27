@@ -1471,6 +1471,32 @@ class Lane(unittest.TestCase):
         with open("%s/review-%s.md" % (os.path.dirname(lane["report"]), head or self.sh("git rev-parse --short=12 HEAD", cwd=lane["worktree"]).strip()), "w", encoding="utf-8") as f:
             f.write("擋合併 %d\n應修 %d\n小問題 0\n" % first)
 
+    def test_a_worktree_that_git_could_not_add_is_tried_again(self):
+        """git worktree add stops when another worktree goes while it looks at them all; it has made the branch by then"""
+        git = shutil.which("git")
+        with open(self.top + "/bin/git", "w") as f:
+            f.write('''#!/bin/bash
+[ "$1 $2" = "worktree add" ] || exec %s "$@"
+echo x >> "%s/adds"; [ "$(wc -l < "%s/adds")" -gt "$(cat "%s/bad")" ] || {
+  [ "$4" != -B ] || %s branch -f "$5" "$7"; echo "fatal: Invalid path" >&2; exit 128; }
+exec %s "$@"
+''' % (git, self.top, self.top, self.top, git, git))
+        os.chmod(self.top + "/bin/git", 0o755)
+        def fail(times):
+            for name, text in (("adds", ""), ("bad", str(times))):
+                with open(self.top + "/" + name, "w") as f:
+                    f.write(text)
+        self.dev({"check": "true"})
+        fail(2)
+        a, = self.new("main a")
+        self.work(a)
+        fail(2)
+        self.assertIn("merged a into main", self.sh('bash "$LANE" merge --no-review test a'))
+        fail(9)
+        self.assertIn("git worktree add failed: fatal: Invalid path", self.sh('bash "$LANE" new --no-plan test main b', want=1))
+        self.assertEqual(self.sh("git branch --list lane-b"), "")
+        fail(0)
+
     def test_a_group_starts_when_what_it_waits_for_is_handed_in(self):
         chain = [("a%d.x" % n, "Task %d" % (n - 1) if n > 1 else "none") for n in range(1, 13)]   # four groups in a row
         self.dev({"check": "true"})
@@ -1670,7 +1696,7 @@ class Lane(unittest.TestCase):
             self.reviewed(a, name="lane-task-1")
             out += self.sh('bash "$LANE" merge task-1')
             self.assertIn("\nmerged task-1 into main ", out, spoil)
-            self.assertNotRegex(out, r"can start now|Traceback|rror|Needs", spoil)
+            self.assertNotRegex(out, r"can start now, in this order|Traceback|rror|Needs", spoil)   # merge says "can start now: " when it has to wait
             self.sh('bash "$LANE" rm task-1')
 
     def test_the_check_has_its_own_folder_and_process_group_and_none_of_our_locks(self):

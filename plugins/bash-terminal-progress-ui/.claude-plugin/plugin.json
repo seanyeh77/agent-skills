@@ -1,7 +1,7 @@
 {
   "name": "bash-terminal-progress-ui",
-  "description": "Spinner and progress UI for bash scripts and installers: one-line spinners, parallel jobs redrawn in place, clean logs. bash 腳本與安裝程式的 spinner / 進度 UI",
-  "version": "1.1.2",
+  "description": "One look for terminal programs: colours and symbols, arrow-key menus, questions, spinners and parallel progress, clean logs. 終端機程式的外觀：顏色與符號、方向鍵選單、提問、spinner 與進度",
+  "version": "1.2.0",
   "license": "MIT",
   "author": { "name": "Hsiu-An Yeh", "url": "https://github.com/seanyeh77" }
 }

@@ -24,7 +24,7 @@
     {
       "name": "bash-terminal-progress-ui",
       "source": "./plugins/bash-terminal-progress-ui",
-      "description": "bash 腳本與安裝程式的 spinner / 進度 UI"
+      "description": "終端機程式的外觀：顏色與符號、方向鍵選單、提問、spinner 與進度"
     },
     {
       "name": "ui-design-system",
