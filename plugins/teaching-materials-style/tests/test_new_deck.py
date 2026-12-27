@@ -55,6 +55,22 @@ class Scaffold(unittest.TestCase):
                 self.assertIn("找不到 layouts/cover.vue", out)
                 self.assertFalse({"styles/theme.css", "layouts/section.vue", "slide-top.vue"} & set(self.files()))
 
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_index_holds_words_only(self):
+        self.run_it("demo")
+        script = (self.root / "scripts" / "slide-index.mjs").read_text(encoding="utf-8")
+        start, end = script.index("function dataWords"), script.index("function strings")
+        code = script[start:end].replace("export ", "") + "\nconsole.log(JSON.stringify(process.argv.slice(1).map(plainText)))"
+        cases = {
+            """<Camera :views="[{ src: 'a/plan-2.webp', alt: 'Floor plan', r: [10, 20, 300, 40] }]" />""": "Floor plan",
+            '<p class="src-cap big">Source: 3 runs, note: kept</p>': "Source: 3 runs, note: kept",
+            '<img src="/dark.png" alt="Dark mode">': "Dark mode",
+        }
+        r = subprocess.run(["node", "--input-type=module", "-e", code, *cases], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = [re.sub(r"(?: ,)+ ?| ,", " ", t).strip(" ,/") for t in json.loads(r.stdout)]
+        self.assertEqual(got, list(cases.values()))
+
     def test_search_is_wired_or_named(self):
         self.assertNotIn("搜尋投影片", self.run_it("demo")[1])
         own = {"vite.config.ts": "export default {}", "setup/shortcuts.ts": "export default 1", "custom-nav-controls.vue": "<template />"}

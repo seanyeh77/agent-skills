@@ -1,4 +1,16 @@
-# Several decks in one repo, deploying, publishing as an artifact
+# One file, PDF, several decks in one repo, deploying, publishing as an artifact
+
+## One file and PDF
+- `finish_deck.py` writes both. `<deck>.html` holds the program and the pictures and opens by a double click, for a room without network. Only the fonts come from Google: without a network the text shows in the fonts of the computer, so try it once on the machine of the talk with the network off. Animations of `motion/` and videos are not in it.
+- An older deck needs `npm i -D vite-plugin-singlefile` and the current `vite.config.ts` and `scripts/slide-index.mjs` from `templates/slidev/`. A component that takes a picture from a prop must leave a `data:` address as it is: `u.startsWith('data:') ? u : import.meta.env.BASE_URL + u`.
+- The PDF is made of pictures: its text cannot be selected or searched.
+
+## Cloudflare
+- One deck without a repo: a Worker with static assets. `wrangler.jsonc`: `{ "name": "<name>", "compatibility_date": "<today>", "preview_urls": false, "assets": { "directory": "dist" } }`, then `npx wrangler deploy`. `"workers_dev": true` gives the address `<name>.<account>.workers.dev`.
+- Everybody who has the address can read the deck. A `_headers` file in `public/` with `/*` and, indented below it, `X-Robots-Tag: noindex` keeps it out of search engines, but it is no protection. Ask the user before the first publication, and before publishing customer names or internal addresses.
+- After each deployment compare the live page with the local file (`curl -s <address> | sha256sum`, `sha256sum dist/index.html`): the old page may still be served.
+
+## GitHub Pages and several decks
 
 - Deploy with GitHub Pages via GitHub Actions. `new_deck.py --site <slides_dir> --title '...'` adds what one deck or several need, and never overwrites a file; run it again after adding `motion/` or updating the skill:
   - `scripts/build-all.mjs`: every deck to `dist/<deck>/`, the animations of `motion/`, and the landing page. The base is `./`, so no address stands in the files.

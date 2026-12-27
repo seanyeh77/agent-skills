@@ -515,6 +515,22 @@ class Files(unittest.TestCase):
         self.assertIn("no accent picker", r.stdout)
         self.assertEqual([x["kind"] for x in json.loads(run("bad", "--json").stdout)], ["small", "small"])
 
+        # Twelve slides that also open by their address: several tabs find what one tab finds, the last slide included.
+        many = """<meta charset=utf-8><body style="margin:0;font-size:40px"><script>
+          const at = () => +(location.hash.match(/\\d+/) ?? [1])[0]
+          const show = () => { document.body.innerHTML = at() === %d ? '' : `<div class="slidev-page-${at()}" style="width:1920px;height:1080px"><p>slide ${at()}</p>${at() %% 4 ? '' : '<p style="font-size:12px">tiny</p>'}</div>` }
+          show(); addEventListener('hashchange', show)
+          addEventListener('keydown', () => { if (at() < 12) { location.hash = '#/' + (at() + 1); show() } })
+        </script>"""
+        for deck, gone in (("many", 0), ("gap", 7)):
+            (self.dir / deck).mkdir()
+            (self.dir / deck / "index.html").write_text(many % gone, encoding="utf-8")
+        small = [[x["slide"] for x in json.loads(run("many", "--json", "--jobs", str(n)).stdout) if x["kind"] == "small"] for n in (1, 3)]
+        self.assertEqual(small, [[4, 8, 12]] * 2)
+        for n in "13":
+            r = run("gap", "--jobs", n)
+            self.assertEqual((r.returncode, r.stderr.strip()), (2, "slide 7: not found"))
+
         # Slide 2 of "moves": a result that switches on at click 1 and a figure that grows at both clicks.
         # "still" shows another end state to a viewer with reduced motion.
         moves = """<meta charset=utf-8><body style="margin:0;font-size:40px">

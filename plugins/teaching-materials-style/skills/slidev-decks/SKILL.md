@@ -8,8 +8,7 @@ description: "SeanYeh's house style for Slidev slide decks: use for any talk, le
 For any deck: lectures and workshops, talks, project and competition reports, proposals. The order is: BRIEF, OUTLINE, approval, build, checker, publish.
 
 - **Start** every new deck with `uv run --no-project python scripts/new_deck.py <slides_dir> <name> --title '...'`. It writes the headmatter, the BRIEF, OUTLINE and NOTES files and any missing wiring and click components. The user fills the BRIEF and approves the OUTLINE (checked with `--check OUTLINE-<name>.md`) before any slide is built.
-- **Finish** with the checker on the built deck. A deck is not finished while it exits with 1:
-  `npx slidev build --base ./ && npx vite preview --outDir dist --port 4173 &` then `python3 scripts/check_slides.py http://localhost:4173/ --outline OUTLINE-<deck>.md --shots shots/` (needs Playwright and a Chromium), and `check_facts.py`.
+- **Finish** with `uv run --no-project --with playwright python scripts/finish_deck.py <slides_dir>/<deck>.md --shots shots/`: it builds, runs `scripts/check_slides.py` (the checker) and `check_facts.py`, tests the search and writes the deck as one HTML file and a PDF. A deck is not finished while it exits with 1.
 - Read the matching file in `references/` before that work; the two scripts also name the ones that apply:
 
 | Before | Read |
@@ -18,7 +17,7 @@ For any deck: lectures and workshops, talks, project and competition reports, pr
 | a slide that follows a process | `process-slide.md`; no real run: `dg-motion.md` |
 | drawing measured results | `data-animation.md` |
 | building a deck with terminal commands the audience will type | `command-page.md` |
-| working in a repo with several decks (shared styles included), deploying, or publishing as an artifact | `publish.md` |
+| working in a repo with several decks (shared styles included), or publishing (web, file, PDF, artifact) | `publish.md` |
 | planning topics; testing the finished deck on a reader | `reading-test.md` |
 | making a deck in the ui-design-system look | `ui-variant.md`, `wiring.md` |
 
@@ -115,7 +114,7 @@ Design the argument before the look.
 
 ## Checks before publishing
 - Run the checker once more with `--theme`, then switch two swatches by hand and look at the diagrams.
-- After every rebuild, restart the preview server and pass `--expect '<changed text>'`: a stale build then fails.
+- With a preview server of your own, restart it after every rebuild and pass `--expect '<changed text>'`: a stale build then fails.
 - Look at the screenshots (`--shots`) of changed slides at every click, then give them to a reader who has not seen the deck (`reading-test.md`).
 - Check every SVG diagram at every click with a geometry script (reference: scripts/check-diagrams.py in seanyeh77/cluster-slurm-slides): a line running inside a box or across a label, overlapping labels, a label sticking out of its box, anything outside the viewBox.
 - `check_zh.py` gives two false alarms on a Slidev file: the half-width colon in `::note::`, and missing spaces inside a later slide's frontmatter. Every other report counts.

@@ -952,15 +952,20 @@ async def reduced_pass(base, chrome, settle, ends):
     return problems
 
 
-async def run(base, shots, chrome, settle, expect=None, variant='teaching', ends=None):
+CHUNK = 5  # slides a tab takes at a time, with --jobs
+
+
+async def run(base, shots, chrome, settle, expect=None, variant='teaching', ends=None, jobs=1):
     from playwright.async_api import async_playwright
     problems = {}
     dense = {}
     motion = {}  # (slide, kind, detail without size): [text, largest size, its detail, clicks]
+    maxclick = {}
     found = expect is None
-    async with async_playwright() as p:
-        kw = {'executable_path': chrome} if chrome else {}
-        browser = await p.chromium.launch(**kw)
+    first, missing, last = 1, [], None  # first slide nobody has taken yet; slides asked for that are not there; the last one
+
+    async def walk(browser):
+        nonlocal found, first, last
         pg = await browser.new_page(viewport={'width': 1920, 'height': 1080})
         await pg.goto(base.rstrip('/') + '/#/1', wait_until='networkidle')
         await pg.evaluate("try { localStorage.setItem('deck-transition', 'none') } catch (e) {}")
@@ -968,50 +973,67 @@ async def run(base, shots, chrome, settle, expect=None, variant='teaching', ends
         await pg.evaluate(MOTION_JS)
         await pg.evaluate(PLAY_JS)
         await pg.wait_for_timeout(settle)
-        n, guard = 1, 0
-        maxclick = {}
-        while guard < 3000:
-            guard += 1
-            res = await pg.evaluate(CHECK_JS, [n, variant])
-            if not found:
-                text = await pg.evaluate("(n) => { const p = document.querySelector('.slidev-page-' + n); return p ? p.innerText : '' }", n)
-                found = expect in text
-            if res is None:
-                print(f'slide {n}: not found', file=sys.stderr)
-                return None
-            url = pg.url
-            click = slide_and_click(url, n)[1]
-            maxclick[n] = max(maxclick.get(n, 0), int(click) if click.isdigit() else 0)
-            for item in res:
-                if item[0] == 'dense':  # once per slide, for its fullest step
-                    chars = int(item[1].split()[0])
-                    if chars > dense.get(n, (0,))[0]:
-                        dense[n] = (chars, click, item[1])
-                    continue
-                key = (n, item[0], item[1], item[2])
-                problems.setdefault(key, click)
-            if shots:
-                await pg.screenshot(path=os.path.join(shots, f's{n:03d}_{click}.png'))
-            if ends is not None:
-                ends[(n, click)] = await pg.evaluate('__motion.state()')
-            await pg.evaluate('__motion.start()')
-            await pg.evaluate('__play.start(true)')
-            await pg.keyboard.press('ArrowRight')
-            moved = await pg.evaluate('(ms) => __motion.finish(ms)', settle)
-            played = await pg.evaluate('(ms) => __play.finish(ms)', 0)
-            if pg.url == url:
-                break
-            was = n
-            n, click = slide_and_click(pg.url, n)
-            if n == was:  # a click inside the slide; a page change fades the whole slide
-                for r in (r for r in played['found'] if r['kind'] != 'hop'):
-                    moved.append([r['kind'], f"{r['name']}: {r['detail']}", r['text'], r['kind'] + ' ' + r['name'], 0])
-            for kind, detail, text, what, size in moved:
-                m = motion.setdefault((n, kind, what), [text, size, detail, []])
-                m[3].append(click)
-                if size > m[1]:
-                    m[:3] = text, size, detail
+        n = 1
+        while not missing and last is None:
+            start, first = first, first + (CHUNK if jobs > 1 else 3000)
+            end = first
+            if n != start:
+                await pg.evaluate('__motion.start()')
+                await pg.evaluate("n => { location.hash = '#/' + n }", start)
+                await pg.evaluate('(ms) => __motion.finish(ms)', settle)
+                n = start
+            while n < end:
+                res = await pg.evaluate(CHECK_JS, [n, variant])
+                if res is None:
+                    missing.append(n)
+                    break
+                if not found:
+                    text = await pg.evaluate("(n) => { const p = document.querySelector('.slidev-page-' + n); return p ? p.innerText : '' }", n)
+                    found = expect in text
+                url = pg.url
+                click = slide_and_click(url, n)[1]
+                maxclick[n] = max(maxclick.get(n, 0), int(click) if click.isdigit() else 0)
+                for item in res:
+                    if item[0] == 'dense':  # once per slide, for its fullest step
+                        chars = int(item[1].split()[0])
+                        if chars > dense.get(n, (0,))[0]:
+                            dense[n] = (chars, click, item[1])
+                        continue
+                    key = (n, item[0], item[1], item[2])
+                    problems.setdefault(key, click)
+                if shots:
+                    await pg.screenshot(path=os.path.join(shots, f's{n:03d}_{click}.png'))
+                if ends is not None:
+                    ends[(n, click)] = await pg.evaluate('__motion.state()')
+                await pg.evaluate('__motion.start()')
+                await pg.evaluate('__play.start(true)')
+                await pg.keyboard.press('ArrowRight')
+                moved = await pg.evaluate('(ms) => __motion.finish(ms)', settle)
+                played = await pg.evaluate('(ms) => __play.finish(ms)', 0)
+                if pg.url == url:
+                    last = n
+                    break
+                was = n
+                n, click = slide_and_click(pg.url, n)
+                if n == was:  # a click inside the slide; a page change fades the whole slide
+                    for r in (r for r in played['found'] if r['kind'] != 'hop'):
+                        moved.append([r['kind'], f"{r['name']}: {r['detail']}", r['text'], r['kind'] + ' ' + r['name'], 0])
+                for kind, detail, text, what, size in moved:
+                    m = motion.setdefault((n, kind, what), [text, size, detail, []])
+                    m[3].append(click)
+                    if size > m[1]:
+                        m[:3] = text, size, detail
+
+    async with async_playwright() as p:
+        kw = {'executable_path': chrome} if chrome else {}
+        browser = await p.chromium.launch(**kw)
+        await asyncio.gather(*(walk(browser) for _ in range(jobs)))
         await browser.close()
+    # Tabs ask for slides after the last one, so a missing slide is an error only before it.
+    gaps = [n for n in range(1, (last or min(missing, default=1)) + 1) if n not in maxclick]
+    if last is None or gaps:
+        print(f'slide {(gaps or [min(missing, default=1)])[0]}: not found', file=sys.stderr)
+        return None
     for n, (_, click, detail) in dense.items():
         problems[(n, 'dense', detail, '')] = click
     for (n, kind, _), (text, _, detail, clicks) in motion.items():
@@ -1130,6 +1152,7 @@ def main():
     ap.add_argument('--shots', help='folder for a screenshot of every slide and click')
     ap.add_argument('--chrome', help='path to a Chrome or Chromium binary')
     ap.add_argument('--settle', type=int, default=900, help='shortest wait after each step in ms (default 900)')
+    ap.add_argument('--jobs', type=int, default=1, help='tabs that walk through the deck at the same time (default 1)')
     ap.add_argument('--json', action='store_true', help='print the problems as JSON')
     ap.add_argument('--expect', help='text that must appear on some slide (exit 2 if not: stale build)')
     ap.add_argument('--theme', action='store_true', help='also check that every accent color follows the viewer\'s choice')
@@ -1142,7 +1165,7 @@ def main():
         os.makedirs(a.shots, exist_ok=True)
     ends = {} if a.reduced_motion else None
     try:
-        problems = asyncio.run(run(a.url, a.shots, a.chrome, a.settle, a.expect, a.variant, ends))
+        problems = asyncio.run(run(a.url, a.shots, a.chrome, a.settle, a.expect, a.variant, ends, max(1, a.jobs)))
     except Exception as e:  # noqa: BLE001
         print(f'could not check the deck: {e}', file=sys.stderr)
         sys.exit(2)

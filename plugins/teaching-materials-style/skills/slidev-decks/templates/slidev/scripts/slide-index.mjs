@@ -15,11 +15,22 @@ const SETTINGS = new Set(['layout', 'chapter', 'kind', 'clicks', 'src', 'answer'
 const BODY_MAX = 1200
 const PLANNING = /^(BRIEF|OUTLINE|NOTES|FACTS)-|^README/i
 
+// The data of a component without its key names (src:, alt:), line breaks and runs of three or more numbers (coordinates).
+function dataWords(data) {
+  return data
+    .replace(/([{,]\s*)\w+:/g, '$1')
+    .replace(/\\n/g, ' ')
+    .replace(/-?[\d.]+(?:\s*,\s*-?[\d.]+){2,}/g, ' ')
+}
+
 // Words of a slide's source: tag names, attribute names, markdown marks and TeX commands removed,
-// the words inside attribute values and TeX kept.
+// the words inside attribute values and TeX kept. Picture files and class names are no words.
 export function plainText(src) {
   return src
     .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/[\w./-]+\.(?:webp|png|jpe?g|gif|svg|avif)\b/gi, ' ')
+    .replace(/\sclass="[^"]*"/g, ' ')
+    .replace(/(\s(?::|v-bind:)[\w-]+=)"([^"]*)"/g, (_, name, data) => `${name}"${dataWords(data)}"`)
     .replace(/<\/?[A-Za-z][\w-]*/g, ' ')
     .replace(/\/?>/g, ' ')
     .replace(/[:@#]?[\w-]+(?==["'])/g, ' ')
@@ -53,10 +64,12 @@ export function listDecks(root) {
     .map(f => ({ deck: f.slice(0, -3), title: '' }))
 }
 
-export async function buildIndex(root) {
+// only: the index of that deck alone, for a one-file deck, which cannot open the others.
+export async function buildIndex(root, only = '') {
   const entries = []
   const files = []
   for (const { deck, title } of listDecks(root)) {
+    if (only && deck !== only) continue
     const data = await load({ userRoot: root, roots: [root] }, resolve(root, `${deck}.md`))
     files.push(...Object.keys(data.markdownFiles || {}))
     const deckTitle = String(data.headmatter?.title || title || deck)
@@ -87,7 +100,7 @@ export function slideIndex() {
     resolveId(id) { return id === ID ? `\0${ID}` : undefined },
     async load(id) {
       if (id !== `\0${ID}`) return
-      const { entries, files } = await buildIndex(root)
+      const { entries, files } = await buildIndex(root, process.env.SINGLE_FILE)
       for (const f of files) this.addWatchFile(f)
       return `export default ${JSON.stringify(entries)}`
     },

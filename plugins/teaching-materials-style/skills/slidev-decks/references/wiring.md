@@ -22,9 +22,10 @@
 - Read the coordinates from the page (`getBoundingClientRect()` in the capture script) and put the frame in the empty space around the panel: not through a title, a button or an axis. The checker warns (`frame`) when a side runs through something; look at every step anyway.
 - Several states of one page (normal, no data, connection lost) are several pictures of the same size: the window stays, the picture fades.
 
-## Components for two common figures
+## Components for common figures
 - `SyncCode`: the state of an algorithm (variables, two to five areas, processes that move between them) beside its program; the line highlight of the code block takes the same clicks. Every list has one entry per step, the opening included. The slot `stage` replaces the left side by another drawing, 740 px wide.
-- `DgLanes`: several rows on one time axis (threads on a core, requests), rows appear per click. One row only: `Gantt`.
+- Three components have a time axis. `Timeline`: jobs that repeat (schedules, polls, backups), a mark for every run. `DgLanes`: several rows of work that lasts from a start to an end (threads on a core, requests). `Gantt`: one such row, with waiting times and decision points.
+- `Bars`: horizontal bars that grow from zero, a group of rows per click, to compare sizes or show the state of several parts; it often says more than a table. Two values per row (before and after) or gains against a baseline: `data-animation.md`.
 - The props are described at the top of each file.
 
 ## Accent picker
