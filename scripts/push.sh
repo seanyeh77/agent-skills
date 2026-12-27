@@ -23,6 +23,14 @@ head=$(git rev-parse HEAD)
 base=$(git rev-parse -q --verify "refs/remotes/origin/$branch" || git rev-parse origin/main)
 commits=$(git rev-list "$base..$head")
 [ -n "$commits" ] || { echo "nothing to push"; exit 0; }
+# Nobody but the agent looks at the list, so a program looks for secrets in every one of these commits, also in what a later one
+# removed again. It is the scan that lean-dev-flow gives to projects; without it nothing is pushed.
+python3 -IB -c '
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("push", sys.argv[1]); push = importlib.util.module_from_spec(spec); spec.loader.exec_module(push)
+found = ["%s: %s" % (c[:10], what) for c in sys.argv[2:] for what in push.look(c)]
+if found: sys.exit("looks like a secret, not pushed:\n  " + "\n  ".join(found[:10]) + "\nRewrite these commits: removing it in a new one is not enough")
+' plugins/lean-dev-flow/skills/lean-dev-flow/templates/scripts/push.py $commits || exit 1
 # An installed plugin only updates when its version changes. Asked here and not in check.sh, which also runs for each piece of
 # work on its way into main, where the version is not raised yet.
 for p in plugins/*/; do
@@ -70,7 +78,7 @@ if [ $# = 0 ]; then
   done
   [ -z "$rows" ] || printf 'product work done with this version:\n%s\n' "$rows"
   [ -z "$because" ] || echo "released without product work done with it, because: $because"
-  echo "Look through this list: only the work meant to go out, nothing private. Then: scripts/push.sh $([ -z "$because" ] || printf -- '--because %q ' "$because")$code"
+  echo "Look through this list: only the work meant to go out, nothing private (what it changes: git diff ${base:0:12} ${head:0:12}). Then: scripts/push.sh $([ -z "$because" ] || printf -- '--because %q ' "$because")$code"
   exit 3
 fi
 [ "$1" = "$code" ] || { echo "wrong code, or the commits changed since the list was shown: run scripts/push.sh and show the new list" >&2; exit 1; }

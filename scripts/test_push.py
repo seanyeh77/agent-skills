@@ -33,6 +33,9 @@ class Push(unittest.TestCase):
         self.env = {**ENV, "PATH": self.top + "/bin:" + os.environ["PATH"]}
         os.makedirs(self.top + "/r/scripts")
         shutil.copy(HERE + "/push.sh", self.top + "/r/scripts/push.sh")
+        scan = "/plugins/lean-dev-flow/skills/lean-dev-flow/templates/scripts/"
+        os.makedirs(self.top + "/r" + scan)
+        shutil.copy(HERE + "/.." + scan + "push.py", self.top + "/r" + scan)
         self.checks("exit 0")
         self.sh("git init -q --bare -b main ../up && git init -q -b main && git remote add origin ../up && git add -A"
                 " && git commit -qm base && git push -q origin main")
@@ -54,6 +57,19 @@ class Push(unittest.TestCase):
 
     def code(self):
         return re.search(r"scripts/push\.sh ([0-9a-f]{8})$", self.sh("scripts/push.sh", 3), re.M)[1]
+
+    def test_a_secret_is_not_pushed_even_when_a_later_commit_removed_it(self):
+        secret = "ghp_" + "a1B2" * 9
+        self.sh("echo 'token = %s' > plugins/new/t && git add -A && git commit -qm oops && git rm -q plugins/new/t && git commit -qm gone" % secret)
+        out = self.sh("scripts/push.sh", 1)
+        self.assertIn("looks like a secret, not pushed", out)
+        self.assertIn("plugins/new/t", out)
+        self.assertNotIn(secret, out)
+        self.assertEqual(self.published(), ["base"])
+
+    def test_without_the_scan_nothing_is_pushed(self):
+        self.sh("git rm -rq plugins/lean-dev-flow && git commit -qm 'no scan'")
+        self.sh("scripts/push.sh", 1)
 
     def published(self, branch="main"):
         return self.sh("git -C ../up log --format=%%s %s" % branch).splitlines()
