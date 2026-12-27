@@ -2083,6 +2083,33 @@ exec %s "$@"
         self.sh('bash "$LANE" rm nosuch', 1)
         self.assertEqual(self.archived(root), [to])
 
+    def test_new_removes_lanes_merged_over_a_day_ago(self):
+        names = "gone recent dirty more busy open".split()
+        lanes = dict(zip(names, self.new("main " + " ".join(names))))
+        root = self.lanes(lanes["gone"])
+        for n in names:
+            self.work(lanes[n], n)
+        for n in names[:-1]:
+            self.sh("git merge -q --no-edit lane-" + n)
+        with open(root + "/merges.log", "w") as f:
+            for n in names[:-1]:
+                when = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - (3600 if n == "recent" else 90000)))
+                f.write("%s %s %s %s 5s -\n" % (when, "0" * 40, n, self.sh("git rev-parse lane-" + n).strip()[:12]))
+        with open(lanes["dirty"]["worktree"] + "/new.txt", "w") as f:
+            f.write("not committed")
+        self.work(lanes["more"], "later")                                       # a commit after the merge
+        p = subprocess.Popen(["sleep", "60"], cwd=lanes["busy"]["worktree"])
+        self.addCleanup(lambda: (p.kill(), p.wait()))
+        r = subprocess.run(["bash", LANE, "new", "--no-plan", "t", "main", "next"], cwd=self.repo, env={**ENV, **self.env},
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("removed", r.stdout)                                    # that is pasted into a brief
+        self.assertIn("removed gone (reports in ", r.stderr)
+        self.assertIn("kept dirty: uncommitted work", r.stderr)
+        busy = ["busy"] if os.path.isdir("/proc/self") else []
+        self.assertEqual([n for n in names if os.path.isdir(lanes[n]["worktree"])], ["recent", "dirty", "more"] + busy + ["open"])
+        self.assertEqual([a[:5] for a in self.archived(root) if a.startswith("gone")], ["gone-"])
+
     def test_rm_that_cannot_archive_or_remove_keeps_the_lane_and_leaves_no_archive(self):
         a, = self.new("main a")
         self.work(a)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One private lane per agent: worktree, branch, temp folder, port. Run it inside the git repository.
 #   lane.sh new --plan FILE|--no-plan WHY BASE NAME...   prints one block per agent to paste into its brief
-#   lane.sh rm NAME...                          removes lanes whose work is committed and merged (their reports to archive/), refuses the others
+#   lane.sh rm NAME...                          removes lanes whose work is committed and merged (their reports to archive/), refuses the others; new does it by itself a day after the merge
 #   lane.sh review [--high] NAME...             prints the block for a reviewer's brief: the diff since the last review, the review file; it also starts the check, one of all these lanes merged together, once each of them has a commit: name each time all that go in together, also those not written yet and those reviewed already
 #   lane.sh review --plan FILE NAME             prints the block for a review of a plan before any lane (read only), its report file
 #   lane.sh merge [--no-review WHY] [--no-check WHY] NAME...   merges them here together once each has a review that says 擋合併 0 and the check passed on exactly the merged files; it waits for that check, so run it in the background. Stopped halfway, the same command goes on where it was
@@ -116,12 +116,11 @@ new(){
   for n in "$@"; do ! why=$(bad_name "$n") || die "$why"
     ! git show-ref -q --verify "refs/heads/lane-$n" && [ ! -e "$root/$n" ] || die "lane $n exists already: lane.sh rm $n, or another name"
   done
-  port=${LANE_PORT:-4300}; folder; echo "$root" > "$common/lean-dev-flow-lanes"
+  port=${LANE_PORT:-4300}; folder; echo "$root" > "$common/lean-dev-flow-lanes"; old >&2
   trap drop EXIT   # from here on, a failure or an interrupt removes every lane this run made, so none is half made
   for n in "$@"; do
     mkdir "$root/$n" 2>/dev/null || die "lane $n exists already: lane.sh rm $n, or another name"   # one at a time: two runs cannot both take it
-    made_dirs+=("$n"); mkdir "$root/$n/tmp"
-    made_trees+=("$n")   # before: a failed add can leave the branch (lane-$n did not exist, and the folder is this run's)
+    made_dirs+=("$n"); mkdir "$root/$n/tmp"; made_trees+=("$n")   # before: a failed add can leave the branch (lane-$n did not exist, and the folder is this run's)
     for i in 1 2 3 4 5; do why=$(git worktree add -q -B "lane-$n" "$root/$n/tree" "$base" 2>&1) && break; [ "$i" -lt 5 ] || die "lane $n: git worktree add failed: $why"; sleep 0.2; done   # again: git stops when the worktree of a check comes or goes meanwhile, and can leave the branch
     others=" $({ cat "$all"/*/*/port 2>/dev/null || true; } | tr '\n' ' ') "
     while [[ $others == *" $port "* ]] || (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; do port=$((port+1)); done
@@ -160,16 +159,14 @@ new(){
 kept(){ [ -n "$(git for-each-ref --contains "$1" --format='%(refname)' refs/heads refs/remotes | grep -vxF "refs/heads/$2")" ]; } # is this commit in a branch, here or on a remote, other than the lane's own?
 archive(){ # copies the reports of lane $1 to a new archive/<name>-<time>/ (times kept) and prints that folder; fails: none is left
   local n=$1 to f; to=$root/archive/$n-$(date +%Y%m%d-%H%M%S)
-  mkdir -p "$root/archive" || return 1
-  mkdir "$to" 2>/dev/null || { to=$to-$$; mkdir "$to"; } || return 1   # the same lane removed twice in one second
+  mkdir -p "$root/archive" || return 1; mkdir "$to" 2>/dev/null || { to=$to-$$; mkdir "$to"; } || return 1   # the same lane removed twice in one second
   for f in "$root/$n"/base "$root/$n"/report.md "$root/$n"/handback.md "$root/$n"/review-*.md; do
     [ ! -f "$f" ] || cp -p "$f" "$to/" || { rm -rf "${to:?}"; return 1; }
   done
   echo "$to"
 }
 remove(){
-  local n tree bad=0 to why hand; [ $# -gt 0 ] || usage
-  hand=$(hands)   # before: a lane merged by a fast-forward is only seen while its branch is there
+  local n tree bad=0 to why hand; [ $# -gt 0 ] || usage; hand=$(hands)   # before: a lane merged by a fast-forward is only seen while its branch is there
   for n in "$@"; do tree=$root/$n/tree
     if why=$(bad_name "$n"); then echo "no lane $n: $why" >&2; bad=1
     elif [ ! -d "$tree" ]; then echo "no lane $n" >&2; bad=1
@@ -183,6 +180,9 @@ remove(){
   [ -z "$hand" ] || echo "$hand"; return $bad
 }
 
+old(){ # new begins with this: nobody ran the "next: lane.sh rm" of merge, and 63 lanes held 8 GB. Removes, as rm does, each lane merged over a day ago with no commit since and no program in its folder
+  local n head; { awk -v t="$(date -u -d '1 day ago' +%FT%TZ 2>/dev/null || date -u -v-1d +%FT%TZ)" '$1 < t { print $3, $4 }' "$root/merges.log" 2>/dev/null || true; } | while read -r n head; do
+    [ ! -d "$root/$n/tree" ] || [[ $(tip "lane-$n") != "$head"* ]] || { readlink /proc/[0-9]*/cwd 2>/dev/null || true; } | grep -F "$root/$n/" > /dev/null || (remove "$n") < /dev/null || true; done; }
 touched(){ # every file changed since a lane's base, committed or not: FILE<tab>LANE
   local tree n base; for tree in "$root"/*/tree; do n=${tree%/tree}; n=${n##*/}
     base=$(cat "$root/$n/base" 2>/dev/null) && tip "lane-$n" > /dev/null || continue
