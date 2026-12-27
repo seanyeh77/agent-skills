@@ -7,6 +7,7 @@
 // Square swatches, no shadow, 1.5 px borders: the teaching preset has radius 0 and no shadows.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { DEFAULT_ACCENT, PRESETS, applyAccent, normalize, storedAccent } from './utils/accent'
+import SlideSearch from './components/SlideSearch.vue'
 
 const open = ref(false)
 const current = ref(DEFAULT_ACCENT)
@@ -111,6 +112,7 @@ onBeforeUnmount(() => close(false))
 </script>
 
 <template>
+  <SlideSearch />
   <div class="acp-wrap">
     <div
       ref="dot"

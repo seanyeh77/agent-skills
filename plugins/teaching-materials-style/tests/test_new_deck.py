@@ -55,6 +55,24 @@ class Scaffold(unittest.TestCase):
                 self.assertIn("找不到 layouts/cover.vue", out)
                 self.assertFalse({"styles/theme.css", "layouts/section.vue", "slide-top.vue"} & set(self.files()))
 
+    def test_search_is_wired_or_named(self):
+        self.assertNotIn("搜尋投影片", self.run_it("demo")[1])
+        own = {"vite.config.ts": "export default {}", "setup/shortcuts.ts": "export default 1", "custom-nav-controls.vue": "<template />"}
+        for present in (["vite.config.ts"], ["setup/shortcuts.ts"], ["custom-nav-controls.vue"], list(own)):
+            with self.subTest(present):
+                shutil.rmtree(self.root)
+                (self.root / "setup").mkdir(parents=True)
+                for name in present:
+                    (self.root / name).write_text(own[name])
+                out, files = self.run_it("demo")[1], self.files()
+                self.assertIn("搜尋投影片的接線不完整", out)
+                self.assertIn("wiring.md", out)
+                for name in present:
+                    self.assertEqual(files[name].decode(), own[name])
+                # the dialog without the plugin breaks the build
+                if "slide-index" not in files["vite.config.ts"].decode():
+                    self.assertNotIn(b"SlideSearch", files["custom-nav-controls.vue"])
+
     def test_nothing_is_overwritten(self):
         self.run_it("demo")
         (self.root / "components" / "Dg.vue").write_text("mine")

@@ -14,7 +14,7 @@ For any deck: lectures and workshops, talks, project and competition reports, pr
 
 | Before | Read |
 |---|---|
-| updating an older deck, reusing older components, or changing page transitions, accent picker or design tokens | `wiring.md` |
+| updating an older deck, reusing older components, or changing page transitions, accent picker, search or design tokens | `wiring.md` |
 | a slide that follows a process | `process-slide.md`; no real run: `dg-motion.md` |
 | drawing measured results | `data-animation.md` |
 | building a deck with terminal commands the audience will type | `command-page.md` |

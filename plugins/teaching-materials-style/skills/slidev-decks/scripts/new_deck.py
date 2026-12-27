@@ -11,7 +11,7 @@ Creates in <slides_dir>:
   OUTLINE-<name>.md  one row per slide, approved by the user before building
   NOTES-<name>.md    notes file skeleton, one section per slide
 and, only where the directory lacks them, the files of templates/slidev/: the view-transition and
-accent-picker wiring, and the components, layouts, utils and styles/motion.css that animate a click.
+accent-picker wiring, the slide search, and the components, layouts, utils and styles/motion.css that animate a click.
 A directory with no styles/index.* also gets the Textbook look (templates/slidev/textbook/): the theme,
 the other layouts and what they import. One that has its own stylesheet does not, so its look stays.
 Never overwrites a file: one that is there already and differs from the template is named.
@@ -245,7 +245,7 @@ def wiring(root: Path):
 
     # components that animate a click, and what they import (templates/slidev/<folder>/)
     differ = []
-    for d in ('utils', 'styles', 'components', 'layouts'):
+    for d in ('utils', 'styles', 'components', 'layouts', 'scripts'):
         for src in sorted((TEMPLATES / d).iterdir()):
             target = root / d / src.name
             if not target.exists():
@@ -285,6 +285,24 @@ def wiring(root: Path):
         else:
             notices.append('setup/main.* 已存在，沒有修改。請在其中 import { trackNavDir } from \'../utils/nav-dir\'，'
                            '並在 defineAppSetup(({ router }) => { ... }) 裡呼叫 trackNavDir(router)。')
+    # slide search: / and the magnifier (references/wiring.md). The dialog imports virtual:slide-index, so a
+    # build fails when the nav bar has it and the Vite config lacks slideIndex(): then it is left out of the nav bar.
+    todo = []
+    if not list(root.glob('vite.config.*')):
+        create[root / 'vite.config.ts'] = TEMPLATES / 'vite.config.ts'
+    elif 'slide-index' not in read_all(root.glob('vite.config.*')):
+        todo.append("vite.config.* 裡 import { slideIndex } from './scripts/slide-index.mjs'，並在 plugins 加 slideIndex()（先做這項，否則 build 會失敗）")
+    nav = root / 'custom-nav-controls.vue'
+    if todo and nav in create and not nav.exists():
+        create[nav] = ''.join(line for line in create[nav].read_text(encoding='utf-8').splitlines(True) if 'SlideSearch' not in line)
+    if todo or ((nav.exists() or nav not in create) and 'SlideSearch' not in read_all([nav])):
+        todo.append("custom-nav-controls.vue 裡 import SlideSearch from './components/SlideSearch.vue'，並在 template 最前面加 <SlideSearch />")
+    if not list((root / 'setup').glob('shortcuts.*')):
+        create[root / 'setup' / 'shortcuts.ts'] = TEMPLATES / 'setup' / 'shortcuts.ts'
+    elif 'searchOpen' not in read_all((root / 'setup').glob('shortcuts.*')):
+        todo.append(f'setup/shortcuts.* 加上 / 快捷鍵，寫法見 {TEMPLATES / "setup" / "shortcuts.ts"}')
+    if todo:
+        notices.append('搜尋投影片的接線不完整，既有的檔案沒有修改。請依序加上：' + '；'.join(todo) + '。')
     # math: KaTeX renders HTML only (no hidden MathML copy), and SVG diagrams get a tex() helper
     # for formulas inside a foreignObject (SKILL.md, Slides)
     if not list((root / 'setup').glob('katex.*')):
