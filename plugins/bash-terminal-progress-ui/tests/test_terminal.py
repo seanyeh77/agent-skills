@@ -20,8 +20,11 @@ class Files(unittest.TestCase):
             (self.tmp / "copy").write_text(text)
             r = subprocess.run([sys.executable, str(CHECK), "--copy", str(self.tmp / "copy")], capture_output=True, text=True)
             return r.returncode, r.stdout
-        for name in RUN:
+        for name in ("form.py", *RUN):
             text = (SKILL / "templates" / name).read_text()
+            if name == "form.py":
+                self.assertEqual(copy(text)[0], 0)
+                continue
             code, out = copy("#!/bin/sh\nmine\n" + text + "\nmore\n")
             self.assertEqual(code, 0, out)
             code, out = copy(text.replace("0.2", "0.3"))
@@ -383,6 +386,272 @@ class Terminal(unittest.TestCase):
                     self.assertTrue(s.until("END"), s.raw)
                     self.assertIn(want + "\033[0m", s.raw)
                     self.assertEqual(s.wrong(), [])
+
+    NAMES = ["Destroy", "Nodes", "net30-user05", "Create", "中文名稱", "gone"] + [f"item{i}" for i in range(20)]
+
+    @staticmethod
+    def keys(s, keys):
+        for before, k in zip((None, *keys), keys):
+            if before == "\033":
+                time.sleep(1.2)   # what follows at once belongs to an arrow key
+            s.rest(0.15)
+            s.type(k)
+
+    def picks(self, name, many, *keys, cols=60, rows=16, at=0):
+        """what a menu of NAMES returns after KEYS"""
+        body = {"ui.sh": "m_new; " + "".join(f"m_add {n} '' 0 {'gone' if n == 'gone' else ''}; " for n in self.NAMES)
+                         + f"if m_run Pick {'many' if many else 'one'} {at}; then row \"GOT ${{M_AT}} ${{M_ON[*]}} END\"; else row LEFT END; fi\n",
+                "ui.py": f"from ui import Quit\ntry: ui.row(f\"GOT {{ui.menu('Pick', [(n, '', 'gone' if n == 'gone' else '') for n in {self.NAMES}], {many}, {at})}} END\")\nexcept Quit: ui.row('LEFT END')\n"}[name]
+        *command, file = self.program(name, body)
+        shutil.copy(file, mine := f"{file}.{at}.{many}")   # programs of other cases run at the same time
+        s = self.terminal([*command, mine], cols, rows)
+        self.assertTrue(s.until("search"), s.raw)
+        self.keys(s, keys)
+        self.assertTrue(s.until(" END"), s.raw)
+        self.assertEqual(s.wrong(), [])
+        got = re.search(r"(GOT .*?|LEFT) END", s.raw)[1]
+        if got == "LEFT":
+            return None
+        if name == "ui.py":
+            return eval(got[4:])
+        at, *on = map(int, got[4:].split())
+        return [i for i, x in enumerate(on) if x] if many else at
+
+    def test_search_in_a_menu(self):
+        last = len(self.NAMES) - 1
+        cases = [(False, ["/", "d", "e", "s", "\n"], 0), (False, ["/", "NO", "\n"], 1), (False, ["/", "05", "\n"], 2), (False, ["/", "中", "\n"], 4),
+                 (False, ["/", "zzz", "\n", "\033", "\n"], 0), (False, ["/", "zzz", "\177\177\177", "cr", "\n"], 3), (False, ["/", "q", "\033", "q"], None),
+                 (True, ["/", "des", " ", "\033", "/", "create", " ", "\n"], [0, 3]), (False, ["/", "\004"], None),
+                 (False, ["\033[A", "\n"], last), (False, ["\033[A", "\033[B", "\n"], 0), (False, ["\033[F", "\n"], last), (False, ["\033[F", "\033[H", "\n"], 0),
+                 (False, ["\033[6~", "\033[5~", "\033[5~", "\n"], 0), (False, ["\033[B"] * 5 + ["\n"], 6)]   # over the one that cannot be chosen
+        for name in RUN:
+            with self.subTest(name + " start"):
+                self.assertEqual(self.picks(name, False, "\n", at=9), 9)
+            for kind in (False, True):
+                mine = [c for c in cases if c[0] == kind]
+                self.picks(name, kind, "\n")   # writes the program before the others copy it
+                with ThreadPoolExecutor(5) as pool:
+                    for (_, keys, want), got in zip(mine, pool.map(lambda c: self.picks(name, c[0], *c[1]), mine)):
+                        with self.subTest(f"{name} {keys}"):
+                            self.assertEqual(got, want)
+
+    def test_an_answer_that_is_wrong_is_asked_again(self):
+        bodies = {"ui.sh": "ok() { case \"$1\" in [0-9]) ;; *) echo 'one digit' ;; esac; }\nask_line Number 5 ok; row \"GOT $ANSWER END\"\n",
+                  "ui.py": "ui.row('GOT ' + ui.line('Number', '5', lambda a: None if len(a) == 1 and a.isdigit() else 'one digit') + ' END')\n"}
+        for name in RUN:
+            for typed, want, asked in ((["x\n", "7\n"], "7", 2), (["\n"], "5", 1)):
+                with self.subTest(name + want):
+                    s = self.terminal(self.program(name, bodies[name]))
+                    self.assertTrue(s.until("Number"), s.raw)
+                    self.keys(s, typed)
+                    self.assertTrue(s.until(f"GOT {want} END"), s.raw)
+                    self.assertEqual((s.raw.count("Number"), s.raw.count("one digit")), (asked, asked - 1))
+
+    def test_steps_that_are_functions(self):
+        body = """import subprocess, time
+def good(log):
+    print("stage one", file=log); time.sleep(0.6)
+    ui.warn("careful"); subprocess.run(["echo", "from a command"], stdout=log); time.sleep(0.6)
+    return "2 files"
+def bad(log):
+    raise ValueError("no such thing\\nmore")
+def ends(log):
+    ui.die("it ends")
+print("FAILED", ui.steps(("Good", good), ("Bad", bad), ("Ends", ends), ("Cmd", ["true"])), "END")
+"""
+        s = self.terminal(self.program("ui.py", body))
+        self.assertTrue(s.until(" END"), s.raw)
+        self.assertEqual(s.wrong(), [])
+        text = re.sub(r"\033\[[0-9;?]*[A-Za-z]", "", s.raw)
+        for want in ("stage one", "from a command", "Good (1s)  2 files", "Bad (0s)  no such thing", "! careful", "it ends", "FAILED ['Bad', 'Ends']"):
+            self.assertIn(want, text)
+        self.assertEqual(text.count("! careful"), 1)   # above the steps, not drawn over or again
+        self.assertIn("ValueError", (self.tmp / ".local/state/prog/run.log").read_text())
+        r = subprocess.run(self.program("ui.py", body), capture_output=True, text=True, stdin=subprocess.DEVNULL, start_new_session=True)
+        self.assertIn("ok Good  2 files", r.stdout)
+        self.assertIn("!! careful", r.stderr)
+
+    def test_leaving_while_a_function_runs(self):
+        body = "import subprocess\nui.steps(('Step A', lambda log: subprocess.run(['sleep', '47.5'], stdout=log)))\n"
+        code, out = self.check(self.program("ui.py", body), text="Step A", options=["--running"])
+        self.assertEqual(code, 0, out)
+
+    def test_a_function_stops_with_the_program(self):
+        """the command after the one that was running does not start, while the program still cleans up"""
+        mark = self.tmp / "mark"
+        body = f"""import pathlib, subprocess, time
+def two(log):
+    print("began", file=log)
+    COMMAND1; pathlib.Path({str(mark)!r}).touch(); COMMAND2
+try: ui.steps(("Two", two), ("Other", ["sleep", "46.3"]))
+except (KeyboardInterrupt, SystemExit): time.sleep(1); print("CLEAN", flush=True); raise
+"""
+        for command in ('log.run("sleep", "%s")', 'subprocess.run(["sleep", "%s"], stdout=log, check=True)'):
+            for how in ("\003", signal.SIGTERM):
+                with self.subTest(command + str(how)):
+                    s = self.terminal(self.program("ui.py", body.replace("COMMAND1", command % 46.1).replace("COMMAND2", command % 46.2)))
+                    self.assertTrue(s.until("began"), s.raw)
+                    if how == "\003":
+                        s.type(how)
+                    else:
+                        for group in s.children():
+                            os.killpg(group, how)
+                    self.assertTrue(s.until("CLEAN"), s.raw)
+                    self.assertTrue(s.until("$ "), s.raw)
+                    self.assertFalse(mark.exists())
+                    self.assertFalse([x for x in s.left().values() if "46." in str(x)])
+
+    def test_cleaning_up_is_left_alone(self):
+        """each process gets one signal, and a function has time for its finally"""
+        trap = self.tmp / "trap.sh"
+        trap.write_text(f"trap 'sleep 1 && touch {self.tmp}/command; exit' TERM INT\necho ready\nwhile :; do sleep 0.1; done\n")
+        slow = self.tmp / "slow.sh"
+        slow.write_text("trap '' TERM INT\necho ready\nsleep 2\n")
+        body = f"""import subprocess
+def cleans(log):
+    try: log.run("sleep", "45.1")
+    finally: log.run("sh", "-c", "sleep 1 && touch {self.tmp}/function")
+ui.steps(("Cleans", cleans), ("Slow", lambda log: log.run("sh", "{slow}")), ("Trap", ["dash", "{trap}"]))
+"""
+        for how in ("\003", signal.SIGTERM):
+            with self.subTest(how):
+                s = self.terminal(self.program("ui.py", body))
+                self.assertTrue(s.until("ready"), s.raw)
+                s.rest(0.5)
+                if how == "\003":
+                    s.type(how)
+                else:   # to the program alone, which is the leader of its group
+                    for group in s.children():
+                        os.kill(group, how)
+                self.assertTrue(s.until("$ "), s.raw)
+                time.sleep(1)
+                for name in ("command", "function"):
+                    self.assertTrue((self.tmp / name).exists(), name)
+                    (self.tmp / name).unlink()
+
+    def test_a_command_in_a_function(self):
+        body = """def noisy(log):
+    log.run("sh", "-c", "for i in 1 2 3; do echo to stderr >&2; sleep 0.3; done")
+def fails(log):
+    log.run("sh", "-c", "echo its reason; exit 3")
+def silent(log):
+    print("copying", file=log); log.run("sh", "-c", "exit 3")
+def caught(log):
+    import subprocess
+    print("copying", file=log); subprocess.run(["sh", "-c", "echo disk full >&2; exit 4"], capture_output=True, check=True)
+def head(log):
+    ui.section("Heading"); assert log.run("false", check=False).returncode == 1
+print("FAILED", ui.steps(("Noisy", noisy), ("Fails", fails), ("Head", head), ("Silent", silent), ("Caught", caught)), "END")
+"""
+        s = self.terminal(self.program("ui.py", body))
+        self.assertTrue(s.until("END"), s.raw)
+        self.assertRegex(re.sub(r"\033\[[0-9;?]*[A-Za-z]", "", s.raw), r"Fails \(\ds\)  its reason")
+        self.assertRegex(s.raw, r"Silent .*sh: exit 3")
+        self.assertRegex(s.raw, r"Caught .*disk full")
+        self.assertIn("FAILED ['Fails', 'Silent', 'Caught']", s.raw)
+        self.assertEqual(s.wrong(), [])
+        self.assertIn("to stderr", (self.tmp / ".local/state/prog/run.log").read_text())
+
+    def test_nothing_is_picked_without_a_terminal(self):
+        r = subprocess.run(self.program("ui.py", "print('GOT', ui.pick('Which', [('a', '', ''), ('b', '', '')]))\n"), input="\n", capture_output=True, text=True, start_new_session=True)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("needs a terminal: Which", r.stderr)
+
+    def test_a_broken_check_lets_nothing_pass(self):
+        for check in ("chekc", "unset_name"):
+            s = self.terminal(self.program("ui.sh", "unset_name() { echo $nothing_like_this; }\nask_line Number 5 " + check + "; row PASSED\n"))
+            self.assertTrue(s.until("Number"), s.raw)
+            s.type("x\n")
+            self.assertTrue(s.until("failed ("), s.raw)
+            self.assertNotIn("PASSED", s.raw)
+
+    def test_fields_and_options_that_change(self):
+        shutil.copy(SKILL / "templates/form.py", self.tmp / "form.py")
+        many = [("a", "", ""), ("b", "", "full"), ("c", "", "")]
+        cases = [
+            # the field with the cursor stays the one, also when another comes above it
+            ("lambda a: ([Field('pw', 'Password', 'x')] if a.get('auth') == 'password' else []) + [Field('auth', 'Auth', 'key', [('key', '', ''), ('password', '', '')]), Field('n', 'Name', 'n')]",
+             {}, ["\033[C", "\033[C", "\033[C", *["\033[B"] * 2, "\n"], {"auth": "password", "pw": "x", "n": "n"}),
+            (f"[Field('t', 'Tools', ['gone', 'b', 'c'], {many}, many=True)]", {}, ["\033[B", "\n"], {"t": ["c"]}),
+            (f"[Field('t', 'Tools', [], {many}, many=True)]", {"t": ["gone", "a"]}, ["\033[B", "\n"], {"t": ["a"]}),
+            ("[Field('t', 'Tool', 'x', []), Field('n', 'Name', 'n')]", {}, ["y", "\n", *["\033[B"] * 2, "\n", "\033[C", "\033"], {"t": "", "n": "n"}),
+            ("[Field('t', 'Tool', 'b', [('b', '', 'full')])]", {}, ["\n", "\033[C", " ", "\033"], {"t": ""}),
+        ]
+        for i, (fields, answers, keys, want) in enumerate(cases):
+            with self.subTest(fields):
+                s = self.terminal(self.program("ui.py", f"from form import Field, form\na = {answers}\ntry: form(ui, 'Title', {fields}, a)\nexcept ui.Quit: pass\nprint('GOT', a, 'END')\n"))
+                self.assertTrue(s.until("Esc quit"), s.raw)
+                self.keys(s, keys)
+                self.assertTrue(s.until(" END"), s.raw)
+                self.assertEqual(eval(re.search(r"GOT (.*) END", s.raw)[1]), want)
+                self.assertEqual("nothing can be chosen" in s.raw, i > 2)
+
+    def test_an_old_form_beside_the_program_is_noticed(self):
+        (self.tmp / "form.py").write_text((SKILL / "templates/form.py").read_text().replace("please answer", "answer"))
+        out = self.check(self.program("ui.py", "ui.menu('Where', [('a', '', '')])\n"), text="Where")[1]
+        self.assertIn("form.py was changed by hand", out)
+
+    def test_a_quiet_step_is_noticed(self):
+        s = self.terminal(self.program("ui.py", "ui.QUIET = 2\nui.steps(('Hangs', ['sleep', '4'])); ui.row('END')\n"))
+        self.assertTrue(s.until("END"), s.raw)
+        self.assertIn("no output for 2s", s.raw)
+        self.assertNotIn("no output for 1s", s.raw)
+
+    def form(self, *keys, answers="{}", cols=60, rows=30):
+        shutil.copy(SKILL / "templates/form.py", self.tmp / "form.py")
+        body = f"""from form import Field, form
+def fields(a):
+    more = [Field('newnet', 'Its name', check=lambda v: None if v != 'bad' else 'not that')] if a.get('net') == 'new' else []
+    return [Field('name', 'Name', 'web'), Field('net', 'Network', 'lab', [('new', '', ''), ('no', '', 'full'), ('lab', 'about lab', '')]), *more,
+            Field('tools', 'Tools', [], [('git', '', ''), ('vim', '', '')], many=True), Field('ssh', 'Open ssh', True), Field('disk', 'Disk', empty='default')]
+a = {answers}
+try: form(ui, 'New server', fields, a, lambda a: ['make ' + a['name']], 'Create'); print('GOT', ascii(a), 'END')
+except ui.Quit: print('LEFT', ascii(a), 'END')
+"""
+        s = self.terminal(self.program("ui.py", body), cols, rows)
+        self.assertTrue(s.until("Esc quit" if cols > 50 else "move"), s.raw)
+        self.keys(s, keys)
+        self.assertTrue(s.until(" END"), s.raw)
+        self.assertEqual(s.wrong(), [])
+        got = re.search(r"(GOT|LEFT) (\{.*?\}) END", s.raw)
+        return got[1], eval(got[2]), s.raw
+
+    def test_the_form(self):
+        up, down = "\033[A", "\033[B"
+        plain = {"name": "web", "net": "lab", "tools": [], "ssh": True, "disk": ""}
+        how, got, raw = self.form(*[down] * 5, "\n")
+        self.assertEqual((how, got), ("GOT", plain))
+        self.assertIn("make web", raw)
+        how, got, _ = self.form("中", "x", "\n", "\n", "/", "la", "\n", "\n", " ", "\n", " ", "\n", "9", "\n", "\n")
+        self.assertEqual((how, got), ("GOT", {"name": "中x", "net": "lab", "tools": ["git"], "ssh": False, "disk": "9"}))
+        # a new network brings its field; it has to be answered, and right; back to the list takes the field away
+        how, got, raw = self.form(down, "\033[C", *[down] * 5, "\n", "bad", "\n", "\177\177\177ok", *[down] * 4, "\n")
+        self.assertEqual((how, got["net"], got["newnet"]), ("GOT", "new", "ok"))
+        self.assertIn("please answer", raw)
+        self.assertIn("not that", raw)
+        how, got, _ = self.form(down, "\033[C", down, up, "\n", "\033[B", "\n", *[down] * 3, "\n")
+        self.assertEqual((how, got["net"]), ("GOT", "lab"))
+        # kept answers, one of them no option any more
+        how, got, _ = self.form(up, *[down] * 5, "\n", answers="{'name': 'kept', 'net': 'removed'}")
+        self.assertEqual((got["name"], got["net"]), ("kept", "lab"))
+
+    def test_leaving_the_form(self):
+        self.assertEqual(self.form("\033")[0], "LEFT")                       # nothing changed: at once
+        how, got, raw = self.form("a", "\033", "b", "\033", "\033")
+        self.assertEqual((how, got["name"]), ("LEFT", "ab"))                 # the caller still has what was typed
+        self.assertIn("Esc again", raw)
+        self.assertEqual(self.form("a", "\004")[0], "LEFT")
+
+    def test_the_form_passes(self):
+        shutil.copy(SKILL / "templates/form.py", self.tmp / "form.py")
+        shutil.copy(SKILL / "templates/ui.py", self.tmp / "ui.py")
+        code, out = self.check(["env", f"HOME={self.tmp}", "XDG_STATE_HOME=", sys.executable, str(self.tmp / "form.py")], text="New server")
+        self.assertRegex(out, r"(?m)^q +the program did not end")   # q is a letter there
+        self.assertEqual([line for line in out.splitlines() if not line.startswith(("q ", "ui.py", "form.py")) and not line.endswith(" ok")], [], out)
+
+    def test_the_form_in_a_small_window(self):
+        how, got, _ = self.form(*["\033[B"] * 5, "\n", cols=40, rows=8)
+        self.assertEqual(how, "GOT")
 
     def test_the_log_of_the_run_before(self):
         for name, step in {"ui.sh": "run A echo $WHAT\n", "ui.py": "import os; ui.steps(('A', ['echo', os.environ['WHAT']]))\n"}.items():

@@ -330,7 +330,7 @@ def main():
         print(f"{way:<8} " + (("cannot check: it moves the cursor in a way that this check does not know" if "cols" in way and None not in results[:-3] else
                                  "cannot check: the text did not appear, or the program ended by itself") if found is None else "; ".join(found) or "ok"))
     files = [Path(c) for c in a.command if os.path.isfile(c)]   # not Path.is_file: it raises for a long argument
-    files += [f.parent / name for f in files for name in ("ui.sh", "ui.py") if (f.parent / name).is_file()]   # sourced or imported
+    files += [f.parent / name for f in files for name in ("ui.sh", "ui.py", "form.py") if (f.parent / name).is_file()]   # sourced or imported
     for file in dict.fromkeys(f.resolve() for f in files):
         if note := copied(file):
             print(f"{file.name}: {note[1]}")

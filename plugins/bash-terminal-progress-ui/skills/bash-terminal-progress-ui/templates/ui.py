@@ -4,7 +4,7 @@
 Copy it beside a program (or paste it from >>> to <<<), then: ui = UI("name", "description").
 Try it: python3 ui.py demo"""
 # >>> bash-terminal-progress-ui ui.py (keep this line and the last one: check_terminal.py compares what is between them)
-import contextlib, math, os, re, select, signal, subprocess, sys, tempfile, time, unicodedata
+import contextlib, ctypes, math, os, re, select, signal, subprocess, sys, tempfile, threading, time, traceback, unicodedata
 from pathlib import Path
 
 try:
@@ -18,6 +18,8 @@ class Quit(Exception):
 
 
 class UI:
+    Quit = Quit
+    QUIET = 120   # seconds without new output after which a step is shown as quiet
     CODES = {"bold": "1", "dim": "2", "red": "31", "green": "32", "yellow": "33", "cyan": "36"}
 
     def __init__(self, name, about="", facts="", look_only=False):
@@ -32,6 +34,7 @@ class UI:
                                    ("ok", "xx", "!", "-", "[x]", "[ ]", " - ", "|", "...", "Up/Down")))
         self.frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏" if utf else "|/-\\"
         self.answered = False   # the line above is an answered menu: the next one closes up to it
+        self.above = None   # while steps are drawn: lines that wait to be printed above them
         self.log = None
         if look_only:
             return
@@ -83,18 +86,25 @@ class UI:
         return (text + self.sym["more"])[:max(room, 0)]
 
     # ---- lines ----
+    def _print(self, text, out=None):
+        """also from a step that is a function: then above the steps, which are drawn again under it"""
+        if self.above is None or (out and not out.isatty()):
+            print(text, file=out or self.out, flush=True)
+        else:
+            self.above += text.split("\n")
+
     def _line(self, mark, colour, plain, text, out=None):
-        print(f"  {self.paint(self.sym[mark], colour)} {text}" if self.ui else f"{plain} {text}", file=out or self.out, flush=True)
+        self._print(f"  {self.paint(self.sym[mark], colour)} {text}" if self.ui else f"{plain} {text}", out)
 
     def info(self, text): self._line("dot", "cyan", "==>", text)
     def ok(self, text): self._line("ok", "green", "ok", text)
     def warn(self, text): self._line("warn", "yellow", "!!", text, sys.stderr)
-    def row(self, text): print(f"    {text}" if self.ui else f"   {text}", flush=True)
+    def row(self, text): self._print(f"    {text}" if self.ui else f"   {text}")
     def note(self, text): self.row(self.paint(text, "dim"))
-    def section(self, name): self.write(f"\n  {self.paint(name, 'bold')}\n" if self.ui else f"{name}:\n")
+    def section(self, name): self._print(f"\n  {self.paint(name, 'bold')}" if self.ui else f"{name}:")
 
     def die(self, text):
-        if self.ui:
+        if self.ui and self.above is None:
             self.write("\r\033[K\n")
         self._line("bad", "red", "xx", text, sys.stderr)
         raise SystemExit(1)
@@ -216,26 +226,57 @@ class UI:
         if not self.ui or not self._foreground():
             self.die(f"this asks questions and needs a terminal: {question}")
 
-    def menu(self, title, options, many=False):
-        """OPTIONS: (name, description, why it cannot be chosen or "", chosen at the start). Returns an index, or a list with MANY."""
-        self._need(title)
-        can = [i for i, o in enumerate(options) if not o[2]]
-        if not can:
-            self.die(f"nothing can be chosen: {title}")
-        chosen = {i for i in can if many and len(options[i]) > 3 and options[i][3]}
-        at, top, drawn, sym = can[0], 0, 0, self.sym
-        keys = "Space toggle  Enter continue" if many else "Enter choose"
+    def menu(self, title, options, many=False, at=0, leave="quit"):
+        """OPTIONS: (name, description, why it cannot be chosen or "", chosen at the start). Returns an index, or a list with MANY.
+        AT: where the cursor starts. LEAVE: what q does, for the help line ("back" in a menu under another one: catch Quit there)."""
+        self._need(title)   # before the blank line
         self.write("\n")
+        got = self.pick(title, options, many, at, leave)
+        if got is None:
+            raise Quit
+        if self.answered:   # the blank line before the menu goes too
+            self.write("\033[1A")
+        self.answered = True
+        # cut the title first, so that the answer is always seen
+        cols = self.size()[0]
+        room = max((cols - 7) // 2, cols - 7 - self.width(title))
+        answer = self._names([options[i][0] for i in got], room) if many else self.cut(options[got][0], room)
+        self.write(f"  {self.paint(self.sym['ok'], 'green')} {self.cut(title, cols - 7 - self.width(answer))}  {self.paint(answer, 'bold')}\n")
+        return got
+
+    @staticmethod
+    def _found(query, option):
+        """every word of QUERY starts a word of the option: "des" finds Destroy and not Nodes; digits and Chinese anywhere"""
+        text = " ".join(option[:3]).lower()
+        return all(re.search(("(?<![a-z])" if "a" <= word[0] <= "z" else "") + re.escape(word), text) for word in query.lower().split())
+
+    def pick(self, title, options, many=False, at=0, leave="quit"):
+        """The menu itself, for parts of your own: leaves nothing on the screen; None after q or Esc."""
+        self._need(title)
+        if all(o[2] for o in options):
+            self.die(f"nothing can be chosen: {title}")
+        chosen = {i for i, o in enumerate(options) if many and len(o) > 3 and o[3] and not o[2]}
+        find, top, drawn, sym = None, 0, 0, self.sym   # find: what was typed after /, None when not searching
+        keys = "Space toggle  Enter continue" if many else "Enter choose"
         with self.keys() as on:
             while True:
+                shown = [i for i, o in enumerate(options) if not find or self._found(find, o)]
+                can = [i for i in shown if not options[i][2]]
+                if can and at not in can:
+                    at = min((i for i in can if i > at), default=can[0])
                 cols, height = self.size()
-                rows = max(min(height - 7, len(options)), 1)   # one line less than fits: tmux keeps a copy of a cleared full screen
-                top = max(min(top, at, len(options) - rows), at - rows + 1, 0)
-                below = len(options) - top - rows
+                rows = max(min(height - 7, len(shown)), 1)   # one line less than fits: tmux keeps a copy of a cleared full screen
+                row = shown.index(at) if at in shown else 0
+                top = max(min(top, row, len(shown) - rows), row - rows + 1, 0)
+                below = len(shown) - top - rows
                 name_w = min(max(self.width(o[0]) for o in options), max(cols - 8 - len(sym["on"]), 1))
-                lines = ["  " + self.paint(self.cut(title, cols - 3), "bold"),
+                if find is None:
+                    head, ways = self.cut(title, cols - 3), f"{keys}  q {leave}" + ("  / search" if len(options) > 8 else "")
+                else:
+                    head, ways = self.cut(title, (cols - 7) // 2), f"{keys}  Esc show all"
+                lines = ["  " + self.paint(head, "bold") + ("" if find is None else self.paint("  /" + self.cut(find, cols - self.width(head) - 8) + "_", "cyan")),
                          self.paint(self.cut(f"    {sym['more']} {top} more above", cols - 1), "dim") if top else ""]
-                for i in range(top, top + rows):
+                for i in shown[top:top + rows]:
                     name, about, no = options[i][:3]
                     name, ticked = self.cut(name, name_w), i in chosen if many else i == at
                     mark = self.paint(sym["no" if no else "on" if ticked else "off"], "green" if ticked else "dim")
@@ -243,32 +284,38 @@ class UI:
                     name = self.paint(name, "cyan", "bold") if i == at else self.paint(name, "dim") if no else name
                     lines.append(f" {self.paint(sym['bar'], 'cyan') if i == at else ' '} {mark} {name}{pad}"
                                  + self.paint(self.cut(no or about, cols - name_w - len(sym["on"]) - 7), "dim"))
-                lines += [self.paint(self.cut(f"    {sym['more']} {below} more below", cols - 1), "dim") if below else "",
-                          "  " + self.paint(self.cut(f"{sym['move']} move  {keys}  q quit", cols - 3), "dim")]
+                if not shown:
+                    lines.append(self.paint("    nothing found", "dim"))
+                lines += [self.paint(self.cut(f"    {sym['more']} {below} more below", cols - 1), "dim") if below > 0 else "",
+                          "  " + self.paint(self.cut(f"{sym['move']} move  {ways}", cols - 3), "dim")]
                 self.write((f"\033[{drawn}A" if drawn else "") + "".join(f"\r{line}\033[K\n" for line in lines) + "\033[J")
                 drawn = len(lines)
-                key = self._press(on)
-                if key == "up":
-                    at = max((i for i in can if i < at), default=at)
-                elif key == "down":
-                    at = min((i for i in can if i > at), default=at)
-                elif key == "space" and many:
-                    chosen ^= {at}
-                elif key == "again":
+                key = self._press(on) if find is None else self.key(on)
+                step = {"up": -1, "down": 1, "pgup": -rows, "pgdn": rows, "home": -len(options), "end": len(options)}.get(key)
+                if key == "again":
                     drawn = 0
                     self.write("\n")
-                elif key in ("q", "enter"):
+                elif key == "enter" and (can or many):
                     break
-            up = drawn + (self.answered and key == "enter")   # the blank line before the menu goes too
-            self.write(f"\033[{up}A\r\033[J")
-            if key == "q":
-                raise Quit
-            self.answered = True
-            # cut the title first, so that the answer is always seen
-            room = max((cols - 7) // 2, cols - 7 - self.width(title))
-            answer = self._names([options[i][0] for i in sorted(chosen)], room) if many else self.cut(options[at][0], room)
-            self.write(f"  {self.paint(sym['ok'], 'green')} {self.cut(title, cols - 7 - self.width(answer))}  {self.paint(answer, 'bold')}\n")
-        return sorted(chosen) if many else at
+                elif step and can:   # one step goes round at the ends, a page stops there
+                    n = can.index(at) + step
+                    at = can[n % len(can) if key in ("up", "down") else max(0, min(n, len(can) - 1))]
+                elif key in ("space", " ") and many:
+                    chosen ^= {at} if can else set()
+                elif find is None:
+                    if key == "q":
+                        break
+                    find = "" if key == "/" else None
+                elif key == "eof":
+                    break
+                elif key == "esc" or (key == "backspace" and not find):
+                    find = None
+                elif key == "backspace":
+                    find = find[:-1]
+                elif len(key) == 1:
+                    find += key
+        self.write(f"\033[{drawn}A\r\033[J")
+        return None if key != "enter" else sorted(chosen) if many else at
 
     def _names(self, names, room):
         """a, b, c +4: as many as fit"""
@@ -301,18 +348,24 @@ class UI:
         termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
         return self.line(question, "y/N").lower() in ("y", "yes")
 
-    def line(self, question, default=""):
-        """One line, ends with Enter. Not input(): it buffers later lines, which the flush in sure() does not reach."""
+    def line(self, question, default="", check=None):
+        """One line, ends with Enter. CHECK(answer) returns what is wrong with it, or None: it is shown and asked again.
+        Not input(): it buffers later lines, which the flush in sure() does not reach."""
         self._need(question)
-        self.write(f"\n  {self.paint(question, 'bold')} " + (self.paint(f"[{default}]", "dim") + " " if default else ""))
-        typed = b""
-        while not typed.endswith(b"\n"):
-            byte = os.read(sys.stdin.fileno(), 1)
-            if not byte:
-                self.write("\n")
-                raise Quit
-            typed += byte
-        return typed.decode("utf-8", "replace").strip() or default
+        while True:
+            self.write(f"\n  {self.paint(question, 'bold')} " + (self.paint(f"[{default}]", "dim") + " " if default else ""))
+            typed = b""
+            while not typed.endswith(b"\n"):
+                byte = os.read(sys.stdin.fileno(), 1)
+                if not byte:
+                    self.write("\n")
+                    raise Quit
+                typed += byte
+            answer = typed.decode("utf-8", "replace").strip() or default
+            problem = check and check(answer)
+            if not problem:
+                return answer
+            self.warn(problem)
 
     # ---- waiting ----
     @staticmethod
@@ -329,6 +382,12 @@ class UI:
         for parent in found:
             found += [p for p, pp in pairs if pp == parent]
         return found
+
+    @staticmethod
+    def _kill(pids):
+        for pid in pids:
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGTERM)
 
     def countdown(self, seconds, text):
         """TEXT(seconds left) in one line that is drawn again every second"""
@@ -347,10 +406,62 @@ class UI:
         if not self._hidden():
             self.write("\r\033[K")
 
+    class _Call(threading.Thread):
+        """a step that is a Python function, with what steps() uses of a process"""
+        def __init__(self, function, log):
+            super().__init__(daemon=True)   # one that does not let itself be stopped ends with the program
+            self.function, self.log, self.returncode, self.said = function, log, None, ""
+            log.run = self.command
+            self.start()
+
+        def command(self, *command, **more):
+            size = os.fstat(self.log.fileno()).st_size
+            try:
+                return subprocess.run(command, **{"stdin": subprocess.DEVNULL, "stdout": self.log, "stderr": self.log, "check": True, **more})
+            except subprocess.CalledProcessError as e:
+                e.told = os.fstat(self.log.fileno()).st_size > size
+                raise
+
+        def run(self):
+            code = 1
+            try:
+                self.said = str(self.function(self.log) or "")
+                code = 0
+            except subprocess.CalledProcessError as e:
+                if not getattr(e, "told", False):   # else its last line in the log says why
+                    said = e.stderr or e.output or ""
+                    said = (said.decode("utf-8", "replace") if isinstance(said, bytes) else said).strip()
+                    name = e.cmd if isinstance(e.cmd, str) else str(e.cmd[0])
+                    self.said = (said.splitlines() or [f"{name}: exit {e.returncode}"])[-1]
+                    with contextlib.suppress(Exception):
+                        print(said, e, sep="\n", file=self.log)
+            except BaseException as e:   # also SystemExit, from ui.die
+                self.said = type(e).__name__
+                with contextlib.suppress(Exception):   # it closed its log
+                    traceback.print_exc(file=self.log)
+                    self.said = "" if isinstance(e, SystemExit) else (str(e).strip().splitlines() or [self.said])[0]
+            finally:
+                with contextlib.suppress(Exception):   # the disk is full
+                    self.log.close()
+                self.returncode = code
+
+        def stop(self):
+            """it ends at its next line of Python; steps() ends the command that it waits for"""
+            if self.is_alive():
+                ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(self.ident), ctypes.py_object(SystemExit))
+
+        def poll(self):
+            return self.returncode
+
     def steps(self, *steps, at_once=4):
         """Runs (label, [command, ...]) pairs, at most AT_ONCE together, one line each; output goes to the log.
+        Instead of a command a function(log): print(..., file=log) says what it is doing, log.run("git", "pull") runs a command
+        without a terminal and raises when it fails. What the function returns stands behind its label, an exception makes it
+        failed. ui.info, ui.warn, ... print above the steps. At Ctrl+C the command it waits for is ended, then it gets SystemExit
+        and has 5 seconds for its own finally.
         Returns the labels that failed."""
         waiting, running, done, start = list(enumerate(steps)), {}, {}, {}
+        others = set(self._tree(os.getpid())) if any(callable(c) for _, c in steps) else None
         drawn = tick = 0
 
         def tail(log):
@@ -370,10 +481,14 @@ class UI:
                 return "  " + self.paint(f"{self.sym['off']} {self.cut(label, cols - 8)}", "dim")
             label, last = self.cut(label, cols - 14), (tail(running[i][1]) or [""])[-1]
             room = max(cols - self.width(label) - 14, 0)
-            return (f"  {self.paint(self.frames[tick % len(self.frames)], 'cyan')} {label} "
+            quiet = int(time.time() - os.fstat(running[i][1].fileno()).st_mtime)   # slow, or does it hang?
+            if quiet >= self.QUIET:
+                last = f"no output for {quiet}s  {last}"
+            return (f"  {self.paint(self.frames[tick % len(self.frames)], 'yellow' if quiet >= self.QUIET else 'cyan')} {label} "
                     + self.paint(f"{int(time.monotonic() - start[i])}s  {self.cut(last, room) if room > 3 else ''}", "dim"))
 
         with tempfile.TemporaryDirectory() as tmp, self.keys(drop=True) if self.ui else contextlib.nullcontext(lambda: False) as on:
+            self.above = [] if self.ui else None
             try:
                 while len(done) < len(steps):
                     while waiting and len(running) < at_once:
@@ -382,6 +497,9 @@ class UI:
                         start[i] = time.monotonic()
                         if not self.ui:
                             print(f"==> {label}", flush=True)
+                        if callable(command):
+                            running[i] = self._Call(command, open(Path(tmp) / str(i), "a", buffering=1, encoding="utf-8", errors="replace")), log
+                            continue
                         try:   # no terminal for it: a question inside a step would hang unseen
                             running[i] = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log), log
                         except OSError as e:
@@ -391,6 +509,7 @@ class UI:
                     for i, (p, log) in list(running.items()):
                         if p.poll() is not None:
                             said = [x for x in tail(log) if self.cut(x, 200).strip()] if p.returncode else []
+                            said = [p.said] if isinstance(p, self._Call) and p.said else said
                             log.close()   # a failed one says why: its last line
                             done[i] = p.returncode, int(time.monotonic() - start[i]), said[-1] if said else f"exit {p.returncode}" if p.returncode else ""
                             del running[i]
@@ -404,16 +523,30 @@ class UI:
                             left, bad = [i for i in shown if i not in done], [i for i in shown if i in done and done[i][0]]
                             gone = set(([i for i in shown if i in done and i not in bad] + left[:3:-1] + bad + left[3::-1])[:over])
                             shown = [i for i in shown if i not in gone]
+                        news = [self.above.pop(0) for _ in self.above[:]]
                         lines = [line(i) for i in shown] + ([self.paint(f"  {self.sym['more']} {over} more", "dim")] if over else [])
-                        self.write((f"\033[{drawn}A" if drawn else "") + "".join(f"\r{x}\033[K\n" for x in lines) + "\033[J")
+                        self.write((f"\033[{drawn}A" if drawn else "") + "".join(f"\r{x}\033[K\n" for x in news + lines) + "\033[J")
                         drawn, tick = len(lines), tick + 1
                     if running:
                         time.sleep(0.2)
             finally:
-                for p, _ in running.values():
-                    for pid in self._tree(p.pid):
-                        with contextlib.suppress(OSError):
-                            os.kill(pid, signal.SIGTERM)
+                late, self.above = self.above, None
+                for text in late or []:
+                    print(text, file=self.out, flush=True)
+                calls = [p for p, _ in running.values() if isinstance(p, self._Call)]
+                for p in calls:
+                    p.stop()
+                mine = {pid for p, _ in running.values() if p not in calls for pid in self._tree(p.pid)}   # each is told once
+                theirs = set()   # what the functions wait for; Ctrl+C reached it already, and a new one may be cleaning up
+                if calls and sys.exc_info()[0] is not KeyboardInterrupt:
+                    theirs = set(self._tree(os.getpid())) - others - mine
+                self._kill(mine | theirs)
+                end = time.monotonic() + 5
+                for p in calls:
+                    p.join(max(0, end - time.monotonic()))
+                if calls:   # what they left, or did not end in time; not what a command starts for its own cleaning up
+                    mine |= {pid for p, _ in running.values() if p not in calls for pid in self._tree(p.pid)}
+                    self._kill(set(self._tree(os.getpid())) - others - mine - theirs)
                 with self.log.open("ab") if self.log else contextlib.nullcontext() as all_logs:
                     for i in sorted(start):
                         text = (Path(tmp) / str(i)).read_bytes()
@@ -423,8 +556,11 @@ class UI:
                             self.write(text.decode("utf-8", "replace"))
         failed = [steps[i][0] for i in sorted(done) if done[i][0]]
         if not self.ui:
-            for label in failed:
-                self.warn(f"{label} failed")
+            for i in sorted(done):
+                if done[i][0]:
+                    self.warn(f"{steps[i][0]} failed")
+                elif done[i][2]:
+                    self.ok(f"{steps[i][0]}  {done[i][2]}")
         return failed
 
 # <<< bash-terminal-progress-ui
@@ -436,7 +572,7 @@ def demo():
         if ui.ui:
             ui.menu("Where to install?", [("Only for me", "in ~, no sudo", ""), ("Every user", "", "needs sudo"), ("中文名稱", "說明文字", "")])
             ui.menu("Choose what to install", [(f"Item {i}", f"about {i}", "", i % 2) for i in range(1, 13)], many=True)
-            ui.line("Folder", "~/demo")
+            ui.line("Folder", "~/demo", lambda a: None if a[:1] in "~/" else "a full path, like ~/demo")
             ui.yes("Use colours?")
             if not ui.sure("Install?"):
                 raise Quit
@@ -447,9 +583,15 @@ def demo():
     except KeyboardInterrupt:
         ui.write("\n")
         raise SystemExit(130)
+    def in_python(log):
+        for part in ("copy", "configure"):
+            print(part, file=log)
+            log.run("sleep", "1")
+        return "2 files"
+
     try:
         ui.countdown(2, lambda left: f"starting in {left}s")
-        failed = ui.steps(("First step", ["sleep", "1"]), ("Second step", ["sh", "-c", r"printf '中文\t輸出\033[2J\n'; sleep 2"]), ("A step that fails", ["sh", "-c", "echo its reason; false"]))
+        failed = ui.steps(("First step", ["sleep", "1"]), ("Second step", ["sh", "-c", r"printf '中文\t輸出\033[2J\n'; sleep 2"]), ("A Python function", in_python), ("A step that fails", ["sh", "-c", "echo its reason; false"]))
     except KeyboardInterrupt:
         ui.die("stopped")
     ui.section("Next")

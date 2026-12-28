@@ -204,35 +204,45 @@ jobs_wait() { # false when a job failed since the last jobs_wait
   bad="$J_BAD"; J_BAD=0; return "$bad"
 }
 
-# ---- menu: m_new; m_add ...; m_run TITLE one|many ----
-m_new() { M_NAME=(); M_ABOUT=(); M_ON=(); M_NO=(); M_AT=0; M_TOP=0; M_DRAWN=0; }
+# ---- menu: m_new; m_add ...; m_run TITLE one|many [START-INDEX] ----
+m_new() { M_NAME=(); M_ABOUT=(); M_ON=(); M_NO=(); M_SHOW=(); M_AT=0; M_TOP=0; M_DRAWN=0; M_FIND=""; M_TYPE=0; }
 m_add() { # m_add NAME DESCRIPTION ON(1|0) [WHY IT CANNOT BE CHOSEN]
   M_NAME+=("$1"); M_ABOUT+=("$2"); M_NO+=("${4:-}"); if [ -z "${4:-}" ]; then M_ON+=("$3"); else M_ON+=(0); fi
 }
 m_key() { # -> KEY; an arrow is ESC [ A or, in application mode, ESC O A
   local k="" rest=""
-  IFS= read -rsn1 k </dev/tty || k=q
-  [ "$k" != "$ESC" ] || { IFS= read -rsn2 -t 1 rest </dev/tty || true; k="ESC$rest"; }
-  [ "$k" != $'\004' ] || k=q   # Ctrl+D
+  IFS= read -rsn1 k </dev/tty || k=EOF
+  if [ "$k" = "$ESC" ]; then
+    IFS= read -rsn2 -t 1 rest </dev/tty || true; k="ESC$rest"
+    case "$rest" in '['[0-9]) IFS= read -rsn1 -t 1 rest </dev/tty || true; k="$k$rest" ;; esac   # page up is ESC [ 5 ~
+  fi
+  [ "$k" != $'\004' ] || k=EOF   # Ctrl+D
   KEY="$k"
 }
 m_draw() { # m_draw TITLE HELP: over the last draw; every line is cut, so it stays one line
-  local i n=${#M_NAME[@]} rows w=0 lw mark bar st about up="" down=""
+  local i k=0 n=${#M_SHOW[@]} rows w=0 lw mark bar st about up="" down="" find=""
   term_cols
   rows="$(stty size </dev/tty 2>/dev/null | awk '{print $1}')"; case "$rows" in ''|0|*[!0-9]*) rows=24 ;; esac
-  rows=$((rows - 7)); [ "$rows" -ge 1 ] || rows=1; [ "$rows" -le "$n" ] || rows=$n   # one line less than fits: tmux keeps a copy of a cleared full screen
-  [ "$M_AT" -ge "$M_TOP" ] || M_TOP=$M_AT
-  [ "$M_AT" -lt $((M_TOP + rows)) ] || M_TOP=$((M_AT - rows + 1))
+  rows=$((rows - 7)); [ "$rows" -ge 1 ] || rows=1; [ "$rows" -le "$n" ] || rows=$n; M_ROWS=$rows   # one line less than fits: tmux keeps a copy of a cleared full screen
+  while [ "$k" -lt "$n" ] && [ "${M_SHOW[$k]}" != "$M_AT" ]; do k=$((k + 1)); done; [ "$k" -lt "$n" ] || k=0
+  [ "$k" -ge "$M_TOP" ] || M_TOP=$k
+  [ "$k" -lt $((M_TOP + rows)) ] || M_TOP=$((k - rows + 1))
   [ $((M_TOP + rows)) -le "$n" ] || M_TOP=$((n - rows))
   for i in "${!M_NAME[@]}"; do cols_of "${M_NAME[$i]}"; [ "$WIDTH" -le "$w" ] || w=$WIDTH; done
   lw=$((COLS - 9 - ${#S_ON})); [ "$w" -le "$lw" ] || w=$lw
   [ "$M_TOP" = 0 ] || up="    $S_ELL $M_TOP more above"
   i=$((n - M_TOP - rows)); [ "$i" = 0 ] || down="    $S_ELL $i more below"
   [ "$M_DRAWN" = 0 ] || printf '%s[%dA' "$ESC" "$M_DRAWN"
-  cut_cols "$1" $((COLS - 3)); printf '\r  %s%s%s%s[K\n' "$B" "$CUT" "$N" "$ESC"
+  if [ "$M_TYPE" = 1 ]; then
+    cut_cols "$1" $(((COLS - 7) / 2)); up="$CUT"; cols_of "$up"; cut_cols "$M_FIND" $((COLS - WIDTH - 8)); find="  /${CUT}_"; CUT="$up"
+    up=""; [ "$M_TOP" = 0 ] || up="    $S_ELL $M_TOP more above"
+  else cut_cols "$1" $((COLS - 3)); fi
+  printf '\r  %s%s%s%s%s%s%s[K\n' "$B" "$CUT" "$N" "$C" "$find" "$N" "$ESC"
   printf '%s%s%s%s[K\n' "$D" "$up" "$N" "$ESC"
-  i=$M_TOP
-  while [ "$i" -lt $((M_TOP + rows)) ]; do
+  [ "$n" -gt 0 ] || { rows=1; printf '%s    nothing found%s%s[K\n' "$D" "$N" "$ESC"; }
+  k=$M_TOP
+  while [ "$k" -lt "$n" ] && [ "$k" -lt $((M_TOP + rows)) ]; do
+    i=${M_SHOW[$k]}; k=$((k + 1))
     bar=" "; st=""; about="${M_ABOUT[$i]}"; mark="$D$S_OFF$N"
     [ "${M_ON[$i]}" = 0 ] || mark="$G$S_ON$N"
     [ -z "${M_NO[$i]}" ] || { mark="$D$S_NO$N"; st="$D"; about="${M_NO[$i]}"; }
@@ -240,17 +250,40 @@ m_draw() { # m_draw TITLE HELP: over the last draw; every line is cut, so it sta
     cut_cols "${M_NAME[$i]}" "$w"; cols_of "$CUT"
     printf ' %s %s %s%s%s%*s' "$bar" "$mark" "$st" "$CUT" "$N" $((w - WIDTH + 2)) ""
     cut_cols "$about" $((COLS - w - 8 - ${#S_ON})); printf '%s%s%s%s[K\n' "$D" "$CUT" "$N" "$ESC"
-    i=$((i + 1))
   done
   cut_cols "$2" $((COLS - 3)); printf '%s%s%s%s[K\n  %s%s%s%s[K\n%s[J' "$D" "$down" "$N" "$ESC" "$D" "$CUT" "$N" "$ESC" "$ESC"
   M_DRAWN=$((rows + 4))
 }
-m_move() { # m_move 1|-1: to the next row that can be chosen
-  local j=$((M_AT + $1))
-  while [ "$j" -ge 0 ] && [ "$j" -lt ${#M_NAME[@]} ]; do
-    [ -n "${M_NO[$j]}" ] || { M_AT=$j; return 0; }
-    j=$((j + $1))
+m_find() { # -> M_SHOW: the rows that have every typed word, at the start of a word ("des": Destroy, not Nodes); digits and Chinese anywhere
+  local i w text words show fold=0
+  M_SHOW=(); IFS=' ' read -ra words <<<"$M_FIND"
+  shopt -q nocasematch && fold=1; shopt -s nocasematch
+  for i in "${!M_NAME[@]}"; do
+    show=1; text=" ${M_NAME[$i]} ${M_ABOUT[$i]} ${M_NO[$i]}"
+    for w in ${words[@]+"${words[@]}"}; do
+      case "$w" in
+        [a-zA-Z]*) [[ $text == *[!a-zA-Z]"$w"* ]] || show=0 ;;
+        *) [[ $text == *"$w"* ]] || show=0 ;;
+      esac
+    done
+    [ "$show" = 0 ] || M_SHOW+=("$i")
   done
+  [ "$fold" = 1 ] || shopt -u nocasematch
+  for i in ${M_SHOW[@]+"${M_SHOW[@]}"}; do [ "$i" != "$M_AT" ] || [ -n "${M_NO[$i]}" ] || return 0; done
+  M_AT=-1; m_move 1
+}
+m_move() { # m_move STEPS: over the rows that can be chosen; one step goes round at the ends, more stop there
+  local i k=-1 can=()
+  for i in ${M_SHOW[@]+"${M_SHOW[@]}"}; do
+    [ -z "${M_NO[$i]}" ] || continue
+    [ "$i" != "$M_AT" ] || k=${#can[@]}
+    can+=("$i")
+  done
+  [ ${#can[@]} -gt 0 ] || { M_AT=-1; return 0; }
+  k=$((k + $1))
+  if [ "$k" -lt 0 ]; then if [ "$1" = -1 ]; then k=$((${#can[@]} - 1)); else k=0; fi; fi
+  if [ "$k" -ge ${#can[@]} ]; then if [ "$1" = 1 ]; then k=0; else k=$((${#can[@]} - 1)); fi; fi
+  M_AT=${can[$k]}
 }
 m_names() { # m_names COLUMNS -> NAMES: a, b, c +4, as many of the chosen ones as fit
   local i text="" more="" left=0 try
@@ -266,28 +299,45 @@ m_names() { # m_names COLUMNS -> NAMES: a, b, c +4, as many of the chosen ones a
   done
 }
 m_run() { # -> M_AT (one) or M_ON (many); false after q or Esc
-  local help="$S_MOVE move  Enter choose  q quit" done=0 room
+  local keys="Enter choose" help done=0 room
   [ "$UI" = 1 ] || die "this asks questions and needs a terminal: $1"
-  [ "$2" = one ] || help="$S_MOVE move  Space toggle  Enter continue  q quit"
-  M_AT=-1; m_move 1; [ "$M_AT" -ge 0 ] || return 1
+  [ "$2" = one ] || keys="Space toggle  Enter continue"
+  M_AT=${3:-0}; m_find; [ "$M_AT" -ge 0 ] || return 1
   printf '\n%s[?25l' "$ESC" >/dev/tty; keys_on
   while :; do
-    [ "$2" = many ] || { M_ON=("${M_ON[@]/*/0}"); M_ON[$M_AT]=1; }   # one: the mark follows the cursor
+    if [ "$2" = one ]; then M_ON=("${M_ON[@]/*/0}"); [ "$M_AT" -lt 0 ] || M_ON[$M_AT]=1; fi   # one: the mark follows the cursor
+    if [ "$M_TYPE" = 1 ]; then help="$S_MOVE move  $keys  Esc show all"
+    else help="$S_MOVE move  $keys  q quit"; [ ${#M_NAME[@]} -le 8 ] || help="$help  / search"; fi
     m_draw "$1" "$help" >/dev/tty; m_key
     case "$KEY" in
-      'ESC[A'|ESCOA|k) m_move -1 ;;
-      'ESC[B'|ESCOB|j) m_move 1 ;;
-      ' ') [ "$2" = one ] || M_ON[$M_AT]=$((1 - M_ON[M_AT])) ;;
-      '') done=1; break ;;
-      q|Q|ESC) break ;;
+      'ESC[A'|ESCOA) m_move -1; continue ;;
+      'ESC[B'|ESCOB) m_move 1; continue ;;
+      'ESC[5~') m_move -$((M_ROWS + 1)); continue ;;   # never 1 step: that would go round
+      'ESC[6~') m_move $((M_ROWS + 1)); continue ;;
+      'ESC[H'|ESCOH|'ESC[1~') m_move -9999; continue ;;
+      'ESC[F'|ESCOF|'ESC[4~') m_move 9999; continue ;;
+      '') if [ "$2" = many ] || [ "$M_AT" -ge 0 ]; then done=1; break; fi; continue ;;
+      ' ') if [ "$2" = many ]; then [ "$M_AT" -lt 0 ] || M_ON[$M_AT]=$((1 - M_ON[M_AT])); continue; fi ;;
     esac
+    if [ "$M_TYPE" = 0 ]; then
+      case "$KEY" in k) m_move -1 ;; j) m_move 1 ;; /) M_TYPE=1 ;; q|Q|ESC|EOF) break ;; esac
+      continue
+    fi
+    case "$KEY" in
+      EOF) break ;;
+      ESC) M_TYPE=0; M_FIND="" ;;
+      $'\177'|$'\b') [ -n "$M_FIND" ] || M_TYPE=0; M_FIND="${M_FIND%?}" ;;
+      ESC*|[[:cntrl:]]) continue ;;
+      *) M_FIND="$M_FIND$KEY" ;;
+    esac
+    m_find
   done
   [ "$done" = 0 ] || [ "$M_DONE" = 0 ] || M_DRAWN=$((M_DRAWN + 1))   # the blank line before the menu goes too
   printf '%s[%dA\r%s[J%s[?25h' "$ESC" "$M_DRAWN" "$ESC" "$ESC" >/dev/tty; keys_off
   [ "$done" = 1 ] || { printf '\n  Nothing changed.\n' >/dev/tty; return 1; }
   # an answered menu becomes one line; the title is cut first, the answer is always seen
   cols_of "$1"; room=$((COLS - 7 - WIDTH)); [ "$room" -ge $(((COLS - 7) / 2)) ] || room=$(((COLS - 7) / 2))
-  help="${M_NAME[$M_AT]}"; [ "$2" = one ] || { m_names "$room"; help="$NAMES"; }
+  if [ "$2" = one ]; then help="${M_NAME[$M_AT]}"; else m_names "$room"; help="$NAMES"; fi
   M_DONE=1; cut_cols "$help" "$room"; cols_of "$CUT"; help="$CUT"
   cut_cols "$1" $((COLS - 7 - WIDTH)); printf '  %s%s%s %s  %s%s%s\n' "$G" "$S_OK" "$N" "$CUT" "$B" "$help" "$N" >/dev/tty
 }
@@ -301,7 +351,7 @@ ask_yn() { # ask_yn QUESTION: default yes, one key, no Enter. Only for what can 
     case "$KEY" in
       [Yy]|'') keys_off; printf 'yes\n' >/dev/tty; return 0 ;;
       [Nn]) keys_off; printf 'no\n' >/dev/tty; return 1 ;;
-      [Qq]|ESC) keys_off; printf '\n\n  Nothing changed.\n' >/dev/tty; exit 0 ;;
+      [Qq]|ESC|EOF) keys_off; printf '\n\n  Nothing changed.\n' >/dev/tty; exit 0 ;;
     esac
   done
 }
@@ -313,11 +363,20 @@ ask_sure() { # ask_sure QUESTION: default no, for what cannot be undone. Keys ty
   IFS= read -r a </dev/tty || return 1
   case "$a" in [Yy]|[Yy][Ee][Ss]) return 0 ;; *) return 1 ;; esac
 }
-ask_line() { # ask_line QUESTION DEFAULT -> ANSWER; ends with Enter
+ask_line() { # ask_line QUESTION DEFAULT [CHECK] -> ANSWER; ends with Enter. CHECK ANSWER prints what is wrong: shown, asked again;
+  # when nothing is wrong it prints nothing and returns 0
+  local problem bad
   [ "$UI" = 1 ] || die "this asks questions and needs a terminal: $1"
-  printf '\n  %s%s%s %s%s%s' "$B" "$1" "$N" "$D" "${2:+[$2] }" "$N" >/dev/tty
-  IFS= read -r ANSWER </dev/tty || return 1
-  ANSWER="${ANSWER:-$2}"
+  while :; do
+    printf '\n  %s%s%s %s%s%s' "$B" "$1" "$N" "$D" "${2:+[$2] }" "$N" >/dev/tty
+    IFS= read -r ANSWER </dev/tty || return 1
+    ANSWER="${ANSWER:-${2:-}}"
+    [ -n "${3:-}" ] || return 0
+    bad=0; problem="$("$3" "$ANSWER")" || bad=$?
+    [ -n "$problem" ] || [ "$bad" = 0 ] || die "the check $3 failed ($bad) and said nothing"   # broken is not "fine"
+    [ -n "$problem" ] || return 0
+    printf '  %s%s%s %s\n' "$Y" "$S_WARN" "$N" "$problem" >/dev/tty
+  done
 }
 
 # <<< bash-terminal-progress-ui
@@ -331,7 +390,8 @@ if [ "${1:-}" = demo ] && [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then
     m_run "Where to install?" one || exit 0
     m_new; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do m_add "Item $i" "about $i" $((i % 2)); done
     m_run "Choose what to install" many || exit 0
-    ask_line "Folder" "~/demo" || exit 0
+    full_path() { case "$1" in [/~]*) ;; *) echo "a full path, like ~/demo" ;; esac; }
+    ask_line "Folder" "~/demo" full_path || exit 0
     ask_yn "Use colours?" || true
     ask_sure "Install?" || { printf '\n  Nothing changed.\n' >&3; exit 0; }
     printf '\n' >&3
