@@ -291,6 +291,19 @@ job b "Step B" sleep 47.3; jobs_wait
             time.sleep(0.1)
         self.assertEqual((s.left(), s.wrong()), ({}, []))
 
+    def test_a_second_ctrl_c_does_not_stop_the_cleaning_up(self):
+        body = """eval "fast_$(declare -f procs)"; procs() { sleep 0.6; fast_procs; }
+echo "tmp $UI_TMP" >&3
+""" + self.STEPS["ui.sh"]
+        s = self.terminal(self.program("ui.sh", body))
+        self.assertTrue(s.until("Step B"), s.raw)
+        s.type("\003")
+        time.sleep(0.4)
+        s.type("\003")
+        self.assertTrue(s.until("$ "), s.raw)
+        self.assertEqual(s.wrong(), [], s.raw)
+        self.assertFalse(Path(s.raw.split("tmp ")[1].split()[0]).exists())
+
     def test_signals_are_as_in_a_real_terminal(self):
         """Python ignores SIGPIPE, and a program would inherit that"""
         s = self.terminal(["yes", "|", "head", "-n1;", "echo", "do''ne"])

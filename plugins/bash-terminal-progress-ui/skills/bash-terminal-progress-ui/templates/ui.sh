@@ -36,7 +36,7 @@ ui_start() { # ui_start NAME DESCRIPTION [FACTS]: header on the screen, everythi
 }
 ui_end() { # at every end: no step goes on, the cursor and the keys as they were
   local j
-  int_back
+  trap '' INT USR1; [ -z "$UI_INT" ] || kill "$UI_INT" 2>/dev/null || true
   for j in ${J_NAMES[@]+"${J_NAMES[@]}"}; do
     [ -f "$UI_TMP/job.$j.rc" ] || kill $(tree "$(cat "$UI_TMP/job.$j.pid")") 2>/dev/null || true
     cat "$UI_TMP/job.$j.log" 2>/dev/null || true
@@ -52,9 +52,9 @@ ui_end() { # at every end: no step goes on, the cursor and the keys as they were
 # that draw the steps (5.2: 5 of 920). So a process that does nothing else takes it then and sends USR1, which has no such trouble.
 int_away() {
   if [ "$BASH_SUBSHELL" != 0 ] || [ -n "$UI_INT" ]; then return 0; fi
-  rm -f "$UI_TMP/int.ready"; trap -p INT USR1 > "$UI_TMP/int.traps"
+  rm -f "$UI_TMP/int.ready" "$UI_TMP/int.mine"; trap -p INT USR1 > "$UI_TMP/int.traps"
   trap 'int_back; kill -INT "$$"' USR1
-  ( trap - EXIT TERM QUIT HUP USR1; trap 'kill -USR1 "$$"; kill "$!"; exit 0' INT; trap 'kill "$!"; exit 0' TERM QUIT HUP
+  ( trap - EXIT TERM QUIT HUP USR1; trap 'kill "$!"; [ ! -f "$UI_TMP/int.mine" ] || { kill -USR1 "$$"; exit 0; }' INT; trap 'kill "$!"; exit 0' TERM QUIT HUP
     sleep 1 & trap -p INT > "$UI_TMP/int.ready"   # empty in bash 3.2, where a background process cannot take it: all stays as it was
     while kill -0 "$$"; do wait "$!"; sleep 1 & done ) >/dev/null 2>&1 </dev/null 3>&- 4>&- &
   UI_INT="$!"
@@ -203,7 +203,8 @@ jobs_end() { # waits for the jobs so far; J_BAD=1 when one failed
   TICK=0; J_DRAWN=0; if [ "$UI" = 1 ]; then printf '%s[?25l' "$ESC" >&3; keys_on; fi
   int_away
   while :; do
-    [ -z "$UI_INT" ] || [ ! -s "$UI_TMP/int.ready" ] || trap '' INT
+    # only one of the two may act on a Ctrl+C: a second signal would cut the cleaning up short
+    if [ -n "$UI_INT" ] && [ -s "$UI_TMP/int.ready" ] && [ ! -f "$UI_TMP/int.mine" ]; then : > "$UI_TMP/int.mine"; trap '' INT; fi
     left=0; for i in "${!J_NAMES[@]}"; do [ -f "$UI_TMP/job.${J_NAMES[$i]}.rc" ] || left=$((left + 1)); done
     if [ "$UI" = 1 ]; then
       [ $((TICK % 5)) != 0 ] || term_cols
