@@ -337,7 +337,7 @@ m_run() { # -> M_AT (one) or M_ON (many); false after q or Esc
   [ "$done" = 1 ] || { printf '\n  Nothing changed.\n' >/dev/tty; return 1; }
   # an answered menu becomes one line; the title is cut first, the answer is always seen
   cols_of "$1"; room=$((COLS - 7 - WIDTH)); [ "$room" -ge $(((COLS - 7) / 2)) ] || room=$(((COLS - 7) / 2))
-  help="${M_NAME[$M_AT]}"; [ "$2" = one ] || { m_names "$room"; help="$NAMES"; }
+  if [ "$2" = one ]; then help="${M_NAME[$M_AT]}"; else m_names "$room"; help="$NAMES"; fi
   M_DONE=1; cut_cols "$help" "$room"; cols_of "$CUT"; help="$CUT"
   cut_cols "$1" $((COLS - 7 - WIDTH)); printf '  %s%s%s %s  %s%s%s\n' "$G" "$S_OK" "$N" "$CUT" "$B" "$help" "$N" >/dev/tty
 }
@@ -364,14 +364,15 @@ ask_sure() { # ask_sure QUESTION: default no, for what cannot be undone. Keys ty
   case "$a" in [Yy]|[Yy][Ee][Ss]) return 0 ;; *) return 1 ;; esac
 }
 ask_line() { # ask_line QUESTION DEFAULT [CHECK] -> ANSWER; ends with Enter. CHECK ANSWER prints what is wrong: shown, asked again
-  local problem
+  local problem bad
   [ "$UI" = 1 ] || die "this asks questions and needs a terminal: $1"
   while :; do
     printf '\n  %s%s%s %s%s%s' "$B" "$1" "$N" "$D" "${2:+[$2] }" "$N" >/dev/tty
     IFS= read -r ANSWER </dev/tty || return 1
     ANSWER="${ANSWER:-${2:-}}"
     [ -n "${3:-}" ] || return 0
-    problem="$("$3" "$ANSWER" 2>/dev/null)" || true
+    bad=0; problem="$("$3" "$ANSWER")" || bad=$?
+    [ -n "$problem" ] || [ "$bad" = 0 ] || die "the check $3 failed ($bad) and said nothing"   # broken is not "fine"
     [ -n "$problem" ] || return 0
     printf '  %s%s%s %s\n' "$Y" "$S_WARN" "$N" "$problem" >/dev/tty
   done

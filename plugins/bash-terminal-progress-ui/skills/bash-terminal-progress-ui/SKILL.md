@@ -13,7 +13,7 @@ The look of the dotfiles installer (github.com/seanyeh77/dotfiles): ANSI control
    - Another language: port one with its standard library. In Python not `curses`: it takes the whole screen.
 2. Try it first: `bash ui.sh demo`, `python3 ui.py demo`, `python3 form.py`.
 3. Do not change what is between the marks: later fixes come by replacing it.
-4. Afterwards run `scripts/check_terminal.py` on the program, also when only its menu changed. It also says when a copy is old (`--copy FILE`: only that).
+4. Afterwards run `scripts/check_terminal.py` on the program, also after a small change. It also says when a copy is old (`--copy FILE`: only that).
 
 ## The look
 
@@ -70,7 +70,7 @@ The look of the dotfiles installer (github.com/seanyeh77/dotfiles): ANSI control
 | For parts of your own | | `ui.key(on)`: any key as typed; `ui.pick`: a menu that leaves nothing; `UI(name, look_only=True)`: no header, log or signals |
 
 - In a menu `/` searches: `des` finds Destroy, not Nodes. A menu under another one: `leave="back"`, `at=` the last choice.
-- A `function(log)` prints to `log` what it is doing; what it returns stands behind its label. In it `ui.warn` and the like print above the steps, plain `print` breaks them. After 120 s without output a step turns yellow (`ui.QUIET`; `ui.py` only).
+- A `function(log)` prints to `log` and runs commands with `log.run("git", "pull")`; what it returns stands behind its label. In it `ui.warn` prints above the steps, plain `print` breaks them. After 120 s without output a step turns yellow (`ui.QUIET`; `ui.py` only).
 - The commands' own output goes to `~/.local/state/NAME/run.log`; the screen shows its last line. The run before: `run.log.1`.
 - `ui.sh` sets the EXIT, INT, TERM, QUIT and HUP traps. A script with its own EXIT trap calls `ui_end` in it.
 - In `ui.sh` a step runs in a subshell: variables that it sets are lost, and `ok`, `warn` and the like go to the log. A step that is a function: `job NAME LABEL FUNCTION; jobs_wait || ...`, because in `run ... || ...` and `if run ...` bash goes on after a failure inside it (the template stops there).
@@ -85,9 +85,9 @@ q        ok
 Ctrl+Z   when stopped: the cursor is hidden; after fg: the menu is not drawn again
 ```
 
-TEXT is a line of the menu. It tries every way out, signals, Ctrl+Z, `bg` and `fg`, Down many times, and 40, 60 and 120 columns, each in a new run: the program must be harmless until the menu (own HOME, dry run). In a form `q` is a letter and fails. `--running`: TEXT is the label of a step under way. Check yourself:
+TEXT is a line of the menu. It tries every way out, signals, Ctrl+Z, `bg` and `fg`, Down many times, and 40, 60 and 120 columns, each in a new run: the program must be harmless until the menu (own HOME, dry run). In a form `q` is a letter: it fails. `--running`: TEXT is the label of a step under way. Check yourself:
 
-- Look at it in its own tmux server (`export TMUX_TMPDIR="$(mktemp -d)"; unset TMUX`): more rows than fit, Chinese names, tabs, colour codes.
+- Look at it in an own tmux (`export TMUX_TMPDIR="$(mktemp -d)"; unset TMUX`): more rows than fit, Chinese names, tabs, colour codes.
 - At the last question type the answer too early, and paste a command with a `y`: neither may start anything.
 - A failing step, more steps than rows, and plain mode (`| cat`). Not from a job started with `&`: it ignores Ctrl+C.
 
@@ -100,7 +100,7 @@ TEXT is a line of the menu. It tries every way out, signals, Ctrl+Z, `bg` and `f
 - **A typed-ahead or pasted `y` starts something**: flush, then compare a whole line. Also flush after steps. `input()` and `sys.stdin` read ahead into a buffer that the flush and `select` do not see: `os.read(fd, 1)`.
 - **A line wraps and the screen fills with copies**: measure the window at every draw and cut in columns: Chinese and emoji take two. Pad before adding colour. Clean log lines: one can hold `ESC[2J` or a tab.
 - **`curl | bash`**: stdin is the script. Read answers from `/dev/tty`; before running itself again it drains stdin (`[ -t 0 ] || cat >/dev/null`).
-- **The program ends and its steps go on**: a job in bash ignores Ctrl+C, and a signal to a program does not reach its children. End the whole tree. The opposite: after Ctrl+C `subprocess.run` kills the child in the middle of its cleaning up; use `Popen` and `wait` again.
+- **The program ends and its steps go on**: a job in bash ignores Ctrl+C, and a signal to a program does not reach its children. End the whole tree. The opposite: after Ctrl+C `subprocess.run` kills the child in the middle of its cleaning up; `Popen`, `wait` again.
 - **Ctrl+Z hangs**: its handler waits for a lock that the interrupted code holds. `threading.RLock`.
 - **A step hangs behind the spinner**: no terminal for it (`</dev/null`, `GIT_TERMINAL_PROMPT=0`), and time limits: `curl --connect-timeout 20 --speed-limit 1024 --speed-time 60` and retry, `timeout`.
 - **`set -e`**: `wait` for a killed spinner returns 143, and `[ ... ] && command` as a function's last line returns 1.

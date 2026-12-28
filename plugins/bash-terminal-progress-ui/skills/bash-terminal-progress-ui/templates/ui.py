@@ -4,7 +4,7 @@
 Copy it beside a program (or paste it from >>> to <<<), then: ui = UI("name", "description").
 Try it: python3 ui.py demo"""
 # >>> bash-terminal-progress-ui ui.py (keep this line and the last one: check_terminal.py compares what is between them)
-import contextlib, math, os, re, select, signal, subprocess, sys, tempfile, threading, time, traceback, unicodedata
+import contextlib, ctypes, math, os, re, select, signal, subprocess, sys, tempfile, threading, time, traceback, unicodedata
 from pathlib import Path
 
 try:
@@ -88,10 +88,10 @@ class UI:
     # ---- lines ----
     def _print(self, text, out=None):
         """also from a step that is a function: then above the steps, which are drawn again under it"""
-        if self.above is None:
+        if self.above is None or (out and not out.isatty()):
             print(text, file=out or self.out, flush=True)
         else:
-            self.above.append(text)
+            self.above += text.split("\n")
 
     def _line(self, mark, colour, plain, text, out=None):
         self._print(f"  {self.paint(self.sym[mark], colour)} {text}" if self.ui else f"{plain} {text}", out)
@@ -101,7 +101,7 @@ class UI:
     def warn(self, text): self._line("warn", "yellow", "!!", text, sys.stderr)
     def row(self, text): self._print(f"    {text}" if self.ui else f"   {text}")
     def note(self, text): self.row(self.paint(text, "dim"))
-    def section(self, name): self.write(f"\n  {self.paint(name, 'bold')}\n" if self.ui else f"{name}:\n")
+    def section(self, name): self._print(f"\n  {self.paint(name, 'bold')}" if self.ui else f"{name}:")
 
     def die(self, text):
         if self.ui and self.above is None:
@@ -229,7 +229,7 @@ class UI:
     def menu(self, title, options, many=False, at=0, leave="quit"):
         """OPTIONS: (name, description, why it cannot be chosen or "", chosen at the start). Returns an index, or a list with MANY.
         AT: where the cursor starts. LEAVE: what q does, for the help line ("back" in a menu under another one: catch Quit there)."""
-        self._need(title)
+        self._need(title)   # before the blank line
         self.write("\n")
         got = self.pick(title, options, many, at, leave)
         if got is None:
@@ -252,6 +252,7 @@ class UI:
 
     def pick(self, title, options, many=False, at=0, leave="quit"):
         """The menu itself, for parts of your own: leaves nothing on the screen; None after q or Esc."""
+        self._need(title)
         if all(o[2] for o in options):
             self.die(f"nothing can be chosen: {title}")
         chosen = {i for i, o in enumerate(options) if many and len(o) > 3 and o[3] and not o[2]}
@@ -404,28 +405,41 @@ class UI:
         def __init__(self, function, log):
             super().__init__(daemon=True)   # it cannot be stopped: it ends with the program
             self.function, self.log, self.returncode, self.said = function, log, None, ""
+            log.run = self.command
             self.start()
+
+        def command(self, *command, **more):
+            subprocess.run(command, stdin=subprocess.DEVNULL, stdout=self.log, stderr=self.log, check=True, **more)
 
         def run(self):
             code = 1
             try:
                 self.said = str(self.function(self.log) or "")
                 code = 0
+            except subprocess.CalledProcessError:   # what the command said last
+                pass
             except BaseException as e:   # also SystemExit, from ui.die
-                self.said = (str(e).strip().splitlines() or [""])[0] if not isinstance(e, SystemExit) else ""
-                self.said = self.said or type(e).__name__
-                with contextlib.suppress(ValueError):   # it closed its log
+                self.said = type(e).__name__
+                with contextlib.suppress(Exception):   # it closed its log
                     traceback.print_exc(file=self.log)
-            self.log.close()
-            self.returncode = code
+                    self.said = "" if isinstance(e, SystemExit) else (str(e).strip().splitlines() or [self.said])[0]
+            finally:
+                with contextlib.suppress(Exception):   # the disk is full
+                    self.log.close()
+                self.returncode = code
+
+        def stop(self):
+            """it ends at its next line of Python; steps() ends the command that it waits for"""
+            ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(self.ident), ctypes.py_object(SystemExit))
 
         def poll(self):
             return self.returncode
 
     def steps(self, *steps, at_once=4):
         """Runs (label, [command, ...]) pairs, at most AT_ONCE together, one line each; output goes to the log.
-        Instead of a command a function(log): print(..., file=log) says what it is doing, also subprocess.run(..., stdout=log);
-        what it returns stands behind its label, an exception makes it failed. ui.info, ui.warn, ... print above the steps.
+        Instead of a command a function(log): print(..., file=log) says what it is doing, log.run("git", "pull") runs a command
+        without a terminal and raises when it fails. What the function returns stands behind its label, an exception makes it
+        failed. ui.info, ui.warn, ... print above the steps. At Ctrl+C it ends with SystemExit, after the command it waits for.
         Returns the labels that failed."""
         waiting, running, done, start = list(enumerate(steps)), {}, {}, {}
         others = set(self._tree(os.getpid())) if any(callable(c) for _, c in steps) else None
@@ -475,7 +489,8 @@ class UI:
                             done[i] = 127, 0, str(e)
                     for i, (p, log) in list(running.items()):
                         if p.poll() is not None:
-                            said = [p.said] if isinstance(p, self._Call) else [x for x in tail(log) if self.cut(x, 200).strip()] if p.returncode else []
+                            said = [x for x in tail(log) if self.cut(x, 200).strip()] if p.returncode else []
+                            said = [p.said] if isinstance(p, self._Call) and p.said else said
                             log.close()   # a failed one says why: its last line
                             done[i] = p.returncode, int(time.monotonic() - start[i]), said[-1] if said else f"exit {p.returncode}" if p.returncode else ""
                             del running[i]
@@ -499,12 +514,20 @@ class UI:
                 late, self.above = self.above, None
                 for text in late or []:
                     print(text, file=self.out, flush=True)
-                stop = [pid for p, _ in running.values() if not isinstance(p, self._Call) for pid in self._tree(p.pid)]
-                if running and others:   # what the functions started
-                    stop = [pid for pid in self._tree(os.getpid()) if pid not in others]
-                for pid in stop:
-                    with contextlib.suppress(OSError):
-                        os.kill(pid, signal.SIGTERM)
+                calls = [p for p, _ in running.values() if isinstance(p, self._Call)]
+                for p in calls:
+                    p.stop()
+                end = time.monotonic() + 5
+                while True:
+                    stop = [pid for p, _ in running.values() if p not in calls for pid in self._tree(p.pid)]
+                    if calls:   # and what the functions started
+                        stop = [pid for pid in self._tree(os.getpid()) if pid not in others]
+                    for pid in stop:
+                        with contextlib.suppress(OSError):
+                            os.kill(pid, signal.SIGTERM)
+                    if not any(p.is_alive() for p in calls) or time.monotonic() > end:
+                        break
+                    time.sleep(0.05)
                 with self.log.open("ab") if self.log else contextlib.nullcontext() as all_logs:
                     for i in sorted(start):
                         text = (Path(tmp) / str(i)).read_bytes()
@@ -544,7 +567,7 @@ def demo():
     def in_python(log):
         for part in ("copy", "configure"):
             print(part, file=log)
-            time.sleep(1)
+            log.run("sleep", "1")
         return "2 files"
 
     try:
