@@ -7,11 +7,11 @@ description: "SeanYeh's look for terminal programs, in bash, Python or any langu
 
 The look and technique of the dotfiles installer (github.com/seanyeh77/dotfiles, install.sh): ANSI control sequences, no libraries.
 
-1. Copy the template instead of writing the code again: every part of the look is in it, and the mistakes below are solved.
+1. Copy the template, do not write the code again: the whole look is in it, and the mistakes below are solved.
    - bash 3.2 and later: `templates/ui.sh`. Source it, or paste it from `>>>` to `<<<` into a script that runs as `curl ... | bash`.
    - Python 3.9 and later: `templates/ui.py`. Copy it beside the program, or paste it from `>>>` to `<<<`.
    - Another language: port one of them with its standard library. In Python not `curses`: it takes the whole screen.
-2. Try it first: `bash ui.sh demo`, `python3 ui.py demo`. The demo at the end is also the example of how to call each part.
+2. Try it first: `bash ui.sh demo`, `python3 ui.py demo`. The demo shows how to call each part.
 3. Do not change what is between the marks: a copy gets later fixes only by being replaced.
 4. Afterwards run `scripts/check_terminal.py` on the program, also when only its menu changed. It also says when the copy beside or in the program is old; `--copy FILE` checks only that.
 
@@ -36,8 +36,7 @@ The look and technique of the dotfiles installer (github.com/seanyeh77/dotfiles,
 
   ⠹ Neovim 12s  downloading ripgrep                 cyan spinner, dim time and detail
   ✓ tmux (3s)                                       green ✓, dim time
-  ! Docker (8s)                                     yellow !: something in it failed, or be careful
-    needs a new login                               dim detail, 4 spaces
+  ! Docker (8s)  needs a new login                  yellow !: it failed, or be careful; dim: why
 
   ✗ no network                                      red, on stderr, after a blank line
     full log: ~/.local/state/x/install.log          dim
@@ -68,8 +67,9 @@ The look and technique of the dotfiles installer (github.com/seanyeh77/dotfiles,
 | One step | `run LABEL COMMAND...` | `ui.steps((label, [command, ...]))` |
 | Steps at once | `job NAME LABEL COMMAND...`, `jobs_wait` | `ui.steps(..., at_once=4)` |
 | Countdown | | `ui.countdown(seconds, text)` |
+| For parts of your own | | `ui.key(on)`: any key as typed; `UI(name, look_only=True)`: no header, log or signals |
 
-- The commands' own output goes to `~/.local/state/NAME/run.log`; the screen shows its last line, cleaned and cut.
+- The commands' own output goes to `~/.local/state/NAME/run.log`; the screen shows its last line, cleaned and cut. The run before: `run.log.1`.
 - `ui.sh` sets the EXIT, INT, TERM, QUIT and HUP traps. A script that needs its own EXIT trap calls `ui_end` in it: a second `trap ... EXIT` replaces the first.
 - In `ui.sh` a step runs in a subshell: variables that it sets are lost. A step that is a function of several commands: `job NAME LABEL FUNCTION; jobs_wait || ...`. In `run ... || ...` and `if run ...` bash goes on after a failure inside the function; the template stops with an error there. `ok`, `warn` and the like inside a step go to the log; print what matters after it.
 - `q`, Esc and Ctrl+D: `m_run` is false, `ask_yn` ends the program, `ui.py` raises `Quit`: catch it once around all questions.
@@ -83,7 +83,7 @@ q        ok
 Ctrl+Z   when stopped: the cursor is hidden; after fg: the menu is not drawn again
 ```
 
-TEXT is a line of the menu. It tries q, Esc, Ctrl+C, Ctrl+D, Ctrl+\, SIGTERM and SIGHUP to the program alone, Ctrl+Z, and Ctrl+Z with `bg` before `fg`, Down pressed many times, and 40, 60 and 120 columns (no line wraps, no second copy), each in a new run, so the program must be harmless until the menu: a HOME of its own or a dry run. With `--running`, TEXT is the label of a step that is under way. It also finds programs that were left running. It does not check colours, texts and the other questions. Those:
+TEXT is a line of the menu. It tries q, Esc, Ctrl+C, Ctrl+D, Ctrl+\, SIGTERM and SIGHUP to the program alone, Ctrl+Z, and Ctrl+Z with `bg` before `fg`, Down pressed many times, and 40, 60 and 120 columns (no line wraps, no second copy), each in a new run: the program must be harmless until the menu (own HOME, dry run). With `--running`, TEXT is the label of a step that is under way. It also finds programs left running. Not checked: colours, texts, the other questions. Those:
 
 - Look at it in a tmux server of its own (`export TMUX_TMPDIR="$(mktemp -d)"; unset TMUX`), with more rows than fit, Chinese names, tabs and colour codes.
 - At the last question type the answer too early, and paste a command that contains a `y`: neither may start anything.

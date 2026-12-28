@@ -22,7 +22,8 @@ ui_start() { # ui_start NAME DESCRIPTION [FACTS]: header on the screen, everythi
     *) S_OK="ok"; S_BAD="xx"; S_WARN="!"; S_DOT="-"; S_ON="[x]"; S_OFF="[ ]"; S_NO=" - "; S_BAR="|"; S_ELL="..."; S_MOVE="Up/Down"
       FRAMES=('|' '/' '-' '\') ;;
   esac
-  LOG="${XDG_STATE_HOME:-$HOME/.local/state}/$1/run.log"; mkdir -p "${LOG%/*}"; : > "$LOG"
+  LOG="${XDG_STATE_HOME:-$HOME/.local/state}/$1/run.log"; mkdir -p "${LOG%/*}"
+  if [ -s "$LOG" ]; then mv -f "$LOG" "$LOG.1"; fi; : > "$LOG"   # why the last run failed is still there after a new one
   UI_TMP="$(mktemp -d)"
   exec 3>&1 4>&2                       # the screen
   [ "$UI" = 0 ] || exec >>"$LOG" 2>&1  # what commands print
@@ -120,7 +121,7 @@ run() {
   bad="$J_BAD"; J_BAD="$before"; return "$bad"
 }
 job() {
-  local name="$1" jd="$UI_TMP/job.$1"; echo "$2" > "$jd.label"; : > "$jd.log"; rm -f "$jd.rc" "$jd.time"; shift 2
+  local name="$1" jd="$UI_TMP/job.$1"; echo "$2" > "$jd.label"; : > "$jd.log"; rm -f "$jd.rc" "$jd.time" "$jd.why"; shift 2
   # In "run ... || x" and "if run ..." bash goes on after a failure inside a function, so a broken step would get a green mark.
   (set +e; (set -e; false; echo yes); true) >"$jd.probe"   # not inside [ ] or if, where it always says yes, nor $( ), where bash 3.2 never does
   if [ -s "$jd.probe" ] && [ "$(type -t "$1")" = function ]; then
@@ -134,34 +135,41 @@ job() {
   echo "$!" > "$jd.pid"; J_NAMES+=("$name"); J_T0+=("$SECONDS")
   [ "${SERIAL:-0}" != 1 ] || jobs_end       # little memory: one at a time; jobs_wait tells later whether one failed
 }
-step_line() { # step_line EXIT-CODE LABEL SECONDS
-  local m="$G$S_OK$N"; [ "$1" = 0 ] || m="$Y$S_WARN$N"
-  cut_cols "$2" $((COLS - 12)); printf '\r%s[K  %s %s %s(%ss)%s\n' "$ESC" "$m" "$CUT" "$D" "$3" "$N" >&3
+step_line() { # step_line EXIT-CODE LABEL SECONDS [WHY]
+  local m="$G$S_OK$N" lab why=""; [ "$1" = 0 ] || m="$Y$S_WARN$N"
+  cut_cols "$2" $((COLS - 12)); lab="$CUT"; cols_of "$lab"
+  if [ -n "${4:-}" ]; then WIDTH=$((COLS - WIDTH - ${#3} - 11)); [ "$WIDTH" -le 3 ] || { cut_cols "$4" "$WIDTH"; why="  $CUT"; }; fi
+  printf '\r%s[K  %s %s %s(%ss)%s%s\n' "$ESC" "$m" "$lab" "$D" "$3" "$why" "$N" >&3
 }
 jobs_draw() { # jobs_draw all|fit: one line per job over the last draw. More lines than the window has cannot be drawn over
-  local i jd lab w n=${#J_NAMES[@]} rows over=0 hide=""
+  local i jd lab w n=${#J_NAMES[@]} rows over=0 hide="" good="" bad="" left="" last=""
   if [ "$1" = fit ]; then
     rows="$(stty size </dev/tty 2>/dev/null | awk '{print $1}')"; case "$rows" in ''|0|*[!0-9]*) rows=24 ;; esac
     rows=$((rows - 2)); [ "$rows" -ge 2 ] || rows=2
     [ "$n" -le "$rows" ] || over=$((n - rows + 1))
-    i=0; w=$over
-    while [ "$w" -gt 0 ] && [ "$i" -lt "$n" ]; do   # finished ones make room first, then the last ones
-      [ ! -f "$UI_TMP/job.${J_NAMES[$i]}.rc" ] || { hide="$hide $i "; w=$((w - 1)); }
-      i=$((i + 1))
-    done
-    i=$((n - 1))
-    while [ "$w" -gt 0 ]; do
-      case "$hide" in *" $i "*) ;; *) hide="$hide $i "; w=$((w - 1)) ;; esac
-      i=$((i - 1))
-    done
+    if [ "$over" -gt 0 ]; then   # finished ones make room first, then the last ones; failed ones stay, and four that still run
+      w=0
+      for i in "${!J_NAMES[@]}"; do
+        jd="$UI_TMP/job.${J_NAMES[$i]}"
+        if [ ! -f "$jd.rc" ]; then w=$((w + 1)); if [ "$w" -le 4 ]; then left="$i $left"; else last="$i $last"; fi
+        elif [ "$(cat "$jd.rc")" = 0 ]; then good="$good $i"; else bad="$bad $i"; fi
+      done
+      w=$over; for i in $good $last $bad $left; do [ "$w" -gt 0 ] || break; hide="$hide $i "; w=$((w - 1)); done
+    fi
   fi
   [ "$J_DRAWN" = 0 ] || printf '%s[%dA' "$ESC" "$J_DRAWN" >&3
   for i in "${!J_NAMES[@]}"; do
     jd="$UI_TMP/job.${J_NAMES[$i]}"
-    if [ -f "$jd.rc" ] && [ ! -f "$jd.time" ]; then echo "$((SECONDS - J_T0[i]))" > "$jd.time"; fi
+    if [ -f "$jd.rc" ] && [ ! -f "$jd.time" ]; then
+      if [ "$(cat "$jd.rc")" != 0 ]; then   # a failed one says why: its last line
+        tail -n 5 "$jd.log" | awk 'NF { l = $0 } END { print l }' > "$jd.last"; printf '%s' "$(last_line "$jd.last")" > "$jd.why"
+        [ -s "$jd.why" ] || echo "exit $(cat "$jd.rc")" > "$jd.why"
+      fi
+      echo "$((SECONDS - J_T0[i]))" > "$jd.time"
+    fi
     case "$hide" in *" $i "*) continue ;; esac
     lab="$(cat "$jd.label")"
-    if [ -f "$jd.rc" ] && [ -f "$jd.time" ]; then step_line "$(cat "$jd.rc")" "$lab" "$(cat "$jd.time")"
+    if [ -f "$jd.rc" ] && [ -f "$jd.time" ]; then step_line "$(cat "$jd.rc")" "$lab" "$(cat "$jd.time")" "$(cat "$jd.why" 2>/dev/null || true)"
     else
       cut_cols "$lab" $((COLS - 14)); lab="$CUT"; cols_of "$lab"; w=$((COLS - WIDTH - 14)); [ "$w" -gt 0 ] || w=0
       cut_cols "$(last_line "$jd.log")" "$w"
@@ -244,8 +252,21 @@ m_move() { # m_move 1|-1: to the next row that can be chosen
     j=$((j + $1))
   done
 }
+m_names() { # m_names COLUMNS -> NAMES: a, b, c +4, as many of the chosen ones as fit
+  local i text="" more="" left=0 try
+  for i in "${M_ON[@]}"; do left=$((left + i)); done
+  NAMES=none
+  for i in "${!M_NAME[@]}"; do
+    [ "${M_ON[$i]}" = 1 ] || continue
+    left=$((left - 1)); more=""; [ "$left" = 0 ] || more=" +$left"
+    try="$text${text:+, }${M_NAME[$i]}"; cols_of "$try$more"
+    if [ "$WIDTH" -le "$1" ]; then NAMES="$try$more"
+    elif [ -z "$text" ]; then cut_cols "$try" $(($1 - ${#more})); NAMES="$CUT$more"; fi   # the first name is always there
+    text="$try"
+  done
+}
 m_run() { # -> M_AT (one) or M_ON (many); false after q or Esc
-  local help="$S_MOVE move  Enter choose  q quit" done=0 i
+  local help="$S_MOVE move  Enter choose  q quit" done=0 room
   [ "$UI" = 1 ] || die "this asks questions and needs a terminal: $1"
   [ "$2" = one ] || help="$S_MOVE move  Space toggle  Enter continue  q quit"
   M_AT=-1; m_move 1; [ "$M_AT" -ge 0 ] || return 1
@@ -265,9 +286,9 @@ m_run() { # -> M_AT (one) or M_ON (many); false after q or Esc
   printf '%s[%dA\r%s[J%s[?25h' "$ESC" "$M_DRAWN" "$ESC" "$ESC" >/dev/tty; keys_off
   [ "$done" = 1 ] || { printf '\n  Nothing changed.\n' >/dev/tty; return 1; }
   # an answered menu becomes one line; the title is cut first, the answer is always seen
-  help="${M_NAME[$M_AT]}"
-  if [ "$2" = many ]; then done=0; for i in "${M_ON[@]}"; do done=$((done + i)); done; help="$done chosen"; fi
-  M_DONE=1; cut_cols "$help" $(((COLS - 7) / 2)); cols_of "$CUT"; help="$CUT"
+  cols_of "$1"; room=$((COLS - 7 - WIDTH)); [ "$room" -ge $(((COLS - 7) / 2)) ] || room=$(((COLS - 7) / 2))
+  help="${M_NAME[$M_AT]}"; [ "$2" = one ] || { m_names "$room"; help="$NAMES"; }
+  M_DONE=1; cut_cols "$help" "$room"; cols_of "$CUT"; help="$CUT"
   cut_cols "$1" $((COLS - 7 - WIDTH)); printf '  %s%s%s %s  %s%s%s\n' "$G" "$S_OK" "$N" "$CUT" "$B" "$help" "$N" >/dev/tty
 }
 
@@ -317,7 +338,7 @@ if [ "${1:-}" = demo ] && [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then
   fi
   run "One step" sleep 1
   job a "First job" sleep 1; job b "Second job" sh -c 'printf "中文\t輸出\033[2J\n"; sleep 2'; jobs_wait
-  run "A step that fails" false || note "its reason, in one line"
+  run "A step that fails" sh -c 'echo its reason; false' || true
   section Next; row "1. Open a new terminal"
   [ "$UI" = 0 ] || note "Full log: $LOG"
 fi

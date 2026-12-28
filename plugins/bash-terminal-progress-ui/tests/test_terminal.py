@@ -1,5 +1,5 @@
 """The demos of both templates leave the terminal as it was, and check_terminal.py notices when one does not."""
-import faulthandler, importlib.util, os, shutil, signal, subprocess, sys, tempfile, time, unittest
+import faulthandler, importlib.util, os, re, shutil, signal, subprocess, sys, tempfile, time, unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -332,6 +332,91 @@ class Terminal(unittest.TestCase):
                     self.assertLessEqual(frame.count("\n"), 14, frame)
                     self.assertLessEqual(frame.count("Step-"), 9)
                 self.assertEqual(frames[-2].count("Step-"), 15)
+
+    def test_a_failed_step_says_why(self):
+        bodies = {"ui.sh": "job a A sh -c 'echo no such package; echo; exit 3' || true; job b B sh -c 'exit 4'; job c C sh -c 'echo fine'; jobs_wait || true; row END\n",
+                  "ui.py": "ui.steps(('A', ['sh', '-c', 'echo no such package; echo; exit 3']), ('B', ['sh', '-c', 'exit 4']), ('C', ['sh', '-c', 'echo fine']), ('D', ['/no/such'])); ui.row('END')\n"}
+        for name in RUN:
+            with self.subTest(name):
+                s = self.terminal(self.program(name, bodies[name]))
+                self.assertTrue(s.until("END"), s.raw)
+                last = re.sub(r"\033\[[0-9;?]*[A-Za-z]", "", s.raw.split("\033[J")[-2])
+                self.assertRegex(last, r"A \(\ds\)  no such package")
+                self.assertRegex(last, r"B \(\ds\)  exit 4")
+                self.assertRegex(last, r"C \(\ds\)\s")
+                if name == "ui.py":
+                    self.assertRegex(last, r"D \(0s\)  .*No such file")
+                self.assertEqual(s.wrong(), [])
+
+    def test_failed_steps_stay_in_sight(self):
+        go = self.tmp / "go"
+        step = self.tmp / "step"
+        step.write_text(f"[ $1 != 2 ] || exit 1\n[ $1 -gt 5 ] || exit 0\nwhile [ ! -e {go} ]; do sleep 0.1; done\n")
+        bodies = {"ui.sh": f'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do job j$i "Step-$i-" sh {step} $i; done; jobs_wait || true; row END\n',
+                  "ui.py": f"ui.steps(*[(f'Step-{{i}}-', ['sh', '{step}', str(i)]) for i in range(1, 16)], at_once=8); ui.row('END')\n"}
+        for name in RUN:
+            with self.subTest(name):
+                go.unlink(missing_ok=True)
+                s = self.terminal(self.program(name, bodies[name]))
+                end = time.monotonic() + 60
+                frame = "Step-1-"
+                while "Step-1-" in frame:   # until the good ones made room
+                    frame = ([frame] + [f for f in s.raw.split("\033[J")[:-1] if "Step-" in f])[-1]
+                    self.assertLess(time.monotonic(), end, s.raw)
+                    s.read(0.1)
+                self.assertIn("Step-2-", frame)
+                self.assertIn("Step-6-", frame)
+                go.touch()
+                self.assertTrue(s.until("END", 60), s.raw)
+
+    def test_the_answer_names_what_was_chosen(self):
+        names = ["Neovim", "tmux", "中文名稱", "Docker", "ripgrep", "lazygit"]
+        bodies = {"ui.sh": "m_new; " + "".join(f"m_add {n} '' $ON; " for n in names) + "m_run Pick many; row END\n",
+                  "ui.py": f"import os\nui.menu('Pick', [(n, '', '', os.environ['ON'] == '1') for n in {names}], many=True); ui.row('END')\n"}
+        for name in RUN:
+            for on, cols, want in (("1", 80, "Neovim, tmux, 中文名稱, Docker, ripgrep, lazygit"), ("1", 40, "Neovim, tmux, 中文名稱 +3"), ("0", 80, "none")):
+                with self.subTest(name + on + str(cols)):
+                    s = self.terminal(["env", "ON=" + on, *self.program(name, bodies[name])], cols, 20)
+                    self.assertTrue(s.until("Space toggle"), s.raw)
+                    s.rest(0.2)
+                    s.type("\n")
+                    self.assertTrue(s.until("END"), s.raw)
+                    self.assertIn(want + "\033[0m", s.raw)
+                    self.assertEqual(s.wrong(), [])
+
+    def test_the_log_of_the_run_before(self):
+        for name, step in {"ui.sh": "run A echo $WHAT\n", "ui.py": "import os; ui.steps(('A', ['echo', os.environ['WHAT']]))\n"}.items():
+            with self.subTest(name):
+                for what in ("first", "second"):
+                    s = self.terminal(["env", "WHAT=" + what, *self.program(name, step + {"ui.sh": "row END\n", "ui.py": "ui.row('END')\n"}[name])])
+                    self.assertTrue(s.until("END"), s.raw)
+                    s.rest(0.3)
+                log = self.tmp / ".local/state/prog/run.log"
+                self.assertIn("second", log.read_text())
+                self.assertIn("first", log.with_name("run.log.1").read_text())
+                shutil.rmtree(log.parent)
+
+    def test_every_key_as_it_was_typed(self):
+        body = "with ui.keys() as on:\n    print('ready')\n    got = []\n    while (k := ui.key(on)) != 'eof': got.append(k)\nprint('GOT', ascii(got))\n"
+        s = self.terminal(self.program("ui.py", body), 200)
+        self.assertTrue(s.until("ready"), s.raw)
+        s.rest(0.2)
+        for keys in ("qJk 中\t\177\016", "\033[5~\033[6~\033[C\033OD\033[3~\033[H", "\033"):
+            s.type(keys)
+            s.rest(0.8)
+        s.type("\004")
+        self.assertTrue(s.until("GOT"), s.raw)
+        s.rest(0.2)
+        want = ["q", "J", "k", " ", "中", "tab", "backspace", "ctrl+n", "pgup", "pgdn", "right", "left", "delete", "home", "esc"]
+        self.assertIn(ascii(want), s.raw)
+
+    def test_only_the_look(self):
+        self.program("ui.py", "")
+        code = ("import signal\nfrom ui import UI\nui = UI('prog', look_only=True)\nassert signal.getsignal(signal.SIGTERM) == signal.SIG_DFL and ui.log is None\n"
+                "ui.ok('fine'); print(ui.steps(('A', ['false']), ('B', ['true'])))\n")
+        r = subprocess.run([sys.executable, "-c", code], cwd=self.tmp, env={**os.environ, "HOME": str(self.tmp), "XDG_STATE_HOME": ""}, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual((r.returncode, r.stdout.splitlines()), (0, ["ok fine", "==> A", "==> B", "['A']"]), r.stderr)
+        self.assertFalse((self.tmp / ".local").exists())
 
     def test_failed_steps_in_bash(self):
         for serial in "01":

@@ -20,7 +20,8 @@ class Quit(Exception):
 class UI:
     CODES = {"bold": "1", "dim": "2", "red": "31", "green": "32", "yellow": "33", "cyan": "36"}
 
-    def __init__(self, name, about, facts=""):
+    def __init__(self, name, about="", facts="", look_only=False):
+        """LOOK_ONLY: no header, log or signal handlers, for a program that has its own; ui.log may be set to a Path"""
         env = os.environ
         self.out = sys.stdout
         self.ui = bool(termios) and self.out.isatty() and env.get("TERM", "dumb") != "dumb" and not env.get("CI") and env.get("UI_PLAIN") != "1"
@@ -31,8 +32,13 @@ class UI:
                                    ("ok", "xx", "!", "-", "[x]", "[ ]", " - ", "|", "...", "Up/Down")))
         self.frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏" if utf else "|/-\\"
         self.answered = False   # the line above is an answered menu: the next one closes up to it
+        self.log = None
+        if look_only:
+            return
         self.log = Path(env.get("XDG_STATE_HOME") or Path.home() / ".local/state") / name / "run.log"
         self.log.parent.mkdir(parents=True, exist_ok=True)
+        if self.log.exists() and self.log.stat().st_size:   # why the last run failed is still there after a new one
+            self.log.replace(self.log.with_name("run.log.1"))
         self.log.write_bytes(b"")
         for sig in ("SIGTERM", "SIGQUIT", "SIGHUP"):   # without a handler, finally does not run and the terminal stays broken
             if hasattr(signal, sig) and signal.getsignal(getattr(signal, sig)) != signal.SIG_IGN:   # nohup: goes on
@@ -163,8 +169,10 @@ class UI:
                 signal.signal(signal.SIGTSTP, signal.SIG_DFL)
             off(*[termios.TCSAFLUSH] if drop and termios else [])
 
-    def _press(self, on):
-        """the key, or "again" when the program is back from Ctrl+Z"""
+    def key(self, on):
+        """One key inside "with ui.keys() as on". What was typed is one character, as it was typed (also " " and "中"); the others
+        have names: enter esc tab backspace delete up down left right home end pgup pgdn ctrl+a..z, "" for an unknown one,
+        eof (Ctrl+D or no terminal any more), again (back from Ctrl+Z: draw everything again)."""
         fd = sys.stdin.fileno()   # os.read: the buffer of sys.stdin hides the rest of an arrow key from select
         while True:
             if on():
@@ -176,19 +184,32 @@ class UI:
         try:
             key = os.read(fd, 1)
         except OSError:   # the terminal is closed
-            return "q"
+            return "eof"
         if key in (b"", b"\x04"):   # Ctrl+D
-            return "q"
+            return "eof"
         if key != b"\033":
-            return {b"\r": "enter", b"\n": "enter", b" ": "space", b"k": "up", b"j": "down"}.get(key, key.decode("ascii", "replace").lower())
+            names = {b"\r": "enter", b"\n": "enter", b"\t": "tab", b"\x7f": "backspace", b"\b": "backspace"}
+            if key in names or key < b" ":
+                return names.get(key) or (f"ctrl+{chr(key[0] + 96)}" if key[0] in range(1, 27) else "")
+            for _ in range((key >= b"\xc0") + (key >= b"\xe0") + (key >= b"\xf0")):   # the rest of a UTF-8 character
+                if select.select([fd], [], [], 0.5)[0]:
+                    key += os.read(fd, 1)
+            return key.decode("utf-8", "replace")[:1]
         rest = b""
         while select.select([fd], [], [], 0.05 if rest else 0.5)[0]:
             rest += os.read(fd, 1)
             if rest[:1] not in (b"[", b"O") or (len(rest) > 1 and rest[-1] >= 0x40):
                 break
         if not rest:
-            return "q"   # Esc alone
-        return {b"A": "up", b"B": "down"}.get(rest[-1:], "") if len(rest) > 1 else ""
+            return "esc"
+        names = {b"A": "up", b"B": "down", b"C": "right", b"D": "left", b"H": "home", b"F": "end"}
+        tilde = {b"1": "home", b"3": "delete", b"4": "end", b"5": "pgup", b"6": "pgdn", b"7": "home", b"8": "end"}
+        return (tilde.get(rest[1:-1], "") if rest[-1:] == b"~" else names.get(rest[-1:], "")) if len(rest) > 1 else ""
+
+    def _press(self, on):
+        """the key as the menu and the questions understand it"""
+        key = self.key(on)
+        return {" ": "space", "k": "up", "j": "down", "esc": "q", "eof": "q"}.get(key, key.lower())
 
     # ---- questions ----
     def _need(self, question):
@@ -244,9 +265,19 @@ class UI:
                 raise Quit
             self.answered = True
             # cut the title first, so that the answer is always seen
-            answer = self.cut(f"{len(chosen)} chosen" if many else options[at][0], (cols - 7) // 2)
+            room = max((cols - 7) // 2, cols - 7 - self.width(title))
+            answer = self._names([options[i][0] for i in sorted(chosen)], room) if many else self.cut(options[at][0], room)
             self.write(f"  {self.paint(sym['ok'], 'green')} {self.cut(title, cols - 7 - self.width(answer))}  {self.paint(answer, 'bold')}\n")
         return sorted(chosen) if many else at
+
+    def _names(self, names, room):
+        """a, b, c +4: as many as fit"""
+        for n in range(len(names), 0, -1):
+            more = f" +{len(names) - n}" if n < len(names) else ""
+            text = ", ".join(names[:n])
+            if n == 1 or self.width(text + more) <= room:
+                return self.cut(text, room - len(more)) + more
+        return "none"
 
     def yes(self, question):
         """Default yes, one key, no Enter. Only for what can be undone."""
@@ -322,16 +353,22 @@ class UI:
         waiting, running, done, start = list(enumerate(steps)), {}, {}, {}
         drawn = tick = 0
 
+        def tail(log):
+            size = os.fstat(log.fileno()).st_size   # pread: the program writes at the position of the same file
+            return os.pread(log.fileno(), 2000, max(size - 2000, 0)).decode("utf-8", "replace").splitlines()
+
         def line(i):
             label, cols = steps[i][0], self.size()[0]
             if i in done:
-                sym, colour = ("ok", "green") if done[i][0] == 0 else ("warn", "yellow")
-                return f"  {self.paint(self.sym[sym], colour)} {self.cut(label, cols - 12)} {self.paint(f'({done[i][1]}s)', 'dim')}"
+                code, secs, why = done[i]
+                sym, colour = ("ok", "green") if code == 0 else ("warn", "yellow")
+                label = self.cut(label, cols - 12)
+                room = cols - self.width(label) - len(str(secs)) - 11
+                why = "  " + self.cut(why, room) if why and room > 3 else ""
+                return f"  {self.paint(self.sym[sym], colour)} {label} {self.paint(f'({secs}s){why}', 'dim')}"
             if i not in running:
                 return "  " + self.paint(f"{self.sym['off']} {self.cut(label, cols - 8)}", "dim")
-            label, log = self.cut(label, cols - 14), running[i][1]
-            size = os.fstat(log.fileno()).st_size   # pread: the program writes at the position of the same file
-            last = (os.pread(log.fileno(), 2000, max(size - 2000, 0)).decode("utf-8", "replace").splitlines() or [""])[-1]
+            label, last = self.cut(label, cols - 14), (tail(running[i][1]) or [""])[-1]
             room = max(cols - self.width(label) - 14, 0)
             return (f"  {self.paint(self.frames[tick % len(self.frames)], 'cyan')} {label} "
                     + self.paint(f"{int(time.monotonic() - start[i])}s  {self.cut(last, room) if room > 3 else ''}", "dim"))
@@ -350,11 +387,12 @@ class UI:
                         except OSError as e:
                             log.write(f"{e}\n".encode())
                             log.close()
-                            done[i] = 127, 0
+                            done[i] = 127, 0, str(e)
                     for i, (p, log) in list(running.items()):
                         if p.poll() is not None:
-                            log.close()
-                            done[i] = p.returncode, int(time.monotonic() - start[i])
+                            said = [x for x in tail(log) if self.cut(x, 200).strip()] if p.returncode else []
+                            log.close()   # a failed one says why: its last line
+                            done[i] = p.returncode, int(time.monotonic() - start[i]), said[-1] if said else f"exit {p.returncode}" if p.returncode else ""
                             del running[i]
                     if self.ui and on():
                         drawn = 0
@@ -362,8 +400,9 @@ class UI:
                         rows = max(self.size()[1] - 2, 2)   # more lines than the window has cannot be drawn over
                         shown = list(range(len(steps)))
                         over = len(steps) - rows + 1 if len(done) < len(steps) and len(steps) > rows else 0
-                        if over:   # finished ones make room first, then the last ones
-                            gone = set((sorted(done) + [i for i in reversed(shown) if i not in done])[:over])
+                        if over:   # finished ones make room first, then the last ones; failed ones stay, and four that are not over
+                            left, bad = [i for i in shown if i not in done], [i for i in shown if i in done and done[i][0]]
+                            gone = set(([i for i in shown if i in done and i not in bad] + left[:3:-1] + bad + left[3::-1])[:over])
                             shown = [i for i in shown if i not in gone]
                         lines = [line(i) for i in shown] + ([self.paint(f"  {self.sym['more']} {over} more", "dim")] if over else [])
                         self.write((f"\033[{drawn}A" if drawn else "") + "".join(f"\r{x}\033[K\n" for x in lines) + "\033[J")
@@ -375,10 +414,11 @@ class UI:
                     for pid in self._tree(p.pid):
                         with contextlib.suppress(OSError):
                             os.kill(pid, signal.SIGTERM)
-                with self.log.open("ab") as all_logs:
+                with self.log.open("ab") if self.log else contextlib.nullcontext() as all_logs:
                     for i in sorted(start):
                         text = (Path(tmp) / str(i)).read_bytes()
-                        all_logs.write(f"==> {steps[i][0]}\n".encode() + text)
+                        if all_logs:
+                            all_logs.write(f"==> {steps[i][0]}\n".encode() + text)
                         if not self.ui:
                             self.write(text.decode("utf-8", "replace"))
         failed = [steps[i][0] for i in sorted(done) if done[i][0]]
@@ -409,7 +449,7 @@ def demo():
         raise SystemExit(130)
     try:
         ui.countdown(2, lambda left: f"starting in {left}s")
-        failed = ui.steps(("First step", ["sleep", "1"]), ("Second step", ["sh", "-c", r"printf '中文\t輸出\033[2J\n'; sleep 2"]), ("A step that fails", ["false"]))
+        failed = ui.steps(("First step", ["sleep", "1"]), ("Second step", ["sh", "-c", r"printf '中文\t輸出\033[2J\n'; sleep 2"]), ("A step that fails", ["sh", "-c", "echo its reason; false"]))
     except KeyboardInterrupt:
         ui.die("stopped")
     ui.section("Next")
