@@ -16,7 +16,7 @@
 - A step that highlights every line of a code block, such as the `all` of `{all|2-3}`, gets no band: the code stays on its plain background in its syntax colors. The theme rule `.slidev-code:not(:has(.dishonored))` does this; keep it when you change the highlight styles.
 
 ## Walking through a screenshot
-- `Camera` shows a real screenshot through a window: the whole picture first, then every click moves and zooms to one part and frames it. The props are described at the top of the file.
+- `Camera` shows a real screenshot through a window: the whole picture first, then every click moves and zooms to one part and frames it. A step with `drag` lets the presenter drag a control of the product (a time slider, a splitter): it needs one real picture per place of the control, taken by a script, about 90 KB each at 1600 px width; the grip moves there and back once as a demonstration. The props are described at the top of the file.
 - Take the screenshots with a script (Playwright, `deviceScaleFactor: 2`, one viewport size for all) with made-up data, no customer names or addresses, so they can be taken again after the product changes. Save as webp: a tenth of the size of a PNG.
 - One panel per click. Four panels in one frame with one sentence did not explain any of them. The note answers: what is this number, what is normal, and what does it mean when it turns red. Take the meaning from the product's own code or configuration, not from its label.
 - Read the coordinates from the page (`getBoundingClientRect()` in the capture script) and put the frame in the empty space around the panel: not through a title, a button or an axis. The checker warns (`frame`) when a side runs through something; look at every step anyway.
