@@ -291,6 +291,9 @@ async def contents(page, entries, slides, after, problems):
             problems.append(f'search: {how} leads to slide {slide_no(page.url)}, not {no}')
         await page.evaluate(STILL_JS, [slide_no(page.url), STILL_MOVING])
 
+    if not entries:
+        problems.append('search: the index has no slide of this deck: add the deck to slides.json (references/publish.md)')
+        return
     if not await after('/', press('/')):
         return
     try:
@@ -309,6 +312,8 @@ async def contents(page, entries, slides, after, problems):
     await page.locator('.ss-field input').fill(str(slides))
     await leads_to(f'{slides} and Enter', slides, press('Enter'))
     number = page.locator('.tb-toc:visible').first
+    if not await number.count():
+        print('search: no page number that opens it (.tb-toc of slide-top.vue), not tested')
     if not (await number.count() and await after('the page number', number.click(timeout=3000))):
         await after('/', press('/'))
     await leads_to('a click on the first entry', listed[0], options.first.click(timeout=3000))

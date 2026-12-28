@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 
-// Shared between the / shortcut (setup/shortcuts.ts) and the search dialog (components/SlideSearch.vue).
+// Opens the search dialog (components/SlideSearch.vue): set by the / shortcut (setup/shortcuts.ts) and the page number (slide-top.vue).
 export const searchOpen = ref(false)
 
 const SNIPPET = 36

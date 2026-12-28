@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Search over every deck: / (setup/shortcuts.ts) or the magnifier in the nav bar (custom-nav-controls.vue)
-// opens it. The index (virtual:slide-index from scripts/slide-index.mjs) loads on first use.
+// Contents of this deck, and search over every deck: / (setup/shortcuts.ts), the magnifier in the nav bar
+// (custom-nav-controls.vue) or the page number (slide-top.vue) opens it. The index (virtual:slide-index from scripts/slide-index.mjs) loads on first use.
 // A result in this deck changes the slide; a result in another deck opens ../<deck>/#/<page>, the layout of
 // one folder per deck. In `slidev` dev mode only one deck is served, so only that deck is searched, unless
 // VITE_SLIDES_SITE in .env.development names the published site (https://<user>.github.io/<repo>/).
@@ -32,7 +32,8 @@ const found = computed(() => {
   const page = /^\d+$/.test(query.value.trim()) && mine.find(e => e.no === Number(query.value))
   if (!page) return hits
   const rest = hits.results.filter((e: Entry) => !(here(e) && e.no === page.no))
-  return { results: [{ ...page, snippet: '' }, ...rest], total: hits.total + (rest.length === hits.results.length ? 1 : 0) }
+  const counted = searchSlides([page], query.value).total  // it may match and still be below the limit of the list
+  return { results: [{ ...page, snippet: '' }, ...rest], total: hits.total + 1 - counted }
 })
 const results = computed(() => found.value.results as Entry[])
 const here = (e: Entry) => e.deck === deck.value
