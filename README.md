@@ -24,7 +24,7 @@ claude plugin install all@seanyeh77-skills   # 全部；或只裝一個，例如
 - 在 session 裡打 `/plugin`，到 Marketplaces 分頁選 `seanyeh77-skills`，打開自動更新。
 - 在 `~/.claude/settings.json` 的 `extraKnownMarketplaces.seanyeh77-skills` 加上 `"autoUpdate": true`。
 
-在 session 裡也可以用 `/plugin marketplace add` 和 `/plugin install`。`all` 本身沒有 skill：把其他 plugin 列成依賴，所以以後新增的 plugin 也會跟著裝上；另有一個檢查新版的 hook（見下一段）。
+在 session 裡也可以用 `/plugin marketplace add` 和 `/plugin install`。`all` 本身沒有 skill：把其他 plugin 列成依賴，所以以後新增的 plugin 也會跟著裝上；另有檢查新版和搬移暫存檔的 hook（見下面兩段）。
 
 更新：Claude Code 只在 session 啟動後不久檢查一次，開好幾天的 session 不會再查。裝了 `all`（1.2.0 起）並打開自動更新的機器，你每次傳訊息時會在背景問 GitHub 有沒有新版（`git ls-remote`，每台最多一分鐘一次，不傳任何資料），有就更新從這裡裝的每個 plugin；之後傳訊息時，每個 session 會提醒 Claude 一次，下一件工作前改讀新版的 skill。需要 Linux 或 macOS、`git` 和 `python3`；檢查或更新失敗時，原因在 `~/.claude/agent-skills-update/seanyeh77-skills/last-error`。關閉：在 `~/.claude/settings.json` 的 `env` 加上 `"AGENT_SKILLS_UPDATE": "off"`。已讀進對話的 skill 內容不會自己變；要讓外掛的每個部分都換新（例如新增的 hook），已開著的 session 要重開（在本機終端機裡也可以打 `/reload-plugins`，遠端連線不能用），或讓下面的 cck 自動重開。手動更新：
 
@@ -32,6 +32,8 @@ claude plugin install all@seanyeh77-skills   # 全部；或只裝一個，例如
 claude plugin marketplace update seanyeh77-skills
 claude plugin update all@seanyeh77-skills   # 也會裝上新加入的 plugin；其他已裝的 plugin 各跑一次
 ```
+
+暫存檔：有些 Linux 把 `/tmp` 放在記憶體裡，Claude Code 的暫存檔一多，其他程式會因為記憶體不足被中斷。`all`（1.4.0 起）在這種主機上，會在你的 `settings.json` 設定 `CLAUDE_CODE_TMPDIR`，把之後新開的 session 的暫存檔放到 `~/.cache/claude-scratch`，每天刪一次 7 天沒用過的 session 的檔案。你自己設過就不動。關閉：`AGENT_SKILLS_SCRATCH=off`，並刪掉設定檔裡的那一行。
 
 `claude plugin list` 可以看目前裝的是哪一版。已經讀進對話的 skill 內容不會變，要打 `/reload-plugins`，但遠端連線（Remote Control）不能用這個指令。lean-dev-flow 的 hook 不用：每次執行都找已安裝的最新版，只有新增一種事件時才要重開 Claude Code（從 1.20.0 起；從更舊的版本升上來要重開一次）。
 

@@ -1,5 +1,5 @@
 {
-  "description": "At each message of the user, in the background and at most once a minute on this machine, asks the repository of this marketplace whether it has a newer commit; if so, updates the plugins installed from it, and at a later message names the skills that changed once per session. Only where auto-update is on for this marketplace. Off: AGENT_SKILLS_UPDATE=off",
+  "description": "At each message of the user, in the background and at most once a minute on this machine, asks the repository of this marketplace whether it has a newer commit; if so, updates the plugins installed from it, and at a later message names the skills that changed once per session. Only where auto-update is on for this marketplace. Off: AGENT_SKILLS_UPDATE=off. On Linux where /tmp is in memory, it also sets CLAUDE_CODE_TMPDIR, unless the user did, in the user's settings.json to ~/.cache/claude-scratch, so that the temporary files of new sessions are on the disk; there, once a day, it deletes the folders of sessions unused for 7 days. Off: AGENT_SKILLS_SCRATCH=off",
   "hooks": {
     "SessionStart": [
       {
@@ -8,6 +8,11 @@
           {
             "type": "command",
             "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/update.py\" 2>/dev/null || exit 0",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/scratch.py\" 2>/dev/null || exit 0",
             "timeout": 10
           }
         ]
