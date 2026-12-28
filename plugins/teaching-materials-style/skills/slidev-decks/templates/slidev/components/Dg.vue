@@ -87,23 +87,35 @@ const linesAt = (e, step) => {
 // `was` is the step the current change came from; `wait` holds lines that are new at their y while the lines
 // emptied at another y of the same element type out, so the two never overlap mid-change.
 const jumps = ref(0), was = ref(s.value), wait = ref(false)
-let waitTimer
+// The step whose replaced texts light up their boxes. Cleared after the flash (.4s): an animation that is still set
+// would play again when Slidev shows the slide again.
+const lit = ref(0)
+let waitTimer, litTimer
 watch(s, (now, old) => {
   clearTimeout(waitTimer)
+  clearTimeout(litTimer)
   was.value = old
   wait.value = false
+  lit.value = 0
   if (now !== old + 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) { jumps.value++; return }
+  lit.value = now
+  litTimer = setTimeout(() => { lit.value = 0 }, 450)
   const out = [...props.boxes, ...props.labels].map((e) => emptied(e, old, now)).flat()
   if (!out.length) return
   wait.value = true
   waitTimer = setTimeout(() => { wait.value = false }, Math.max(...out.map((r) => typeMs(r, ''))))
 })
-onBeforeUnmount(() => clearTimeout(waitTimer))
+onBeforeUnmount(() => { clearTimeout(waitTimer); clearTimeout(litTimer) })
 const textAt = (e, step) => new Map(linesAt(e, step).map((l) => [l.y, l.r]))
 // The lines of e that have text at step a and none at step b.
 const emptied = (e, a, b) => {
   const after = textAt(e, b)
   return [...textAt(e, a)].filter(([y, r]) => r && !after.get(y)).map(([, r]) => r)
+}
+// The box had a text and gets another one. Two names in turn: the next click starts the flash again at once.
+const flash = (b) => {
+  const a = pickAt(b.t, was.value), z = pick(b.t)
+  return lit.value === s.value && a && z && a !== z && (b.from ?? 1) < s.value && pick(b.c) !== 'outer' ? 'dg-flash' + (s.value % 2) : ''
 }
 // One slot per y the element uses at any step: a line keeps its place and only its characters change;
 // where the number of lines changes, a slot types from or to ''.
@@ -137,7 +149,7 @@ const uid = Math.random().toString(36).slice(2, 8)
         </template>
       </defs>
       <g v-for="(b, i) in boxes" :key="'b' + i" class="f" :class="{ off: !on(b) }">
-        <rect :x="b.x" :y="b.y" :width="b.w" :height="b.h" :class="[pick(b.c) ?? 'node', { hl: hot(b) }]" />
+        <rect :x="b.x" :y="b.y" :width="b.w" :height="b.h" :class="[pick(b.c) ?? 'node', { hl: hot(b) }, flash(b)]" />
         <text
           v-for="l in texts(b)"
           :key="l.key"
@@ -188,6 +200,10 @@ const uid = Math.random().toString(36).slice(2, 8)
 .sd svg text.acc { fill: var(--accent-text); font-weight: 600; }
 .sd svg rect.hl { stroke: var(--accent); stroke-width: 5px; }
 .sd svg path.ln.hl { stroke: var(--accent); stroke-width: 4px; }
+.sd svg .dg-flash0 { animation: dg-flash0 .4s; }
+.sd svg .dg-flash1 { animation: dg-flash1 .4s; }
+@keyframes dg-flash0 { 42% { fill: #94f2b8; } }
+@keyframes dg-flash1 { 42% { fill: #94f2b8; } }
 .sd svg .dg-pen { fill: none; stroke: #fff; stroke-width: 12px; stroke-dasharray: 1 1; }
 .sd svg .dg-pen.up { stroke-dashoffset: 1; }
 .sd svg .dg-head { fill: #333; stroke: none; }

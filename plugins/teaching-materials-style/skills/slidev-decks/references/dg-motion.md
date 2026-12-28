@@ -7,6 +7,7 @@ All of it is optional. A `Dg` that uses none of it renders and animates as befor
 | `draw` | prop of `Dg` | a line that appears is drawn along its path from its first point to its last, then the arrowhead appears. The point order is the direction. `dash` works; `arrow: 'both'` does not |
 | `seq: n` | box, line, label | place in the step where it appears (`from`): 0 at once (default), 1 after everything with 0 has finished, and so on |
 | `out: n` | box, line, label, mark | the same for the step in which it disappears (`until` + 1) |
+| `t: { step: text }` | box, label | a text that is replaced changes one character at a time, and its box lights up for 0.4 s (not an `outer` box, not on the way back) |
 | `id` | box | name for a mark |
 | `marks` | prop of `Dg` | accent frames that move from box to box: `{ at, until, out, t }`, `t` is a short name in the corner |
 | default slot `{ s, phase }` | `Dg` | shapes that are not boxes, drawn under the lines (circles in `DgRag.vue`) |
