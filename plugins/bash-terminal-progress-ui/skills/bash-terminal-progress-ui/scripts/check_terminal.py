@@ -254,8 +254,8 @@ def leave(command, text, how, cols, rows):
         else:
             s.type({"q": "q", "Esc": "\033", "Ctrl+C": "\003", "Ctrl+D": "\004", "Ctrl+\\": "\034", "Ctrl+Z": "\032", "bg, fg": "\032", "Down": ""}[how])
         if how not in ("Ctrl+Z", "bg, fg", "Down"):
-            if s.until(PROMPT, 5):
-                end = time.monotonic() + 2
+            if s.until(PROMPT):   # a busy computer needs more than 5 seconds; only a program that hangs costs the whole time
+                end = time.monotonic() + 10
                 while s.left() and time.monotonic() < end:
                     time.sleep(0.1)
                 return s.wrong() + ["still running: " + args[:60] for args in s.left().values()]
@@ -273,7 +273,7 @@ def leave(command, text, how, cols, rows):
                 time.sleep(0.0002)
             return ["looks like a password question (line mode without echo): Ghostty draws a lock"] if hidden else []
         found = []
-        if s.until(PROMPT, 2):   # it stopped
+        if s.until(PROMPT, 5):   # it stopped
             found += ["when stopped: " + x for x in s.wrong()]
             if how == "bg, fg":   # what is typed for the shell must not be read by the program in the background
                 s.type("bg\n")
@@ -286,11 +286,11 @@ def leave(command, text, how, cols, rows):
                     s.read(0.1)
                 s.rest()
             s.type("fg\n")
-            if not s.until(text, 3):
+            if not s.until(text):
                 found.append("after fg: the menu is not drawn again")
         s.rest()
         s.type("\033[B")
-        if not s.until(text, 3):
+        if not s.until(text):
             found.append("afterwards an arrow key does nothing")
         elif "^[[B" in s.raw:
             found.append("afterwards an arrow key is printed")

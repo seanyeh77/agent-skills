@@ -262,6 +262,35 @@ class Terminal(unittest.TestCase):
         code, out = self.check(self.program("ui.sh", self.STEPS["ui.sh"]), text="Step A", options=["--running"], before=["bash", "-c", "trap '' HUP INT; exec \"$@\"", "x"])
         self.assertEqual(code, 0, out)
 
+    def test_ctrl_c_goes_through_a_process_of_its_own(self):
+        """bash itself loses a Ctrl+C, or hangs, about once in 200 times when it comes while it waits for a command"""
+        body = """trap 'echo "mine $?" >&3; exit 7' INT; trap 'echo usr1 >&3' USR1
+echo "pid $$" >&3
+job a "Step A" sleep 1; jobs_wait
+trap -p INT USR1 >&3; pgrep -P $$ >&3 || echo "no children" >&3
+job b "Step B" sleep 47.3; jobs_wait
+"""
+        s = self.terminal(self.program("ui.sh", body))
+        self.assertTrue(s.until("no children"), s.raw)
+        self.assertIn("trap -- 'echo \"mine $?\" >&3; exit 7' SIGINT\r\ntrap -- 'echo usr1 >&3' SIGUSR1", s.raw)
+        self.assertTrue(s.until("Step B"), s.raw)
+        status = Path("/proc", s.raw.split("pid ")[1].split()[0], "status")
+        end = time.monotonic() + 10
+        while status.exists() and not (ignored := int(status.read_text().split("SigIgn:")[1].split()[0], 16) & 2) and time.monotonic() < end:
+            time.sleep(0.05)
+        if status.exists():   # not on macOS
+            self.assertTrue(ignored, "bash takes Ctrl+C itself")
+        s.type("\003")
+        self.assertTrue(s.until("mine"), s.raw)
+        self.assertTrue(s.until("$ "), s.raw)
+        self.assertNotIn("usr1\r", s.raw.split("Step B")[1])
+        s.type("echo code $?\n")
+        self.assertTrue(s.until("code 7"), s.raw)
+        end = time.monotonic() + 10
+        while s.left() and time.monotonic() < end:
+            time.sleep(0.1)
+        self.assertEqual((s.left(), s.wrong()), ({}, []))
+
     def test_signals_are_as_in_a_real_terminal(self):
         """Python ignores SIGPIPE, and a program would inherit that"""
         s = self.terminal(["yes", "|", "head", "-n1;", "echo", "do''ne"])
@@ -666,6 +695,24 @@ except ui.Quit: print('LEFT', ascii(a), 'END')
                 self.assertIn("second", log.read_text())
                 self.assertIn("first", log.with_name("run.log.1").read_text())
                 shutil.rmtree(log.parent)
+
+    def test_two_programs_that_start_together(self):
+        """the other one moves the log of the run before between the look and the move"""
+        fake = self.tmp / "bin/mv"
+        fake.parent.mkdir()
+        fake.write_text(f'#!/bin/sh\n{shutil.which("mv")} "$2" "$2.other"; exec {shutil.which("mv")} "$@"\n')
+        fake.chmod(0o755)
+        log = self.tmp / ".local/state/prog/run.log"
+        for name, end in {"ui.sh": "row END\n", "ui.py": "ui.row('END')\n"}.items():
+            with self.subTest(name):
+                command = self.program(name, end)
+                file = Path(command[-1])
+                if name == "ui.py":
+                    file.write_text("import pathlib\nmove = pathlib.Path.replace\npathlib.Path.replace = lambda a, b: (a.unlink(), move(a, b))\n" + file.read_text())
+                log.parent.mkdir(parents=True, exist_ok=True)
+                log.write_text("before\n")
+                s = self.terminal(["env", f"PATH={fake.parent}:$PATH", *command])
+                self.assertTrue(s.until("END\n"), s.raw)
 
     def test_every_key_as_it_was_typed(self):
         body = "with ui.keys() as on:\n    print('ready')\n    got = []\n    while (k := ui.key(on)) != 'eof': got.append(k)\nprint('GOT', ascii(got))\n"

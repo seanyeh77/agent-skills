@@ -5,7 +5,7 @@
 
 # >>> bash-terminal-progress-ui ui.sh (keep this line and the last one: check_terminal.py compares what is between them)
 ESC=$'\033'; UI=0; HAS_TTY=0; COLS=80; UI_STTY=""; LOG=/dev/null
-J_NAMES=(); J_T0=(); J_BAD=0; J_DRAWN=0; UI_TMP=""; M_DONE=0; WIDE=1
+J_NAMES=(); J_T0=(); J_BAD=0; J_DRAWN=0; UI_TMP=""; UI_INT=""; M_DONE=0; WIDE=1
 
 # ---- start and end ----
 ui_start() { # ui_start NAME DESCRIPTION [FACTS]: header on the screen, everything that commands print in the log
@@ -23,7 +23,7 @@ ui_start() { # ui_start NAME DESCRIPTION [FACTS]: header on the screen, everythi
       FRAMES=('|' '/' '-' '\') ;;
   esac
   LOG="${XDG_STATE_HOME:-$HOME/.local/state}/$1/run.log"; mkdir -p "${LOG%/*}"
-  if [ -s "$LOG" ]; then mv -f "$LOG" "$LOG.1"; fi; : > "$LOG"   # why the last run failed is still there after a new one
+  if [ -s "$LOG" ]; then mv -f "$LOG" "$LOG.1" 2>/dev/null || true; fi; : > "$LOG"   # why the last run failed is still there after a new one; another start may move it first
   UI_TMP="$(mktemp -d)"
   exec 3>&1 4>&2                       # the screen
   [ "$UI" = 0 ] || exec >>"$LOG" 2>&1  # what commands print
@@ -36,6 +36,7 @@ ui_start() { # ui_start NAME DESCRIPTION [FACTS]: header on the screen, everythi
 }
 ui_end() { # at every end: no step goes on, the cursor and the keys as they were
   local j
+  int_back
   for j in ${J_NAMES[@]+"${J_NAMES[@]}"}; do
     [ -f "$UI_TMP/job.$j.rc" ] || kill $(tree "$(cat "$UI_TMP/job.$j.pid")") 2>/dev/null || true
     cat "$UI_TMP/job.$j.log" 2>/dev/null || true
@@ -46,6 +47,23 @@ ui_end() { # at every end: no step goes on, the cursor and the keys as they were
     keys_off 2>/dev/null || true
   fi
   rm -rf "${UI_TMP:?}"
+}
+# bash loses a Ctrl+C now and then, or hangs with a busy processor, when it comes while bash waits for a command such as the many
+# that draw the steps (5.2: 5 of 920). So a process that does nothing else takes it then and sends USR1, which has no such trouble.
+int_away() {
+  if [ "$BASH_SUBSHELL" != 0 ] || [ -n "$UI_INT" ]; then return 0; fi
+  rm -f "$UI_TMP/int.ready"; trap -p INT USR1 > "$UI_TMP/int.traps"
+  trap 'int_back; kill -INT "$$"' USR1
+  ( trap - EXIT TERM QUIT HUP USR1; trap 'kill -USR1 "$$"; kill "$!"; exit 0' INT; trap 'kill "$!"; exit 0' TERM QUIT HUP
+    sleep 1 & trap -p INT > "$UI_TMP/int.ready"   # empty in bash 3.2, where a background process cannot take it: all stays as it was
+    while kill -0 "$$"; do wait "$!"; sleep 1 & done ) >/dev/null 2>&1 </dev/null 3>&- 4>&- &
+  UI_INT="$!"
+}
+int_back() { # the traps as they were; INT first, so that no Ctrl+C falls between
+  local pid="$UI_INT"; [ -n "$pid" ] || return 0
+  UI_INT=""; trap - INT; . "$UI_TMP/int.traps"; trap : USR1
+  kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true
+  trap - USR1; . "$UI_TMP/int.traps"
 }
 procs() { # PID PARENT GROUP FOREGROUND-GROUP of every process; from /proc first: small images have no ps
   if [ -r /proc/self/stat ]; then
@@ -183,7 +201,9 @@ jobs_draw() { # jobs_draw all|fit: one line per job over the last draw. More lin
 jobs_end() { # waits for the jobs so far; J_BAD=1 when one failed
   local left i jd
   TICK=0; J_DRAWN=0; if [ "$UI" = 1 ]; then printf '%s[?25l' "$ESC" >&3; keys_on; fi
+  int_away
   while :; do
+    [ -z "$UI_INT" ] || [ ! -s "$UI_TMP/int.ready" ] || trap '' INT
     left=0; for i in "${!J_NAMES[@]}"; do [ -f "$UI_TMP/job.${J_NAMES[$i]}.rc" ] || left=$((left + 1)); done
     if [ "$UI" = 1 ]; then
       [ $((TICK % 5)) != 0 ] || term_cols
@@ -192,6 +212,7 @@ jobs_end() { # waits for the jobs so far; J_BAD=1 when one failed
     [ "$left" -gt 0 ] || break
     TICK=$((TICK + 1)); sleep 0.2
   done
+  int_back
   if [ "$UI" = 1 ]; then printf '%s[?25h' "$ESC" >&3; drop_keys; keys_off; fi
   for i in "${!J_NAMES[@]}"; do
     jd="$UI_TMP/job.${J_NAMES[$i]}"; wait "$(cat "$jd.pid")" 2>/dev/null || true

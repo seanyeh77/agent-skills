@@ -40,8 +40,11 @@ class UI:
             return
         self.log = Path(env.get("XDG_STATE_HOME") or Path.home() / ".local/state") / name / "run.log"
         self.log.parent.mkdir(parents=True, exist_ok=True)
-        if self.log.exists() and self.log.stat().st_size:   # why the last run failed is still there after a new one
-            self.log.replace(self.log.with_name("run.log.1"))
+        try:   # why the last run failed is still there after a new one; another start may move it first
+            if self.log.stat().st_size:
+                self.log.replace(self.log.with_name("run.log.1"))
+        except FileNotFoundError:
+            pass
         self.log.write_bytes(b"")
         for sig in ("SIGTERM", "SIGQUIT", "SIGHUP"):   # without a handler, finally does not run and the terminal stays broken
             if hasattr(signal, sig) and signal.getsignal(getattr(signal, sig)) != signal.SIG_IGN:   # nohup: goes on
