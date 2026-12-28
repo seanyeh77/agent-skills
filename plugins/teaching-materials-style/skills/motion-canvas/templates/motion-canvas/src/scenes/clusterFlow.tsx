@@ -21,7 +21,15 @@ import {
 } from '@motion-canvas/core';
 import {COLOR, STROKE} from '../theme';
 import {FONT_FAMILY} from '../components/parts';
-import {addToken, flash, step, travel, vanish, type Point} from '../components/motion';
+import {
+  addToken,
+  flash,
+  step,
+  swapText,
+  travel,
+  vanish,
+  type Point,
+} from '../components/motion';
 
 /**
  * 原圖的座標範圍：x 80 到 1290、y 150 到 870。
@@ -217,9 +225,9 @@ export default makeScene2D(function* (view) {
   const show = (nodes: (Rect | Txt)[], duration = 0.23): ThreadGenerator =>
     all(...nodes.map(node => node.opacity(1, duration)));
 
-  /** 換步驟計數。文字用補間，不會跳字。 */
+  /** 換步驟計數。用 swapText() 逐字替換，不會跳字。 */
   const setStep = (n: number, name: string) =>
-    stepLabel.text(`Step ${n} of 6  ${name}`, 0.2);
+    swapText(stepLabel, `Step ${n} of 6  ${name}`);
 
   /** 送一張卡片從 from 走到 to，走完收掉。trail 給的是要畫線的那一段。 */
   function* send(
@@ -269,17 +277,17 @@ export default makeScene2D(function* (view) {
   yield* step('schedule');
   yield* setStep(2, 'Schedule');
   yield* send('Job 42', [[710, 238], [710, 310]], 0.4);
-  yield* head.bottom.label.text('Job 42 pending', 0.33);
+  yield* swapText(head.bottom.label, 'Job 42 pending');
   yield* waitFor(0.4);
   yield* all(
-    head.bottom.label.text('Job 42 scheduled', 0.33),
+    swapText(head.bottom.label, 'Job 42 scheduled'),
     flash(head.bottom.box),
   );
 
   // 第 3 步：派送到兩台 compute node。兩張卡片錯開 0.4 秒出發。
   yield* step('dispatch');
   yield* setStep(3, 'Dispatch');
-  yield* head.bottom.label.text('Queue empty', 0.27);
+  yield* swapText(head.bottom.label, 'Queue empty');
   yield* sequence(
     0.27,
     ...[0, 1].map(i =>
@@ -297,18 +305,18 @@ export default makeScene2D(function* (view) {
       ),
     ),
   );
-  yield* all(...[0, 1].map(i => computeNodes[i].state.text('Job 42', 0.2)));
+  yield* all(...[0, 1].map(i => swapText(computeNodes[i].state, 'Job 42')));
 
   // 第 4 步：程式執行。進度條是兩台一起長，2.4 秒。
   yield* step('run');
   yield* setStep(4, 'Run');
   yield* all(
-    ...[0, 1].map(i => computeNodes[i].state.text('Job 42 running', 0.2)),
+    ...[0, 1].map(i => swapText(computeNodes[i].state, 'Job 42 running')),
   );
   yield* all(
     ...[0, 1].map(i => computeNodes[i].fill.width(211, 1.6, easeInOutCubic)),
   );
-  yield* all(...[0, 1].map(i => computeNodes[i].state.text('Job 42 done', 0.2)));
+  yield* all(...[0, 1].map(i => swapText(computeNodes[i].state, 'Job 42 done')));
 
   // 第 5 步：輸出寫到共用儲存。
   yield* step('write');
@@ -330,7 +338,7 @@ export default makeScene2D(function* (view) {
     ),
   );
   yield* all(
-    storageLabel.text('Shared Storage  slurm-42.out', 0.4),
+    swapText(storageLabel, 'Shared Storage  slurm-42.out'),
     flash(storage, COLOR.storage),
   );
 
@@ -343,9 +351,9 @@ export default makeScene2D(function* (view) {
     1,
     [[860, 255], [1040, 255]],
   );
-  yield* all(db.bottom.label.text('Job 42 completed', 0.33), flash(db.bottom.box));
+  yield* all(swapText(db.bottom.label, 'Job 42 completed'), flash(db.bottom.box));
   yield* all(
-    ...computeNodes.flatMap(n => [n.state.text('idle', 0.2), n.fill.width(0, 0.33)]),
+    ...computeNodes.flatMap(n => [swapText(n.state, 'idle'), n.fill.width(0, 0.33)]),
   );
 
   yield* step('done');

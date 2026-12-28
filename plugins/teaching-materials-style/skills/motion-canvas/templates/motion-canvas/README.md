@@ -145,7 +145,34 @@ python3 ../../scripts/check_motion.py http://localhost:4174/ --scene jobFlow --s
 | `travel(token, path, 秒, {layer})` | 沿折線走一趟，可帶 trail |
 | `popIn` / `vanish` | 彈出 / 收掉並移除節點 |
 | `flash(rect, 回到的顏色)` | 閃一下再回色 |
+| `swapText(txt, 新字)` | 短標籤逐字替換；其他文字見下面「換字的三種寫法」 |
 | `step(name, hold)` | 段落分界；播放頁停下來等按鍵，編輯器預覽停 hold 秒 |
 | `pointOnPath(points, t)` | 折線上走了 t 成的位置（按長度分配，速度才均勻） |
 
 卡片要畫在 trail 之上，所以場景裡放兩個空的 `<Node>`：先 `trailLayer`、後 `tokenLayer`。
+
+## 換字的三種寫法
+
+短標籤、狀態、計數：用 `swapText()` 逐字替換，和方塊的 `flash()` 放在同一個 `all()`。
+
+```tsx
+yield* all(swapText(label(), 'Job 42 done'), flash(box()));
+```
+
+整句的說明字幕：淡出並下移，換字，再淡入，完整版是 `jobFlow.tsx` 的 `say()`。
+不用 `swapText()`，因為替換途中會出現一長串新舊混雜的字。
+
+```tsx
+yield* all(caption().opacity(0, 0.15), caption().y(432, 0.15));
+caption().text('slurmctld 開始排程。');
+caption().y(408);
+yield* all(caption().opacity(1, 0.21), caption().y(420, 0.21, easeOutCubic));
+```
+
+連續變化的數值：`text` 綁 signal，並取整數。
+
+```tsx
+const used = createSignal(0);
+view.add(<Txt text={() => `${Math.round(used())} %`} />);
+yield* used(83, 1);
+```
