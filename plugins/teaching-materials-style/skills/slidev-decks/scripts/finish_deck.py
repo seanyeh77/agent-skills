@@ -10,7 +10,8 @@ time, as one HTML file that opens without a server or network. Then, at once:
   - every click of the one-file deck: the page number, pictures that do not load, page errors, anything but Google Fonts
     that it asks the network for (without a network the deck shows the fonts of the computer)
   - the slide search in the one-file deck: the / key, also with a Chinese input method on, Enter, Esc, arrow keys and
-    the magnifier
+    the magnifier; its contents: every slide is listed, the current one marked, a number, a click on an entry and the page
+    number in the footer work
 Writes <deck>.html and <deck>.pdf to --out (default: the slides directory). The PDF has a picture of every slide in its
 last state, and one of each earlier state whose large picture the next click replaces or moves (Camera).
 Exit 1 when a check found a problem, 2 when the deck could not be built or opened.
@@ -215,10 +216,11 @@ async def search(browser, url, entries, slides, problems):
     dialog = page.locator('dialog.ss-dialog[open]')
 
     async def after(how, action, opened=True):
-        await action
         try:
+            await action
             await dialog.wait_for(state='visible' if opened else 'hidden', timeout=3000)
-            await page.wait_for_timeout(100)  # the page hears of the closing a moment after it
+            # the page hears of the closing a moment after it: wait by the page's own clock, which a busy machine slows
+            await page.evaluate('() => new Promise(r => requestAnimationFrame(() => setTimeout(r, 100)))')
             return True
         except Late:
             problems.append(f"search: {how} does not {'open' if opened else 'close'} it")
@@ -259,16 +261,62 @@ async def search(browser, url, entries, slides, problems):
         await press('ArrowRight')
         if not await moved_from(page, at):
             problems.append('search: the arrow keys do nothing after the dialog was closed')
+    await contents(page, entries, slides, after, problems)
     # the nav bar appears for the mouse in the bottom left corner
-    await page.mouse.move(300, 900)
-    await page.mouse.move(20, 1062)
     icon = page.locator('.ss-icon:visible').first
-    try:
-        await icon.wait_for(timeout=3000)
-        await after('the magnifier', icon.click(timeout=3000))
-    except Late:
+    for _ in range(3):  # a busy machine can miss one movement
+        await page.mouse.move(300, 900)
+        await page.mouse.move(20, 1062)
+        try:
+            await icon.wait_for(timeout=2000)
+            await after('the magnifier', icon.click(timeout=3000))
+            break
+        except Late:
+            pass
+    else:
         problems.append('search: no magnifier in the nav bar')
     await page.close()
+
+
+async def contents(page, entries, slides, after, problems):
+    """What the dialog shows before anything is typed."""
+    from playwright.async_api import TimeoutError as Late
+    press, options = page.keyboard.press, page.locator('.is-toc .ss-opt')
+
+    async def leads_to(how, no, action):
+        await after(how, action, False)
+        try:
+            await page.wait_for_function("n => +location.hash.match(/\\d+/)?.[0] === n", arg=no, timeout=3000)
+        except Late:
+            problems.append(f'search: {how} leads to slide {slide_no(page.url)}, not {no}')
+        await page.evaluate(STILL_JS, [slide_no(page.url), STILL_MOVING])
+
+    if not entries:
+        problems.append('search: the index has no slide of this deck: add the deck to slides.json (references/publish.md)')
+        return
+    if not await after('/', press('/')):
+        return
+    try:
+        await options.first.wait_for(timeout=3000)
+    except Late:
+        problems.append('search: no contents before something is typed; copy components/SlideSearch.vue again '
+                        '(references/wiring.md)')
+        await after('Esc', press('Escape'), False)
+        return
+    listed = [int(n) for n in await page.locator('.is-toc .ss-no').all_inner_texts()]
+    if listed != sorted(e[0] for e in entries):
+        problems.append(f'search: the contents list slides {listed}, the deck has {len(entries)}')
+    marked = await page.locator('.is-toc .ss-opt[aria-selected=true] .ss-no').all_inner_texts()
+    if marked != [str(slide_no(page.url))]:
+        problems.append(f'search: the contents mark slide {marked}, not {slide_no(page.url)}')
+    await page.locator('.ss-field input').fill(str(slides))
+    await leads_to(f'{slides} and Enter', slides, press('Enter'))
+    number = page.locator('.tb-toc:visible').first
+    if not await number.count():
+        print('search: no page number that opens it (.tb-toc of slide-top.vue), not tested')
+    if not (await number.count() and await after('the page number', number.click(timeout=3000))):
+        await after('/', press('/'))
+    await leads_to('a click on the first entry', listed[0], options.first.click(timeout=3000))
 
 
 async def look(path, info, chrome, shots):
