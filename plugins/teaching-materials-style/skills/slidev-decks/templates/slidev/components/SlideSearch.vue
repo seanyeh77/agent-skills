@@ -12,7 +12,7 @@ import { currentDeck, marks, searchOpen, searchSlides } from '../utils/search.js
 type Entry = { deck: string, deckTitle: string, no: number, title: string, chapter: string, body: string, snippet: string }
 
 const SITE = import.meta.env.VITE_SLIDES_SITE as string | undefined
-const { go, total } = useNav()
+const { go, total, currentPage } = useNav()
 const dialog = ref<HTMLDialogElement>()
 const input = ref<HTMLInputElement>()
 const list = ref<HTMLElement>()
@@ -22,20 +22,37 @@ const entries = ref<Entry[] | null>(null)
 const failed = ref(false)
 const deck = ref<string>()
 
-const found = computed(() => entries.value ? searchSlides(entries.value, query.value) : { results: [], total: 0 })
+// Nothing typed: the contents, every slide of this deck by chapter. A number: that slide first.
+const toc = computed(() => !query.value.trim())
+const found = computed(() => {
+  if (!entries.value) return { results: [], total: 0 }
+  const mine = entries.value.filter(here)
+  if (toc.value) return { results: mine, total: mine.length }
+  const hits = searchSlides(entries.value, query.value)
+  const page = /^\d+$/.test(query.value.trim()) && mine.find(e => e.no === Number(query.value))
+  if (!page) return hits
+  const rest = hits.results.filter((e: Entry) => !(here(e) && e.no === page.no))
+  return { results: [{ ...page, snippet: '' }, ...rest], total: hits.total + (rest.length === hits.results.length ? 1 : 0) }
+})
 const results = computed(() => found.value.results as Entry[])
 const here = (e: Entry) => e.deck === deck.value
 const several = computed(() => new Set(entries.value?.map(e => e.deck)).size > 1)
 
-watch(query, () => { active.value = 0 })
+const heading = (i: number) => toc.value && results.value[i].chapter && results.value[i].chapter !== results.value[i - 1]?.chapter
+function atCurrent() {
+  active.value = toc.value ? Math.max(0, results.value.findIndex(e => e.no === currentPage.value)) : 0
+  nextTick(() => list.value?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' }))
+}
+watch(query, atCurrent)
 watch(searchOpen, (v) => { v ? open() : dialog.value?.open && dialog.value.close() })
 
 async function open() {
   // Opened by the / keydown: wait until that key has been handled, so it is not typed into the field.
   await new Promise(r => setTimeout(r))
   if (!dialog.value || dialog.value.open) return
+  query.value = ''
   dialog.value.showModal()
-  input.value?.select()
+  input.value?.focus()
   if (!entries.value) {
     try {
       const all: Entry[] = (await import('virtual:slide-index')).default
@@ -46,6 +63,7 @@ async function open() {
       failed.value = true
     }
   }
+  atCurrent()
 }
 
 function onClose() {
@@ -111,8 +129,8 @@ function onIconKey(ev: KeyboardEvent) {
       role="button"
       tabindex="0"
       aria-haspopup="dialog"
-      aria-label="搜尋投影片"
-      title="搜尋投影片（/）"
+      aria-label="目錄與搜尋"
+      title="目錄與搜尋（/）"
       @click="searchOpen = true"
       @keydown="onIconKey"
     >
@@ -122,8 +140,9 @@ function onIconKey(ev: KeyboardEvent) {
       <dialog
         ref="dialog"
         class="ss-dialog"
+        :class="{ 'is-toc': toc }"
         closedby="any"
-        aria-label="搜尋投影片"
+        aria-label="目錄與搜尋"
         @close="onClose"
         @keydown="onKey"
         @pointerdown="onDown"
@@ -136,40 +155,42 @@ function onIconKey(ev: KeyboardEvent) {
             v-model="query"
             type="text"
             role="combobox"
-            aria-label="搜尋投影片"
+            aria-label="目錄與搜尋"
             aria-autocomplete="list"
             aria-controls="ss-list"
             :aria-expanded="results.length > 0"
             :aria-activedescendant="results.length ? `ss-opt-${active}` : undefined"
-            placeholder="標題、章節或內文"
+            placeholder="輸入頁碼或關鍵字，或點選下方的投影片"
             autocomplete="off"
             spellcheck="false"
           >
         </div>
-        <ul id="ss-list" ref="list" class="ss-list" role="listbox" aria-label="搜尋結果">
+        <ul id="ss-list" ref="list" class="ss-list" role="listbox" aria-label="投影片">
+          <template v-for="(e, i) in results" :key="`${e.deck}-${e.no}`">
+          <li v-if="heading(i)" class="ss-chap" role="presentation">{{ e.chapter }}</li>
           <li
-            v-for="(e, i) in results"
             :id="`ss-opt-${i}`"
-            :key="`${e.deck}-${e.no}`"
             role="option"
             class="ss-opt"
             :aria-selected="i === active"
             @click="choose(e)"
             @pointermove="active = i"
           >
+            <span v-if="toc" class="ss-no">{{ e.no }}</span>
             <div class="ss-title">
               <template v-for="([t, m], k) in marks(e.title, query)" :key="k"><b v-if="m">{{ t }}</b><template v-else>{{ t }}</template></template>
             </div>
-            <div class="ss-meta">{{ several ? e.deckTitle + ' · ' : '' }}{{ e.chapter ? e.chapter + ' · ' : '' }}第 {{ e.no }} 頁</div>
-            <div v-if="e.snippet" class="ss-snip">
+            <div v-if="!toc" class="ss-meta">{{ several ? e.deckTitle + ' · ' : '' }}{{ e.chapter ? e.chapter + ' · ' : '' }}第 {{ e.no }} 頁</div>
+            <div v-if="!toc && e.snippet" class="ss-snip">
               <template v-for="([t, m], k) in marks(e.snippet, query)" :key="k"><b v-if="m">{{ t }}</b><template v-else>{{ t }}</template></template>
             </div>
           </li>
+          </template>
         </ul>
         <div class="ss-foot" aria-live="polite">
           <span v-if="failed">無法載入索引</span>
           <span v-else-if="!entries">載入索引中</span>
-          <span v-else-if="!query.trim()">搜尋 {{ entries.length }} 張投影片的標題、章節與內文</span>
+          <span v-else-if="!query.trim()">共 {{ found.total }} 張</span>
           <span v-else-if="!found.total">沒有符合的投影片</span>
           <span v-else>{{ found.total }} 筆{{ found.total > results.length ? `，顯示前 ${results.length} 筆` : '' }}</span>
           <span class="ss-keys">↑ ↓ 選擇　Enter 前往　Esc 關閉</span>
@@ -206,5 +227,12 @@ function onIconKey(ev: KeyboardEvent) {
 .ss-snip { font-size: 14px; color: var(--ink); margin-top: 2px; }
 .ss-foot { display: flex; justify-content: space-between; gap: 16px; padding: 8px 16px; border-top: 1.5px solid var(--line); font-size: 13px; color: var(--ink-muted); }
 .ss-list:empty + .ss-foot { border-top: 0; }
+/* the contents: every slide at once, in columns */
+.ss-dialog.is-toc { width: min(1240px, calc(100vw - 32px)); max-height: calc(100vh - 48px); margin-top: 24px; }
+.is-toc .ss-list { columns: 4 270px; column-gap: 20px; padding: 8px 16px 14px; }
+.ss-chap { break-after: avoid; padding: 8px 8px 2px; font-size: 14px; font-weight: 700; color: var(--accent-text); }
+.is-toc .ss-opt { display: flex; gap: 8px; break-inside: avoid; padding: 4px 8px 4px 5px; border-bottom: 0; font-size: 15px; line-height: 1.4; }
+.is-toc .ss-title { font-weight: 400; } .is-toc .ss-opt[aria-selected=true] .ss-title { font-weight: 600; }
+.ss-no { flex: none; width: 1.5em; text-align: right; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 @media print { .ss-wrap, .ss-dialog { display: none !important; } }
 </style>

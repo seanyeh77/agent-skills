@@ -33,10 +33,10 @@
 - Build the picker from `templates/slidev/`: `custom-nav-controls.vue` goes in the deck root, `accent.ts` in `utils/`, and `setup/main.ts` calls `applyAccent(storedAccent(), true)` once. `new_deck.py` does this only when the deck has no `setup/main.*`; otherwise add the three by hand. The popover is styled for the teaching theme; restyle it when the deck uses the UI variant.
 
 ## Slide search
-- Every new deck has it: `/` or the magnifier in the nav bar finds slides by title, chapter and text, in every deck of the directory, and goes to the page. Leave it out only when the user asks.
+- Every new deck has it: `/` or the magnifier in the nav bar opens the contents: every slide of the deck by chapter, the current one marked. Typing a page number puts that slide first; other text finds slides by title, chapter and text in every deck of the directory. Enter or a click goes there. The page number in the footer of the Textbook look (`slide-top.vue`) opens it too. Leave it out only when the user asks.
 - Files from `templates/slidev/`: `components/SlideSearch.vue`, `utils/search.js`, `scripts/slide-index.mjs`, `vite.config.ts` (the plugin `slideIndex()`), `setup/shortcuts.ts` and the `<SlideSearch />` line in `custom-nav-controls.vue`. `new_deck.py` never changes an existing one of the last three and names what to add; add the Vite plugin first, because the build fails when the dialog is used without it.
 - The index is made from the source files at every build; nothing is kept by hand. `node scripts/slide-index.mjs` prints the slides without a title, which can only be found by their text.
-- `/` also works while a Chinese input method is on: the browser then reports ㄥ or `Process` instead of `/`, so `setup/shortcuts.ts` listens for the key itself. An older deck copies that file again.
+- `/` also works while a Chinese input method is on: the browser then reports ㄥ or `Process` instead of `/`, so `setup/shortcuts.ts` listens for the key itself. An older deck copies that file again, and `components/SlideSearch.vue` and `slide-top.vue` for the contents (a deck with its own footer adds only the click on its page number).
 - It reads the decks with `@slidev/parser`, which npm installs with `@slidev/cli`; with pnpm add it to `devDependencies`.
 - Several decks: see `publish.md`.
 
