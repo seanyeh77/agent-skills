@@ -1,7 +1,8 @@
 <script setup>
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { useIsSlideActive, useNav } from '@slidev/client'
+import { useIsSlideActive } from '@slidev/client'
 import { useClicks } from '../utils/clicks.js'
+import '../utils/copy.js'
 import { esc, hlShell } from '../utils/hl.js'
 
 // cmds: [{ c: 'command', o: 'output html' }]. Each click types the next command.
@@ -40,14 +41,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, reduced ? 0 : ms))
 const pOf = (i) => props.cmds[i]?.p ?? props.prompt
 const pAfter = (i) => props.cmds[i]?.after ?? (props.cmds[i + 1] ? pOf(i + 1) : pOf(i))
 const pr = (p) => `<span class="term-pr">${esc(p)}</span>`
-// Finished command lines show a copy icon while the pointer is over that line,
-// for students following along on their own screen. Never in presenter or
-// print mode.
-const { isPresenter, isPrintMode } = useNav()
-const ICON_COPY = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12"/><path d="M5 15V3h12"/></svg>'
-const ICON_DONE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 12l5 5L20 6"/></svg>'
-const copyBtn = (i) => `<button type="button" tabindex="-1" class="tcp" data-i="${i}" aria-label="Copy">${ICON_COPY}</button>`
-const line = (x, i) => `<span class="cl">${pr(pOf(i))}${hlShell(x.c)[0]}${copyBtn(i)}</span>${x.o ? `<span class="out">${x.o}</span>\n` : ''}`
+// Finished command lines have the copy button of the code blocks (utils/copy.js), for students following along.
+const copyBtn = (c) => `<button type="button" tabindex="-1" class="slidev-code-copy" data-copy="${esc(c).replace(/"/g, '&quot;')}" aria-label="Copy"></button>`
+const line = (x, i) => `<span class="cl">${pr(pOf(i))}${hlShell(x.c)[0]}${copyBtn(x.c)}</span>${x.o ? `<span class="out">${x.o}</span>\n` : ''}`
 
 async function show(step, animate) {
   const id = ++run
@@ -102,28 +98,12 @@ onMounted(() => {
   ro.observe(root.value)
 })
 onUnmounted(() => ro?.disconnect())
-async function copy(e) {
-  const b = e.target.closest?.('.tcp')
-  if (!b) return
-  e.stopPropagation()
-  // Hand focus back to the slide so arrow keys and space keep navigating.
-  b.blur()
-  const text = props.cmds[Number(b.dataset.i)]?.c ?? ''
-  try { await navigator.clipboard.writeText(text) } catch {
-    const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove()
-  }
-  document.activeElement?.blur?.()
-  window.getSelection()?.removeAllRanges()
-  b.innerHTML = ICON_DONE
-  b.classList.add('done')
-  setTimeout(() => { b.innerHTML = ICON_COPY; b.classList.remove('done') }, 1200)
-}
 watch(clk, (n, o) => show(n, active.value && n === o + 1))
 </script>
 
 <template>
-  <div ref="root" class="term" :class="{ big, 'no-copy': isPresenter || isPrintMode }">
+  <div ref="root" class="term" :class="{ big }">
     <div class="term-bar"><i /><i /><i /><span v-if="title" class="term-dir">{{ title }}</span></div>
-    <pre class="term-body" :style="{ fontSize: size + 'px' }" @mousedown="(e) => e.target.closest?.('.tcp') && e.preventDefault()" @click="copy"><span v-html="html" /><span class="caret" /></pre>
+    <pre class="term-body" :style="{ fontSize: size + 'px' }"><span v-html="html" /><span class="caret" /></pre>
   </div>
 </template>

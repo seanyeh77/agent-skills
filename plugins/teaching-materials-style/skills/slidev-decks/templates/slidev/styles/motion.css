@@ -46,6 +46,31 @@
 .slidev-layout .qz-k { transition: color var(--mv-fade), background-color var(--mv-fade), border-color var(--mv-fade); }
 .slidev-layout .slidev-code span { transition: color var(--mv-fade), background-color var(--mv-fade); }
 
+/* The copy button of code blocks, JsonDoc and terminal lines (utils/copy.js): shown while the pointer is over the block. */
+.slidev-layout .slidev-code-copy {
+  position: absolute; top: 9px; right: 9px; z-index: 1; box-sizing: border-box; width: 40px; height: 40px; padding: 0; display: flex; align-items: center;
+  justify-content: center; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink-muted); opacity: 0; cursor: pointer; transition: opacity .15s;
+}
+.slidev-layout .slidev-code-copy > * { display: none; } /* Slidev's own icons */
+.slidev-layout .slidev-code-copy::before {
+  content: ''; width: 24px; height: 24px; background: currentColor;
+  --copy: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2'%3E%3Cpath d='M9 9h12v12H9zM5 15V3h12'/%3E%3C/svg%3E");
+  --done: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5'%3E%3Cpath d='M4 12l5 5L20 6'/%3E%3C/svg%3E");
+  -webkit-mask: var(--copy) center / contain no-repeat; mask: var(--copy) center / contain no-repeat;
+}
+.slidev-layout :is(.slidev-code-wrapper, .cl):hover > .slidev-code-copy, .slidev-layout .slidev-code-copy.slidev-code-copy.done { opacity: 1; }
+.slidev-layout .slidev-code-copy:hover { color: var(--ink); }
+.slidev-layout .slidev-code-copy.done { color: var(--accent-text); }
+.slidev-layout .slidev-code-copy.done::before { -webkit-mask-image: var(--done); mask-image: var(--done); }
+.slidev-layout .cl > .slidev-code-copy { top: calc(50% - 20px); }
+html.no-copy .slidev-layout .slidev-code-copy { display: none; }
+@media print { .slidev-layout .slidev-code-copy { display: none; } }
+
+/* The title of a code block (```json [title]) and of JsonDoc */
+.slidev-layout .slidev-code-block-title {
+  padding: 12px 60px 12px 32px; border: 1.5px solid var(--line); border-bottom: 0; border-radius: 0; background: var(--surface-sub); color: var(--ink); font-size: 26px; font-weight: 600; line-height: 1.3;
+}
+
 /* Focus layout: both columns keep their width and height on every click. */
 .slidev-layout .fc-t::after { /* room for the bold form of the title */
   content: attr(data-t); display: block; height: 0; overflow: hidden; visibility: hidden; font-weight: 600;

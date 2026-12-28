@@ -36,6 +36,7 @@ animation, no [data-busy], no change for 250 ms; at least --settle, at most 6 s 
   frame        (warning) a side of the accent frame on a screenshot (Camera.vue) runs through text or a control. A frame
                around something that floats over other content is reported too: leave it when it looks right
   dense        (warning) more than 450 characters visible at once in a step-by-step figure (.sd)
+  note         (warning) a note of more than 36 characters (a Latin letter counts half): it no longer reads at a glance
   statement    statement sentence wrapped in a card, shadow, box or colored bar
   quiz-icon    icon or check mark on a quiz option
   symbol       special symbols: circled numbers, arrows, check marks outside code and terminal output; full-width brackets or slash
@@ -277,6 +278,10 @@ CHECK_JS = r"""
     const col = d.closest('.def-body');
     const areaW = col ? col.getBoundingClientRect().width / sc : 1760;
     if (w < areaW * 0.7 && h < 720 * 0.7) out.push(['diagram', Math.round(w) + ' x ' + Math.round(h) + ' px, under 70 % of the content area', d.getAttribute('src') || 'svg']);
+  }
+  for (const p of page.querySelectorAll('.tb-note-text')) {
+    const n = [...p.textContent.trim()].reduce((s, c) => s + (c.charCodeAt(0) > 255 ? 1 : 0.5), 0);
+    if (visible(p) && n > 36) out.push(['note', Math.ceil(n) + ' characters, 36 at most: the rest belongs in the script', p.textContent.trim().slice(0, 24)]);
   }
   // Two filled boxes over each other. A frame without a fill may mark what is under it; inline labels are text.
   const boxes = [];
@@ -1119,7 +1124,7 @@ def outline_problems(path, maxclick):
 
 
 REFERENCES_URL = 'https://github.com/seanyeh77/agent-skills/blob/main/plugins/teaching-materials-style/skills/slidev-decks/references/'
-WARNINGS = {'formula', 'contrast-bg', 'reference', 'dense', 'frame'}
+WARNINGS = {'formula', 'contrast-bg', 'reference', 'dense', 'frame', 'note'}
 
 
 def next_steps(problems, warnings, theme, shots):

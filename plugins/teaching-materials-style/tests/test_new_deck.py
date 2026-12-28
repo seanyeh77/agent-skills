@@ -33,7 +33,7 @@ class Scaffold(unittest.TestCase):
                 self.assertTrue(at.is_file() or at.with_suffix(".ts").is_file(), f"{name}: {target}")
         used = set(re.findall(r"<([A-Z]\w+)[\s/]", "".join(t.decode() for n, t in files.items() if n.endswith((".md", ".vue")))))
         own = {Path(n).stem for n in files if n.startswith("components/")}
-        self.assertEqual(used - own - {"Transition", "Teleport"}, set())
+        self.assertEqual(used - own - {"Transition", "Teleport", "CodeBlockWrapper"}, set())
         self.assertTrue(files["styles/index.css"].startswith(b"@import './motion.css';"))
 
     def test_a_new_deck_has_the_whole_look(self):
@@ -81,6 +81,17 @@ class Scaffold(unittest.TestCase):
         self.assertEqual(re.findall(r't-jnum">(.*?)<', html), ["1.5", "-2", "true", "null"])
         self.assertEqual(re.findall(r't-jstr">(.*?)<', html), ['"x &lt; y: 3"'])
         self.assertEqual(re.sub(r"<[^>]*>", "", html).replace("&lt;", "<"), src)
+
+    def test_one_copy_button_for_all(self):
+        self.assertNotIn("utils/copy.js'", self.run_it("demo")[1])
+        self.assertIn(b"import '../utils/copy.js'", self.files()["setup/main.ts"])
+        for f in nd.TEMPLATES.rglob("*.*"):
+            if f.name != "copy.js":
+                self.assertNotRegex(f.read_text(), r"navigator\.clipboard|execCommand", f.name)
+        shutil.rmtree(self.root)
+        (self.root / "setup").mkdir(parents=True)
+        (self.root / "setup" / "main.ts").write_text("export default 1")
+        self.assertIn("import '../utils/copy.js'", self.run_it("demo")[1])
 
     def test_search_is_wired_or_named(self):
         self.assertNotIn("搜尋投影片", self.run_it("demo")[1])

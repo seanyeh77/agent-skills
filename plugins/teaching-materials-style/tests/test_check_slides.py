@@ -314,6 +314,46 @@ class Browser(unittest.TestCase):
                 f'<img class="on" alt="buttons" style="position:absolute;width:100%;height:100%" src="data:image/svg+xml,{quote(svg)}">'
                 f'<div class="cam-hl {on}" style="position:absolute;box-sizing:border-box;border:2px solid #027874;left:20px;top:{top}px;width:960px;height:200px"></div></div></div>')
 
+    def test_every_copy_button_copies_the_plain_text(self):
+        """The real copy.js and motion.css on the markup of a code block, a Magic Move block and a terminal line."""
+        t = cs.Path(nd.TEMPLATES)
+        block = '<div class="slidev-code-wrapper"><pre class="slidev-code">%s</pre><button class="slidev-code-copy"><svg></svg></button></div>'
+        cases = ((block % '<code><span class="line">{ &lt;b&gt;</span>\n<span class="line">}</span></code>', "{ <b>\n}"),
+                 (block % '<span>a</span><span class="x-leave-to">old</span><br><span>b</span><br>', "a\nb"),
+                 ('<div class="term"><span class="cl">$ ls &quot;a&quot;<button class="slidev-code-copy" data-copy="ls &quot;a&quot;"></button></span></div>', 'ls "a"'))
+        body = "".join(f'<div style="position:relative;height:120px">{c}</div>' for c, _ in cases)
+        page = self.browser.new_page()
+        self.addCleanup(page.close)
+        page.route("**/*", lambda r: r.fulfill(content_type="text/html", body=f"<style>{(t / 'styles/motion.css').read_text()}"
+                   f".cl, .slidev-code-wrapper {{ position: relative; display: block }}</style><div class='slidev-layout'>{body}</div>"))
+        # http from another computer: no clipboard API, the text goes through a selected field
+        page.goto("http://slides.test/")
+        page.evaluate("document.addEventListener('copy', () => window.got = document.activeElement.value)")
+        page.add_script_tag(content=(t / "utils/copy.js").read_text(), type="module")
+        page.wait_for_function("window.__copyButtons")
+        for i, (_, text) in enumerate(cases):
+            with self.subTest(text):
+                button = page.locator(".slidev-code-copy").nth(i)
+                button.locator("xpath=..").hover()
+                page.wait_for_function("(b) => getComputedStyle(b).opacity === '1'", arg=button.element_handle())
+                button.click()
+                page.wait_for_function("(b) => b.classList.contains('done')", arg=button.element_handle())
+                self.assertEqual(page.evaluate("[window.got, document.activeElement.tagName]"), [text, "BODY"])
+        for url in ("#/presenter/3", "#/print", "?print#/1", "#/3"):
+            with self.subTest(url):
+                page.goto("about:blank")
+                page.goto("http://slides.test/" + url)
+                page.add_script_tag(content=(t / "utils/copy.js").read_text(), type="module")
+                page.wait_for_function("window.__copyButtons")
+                page.mouse.move(50, 50)
+                page.mouse.move(60, 90)
+                self.assertEqual(page.locator(".slidev-code-copy").first.is_visible(), url == "#/3")
+
+    def test_a_long_note_is_a_warning(self):
+        for text, bad in (("字" * 37, True), ("word " * 16, True), ("字" * 36, False), ("word " * 14, False)):
+            self.assertEqual("note" in self.kinds(f'<p class="tb-note-text" style="font-size:26px">{text}</p>'), bad, text)
+        self.assertIn("note", cs.WARNINGS)
+
     def test_frame_through_the_controls_of_a_screenshot_is_a_warning(self):
         self.each("frame", bad=[self.camera(120), self.camera(138)], good=[self.camera(80), self.camera(160), self.camera(120, on="")])
         self.assertIn("frame", cs.WARNINGS)

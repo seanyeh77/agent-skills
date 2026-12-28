@@ -226,6 +226,7 @@ def notes_md(title, name):
 MAIN_TS = """import { defineAppSetup } from '@slidev/types'
 import { applyAccent, storedAccent } from '../utils/accent'
 import { trackNavDir } from '../utils/nav-dir'
+import '../utils/copy.js'
 
 // The viewer's accent (custom-nav-controls.vue), or the default 青 #027874, and the navigation
 // direction for the view transitions (styles/view-transitions.css).
@@ -293,6 +294,8 @@ def wiring(root: Path):
         else:
             notices.append('setup/main.* 已存在，沒有修改。請在其中 import { trackNavDir } from \'../utils/nav-dir\'，'
                            '並在 defineAppSetup(({ router }) => { ... }) 裡呼叫 trackNavDir(router)。')
+    if setup_txt and 'utils/copy' not in setup_txt:
+        notices.append("請在 setup/main.* 加一行 import '../utils/copy.js'，程式碼區塊的複製按鈕才會和其他元件一致，按完後方向鍵也才能換頁。")
     # slide search: / and the magnifier (references/wiring.md). The dialog imports virtual:slide-index, so a
     # build fails when the nav bar has it and the Vite config lacks slideIndex(): then it is left out of the nav bar.
     todo = []
