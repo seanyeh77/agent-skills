@@ -43,9 +43,15 @@ class Asked(unittest.TestCase):
                     "要不要現在開始 J1？"):
             self.assertTrue(asked.asks("做好了。\n\n" + end), end)
 
+    def test_the_word_for_a_go_ahead_is_not_a_report(self):
+        for word in ("做", "好", "可以了", "推送", "完成它"):
+            self.assertTrue(asked.asks(f"回覆「{word}」我就開始。"), word)
+
     def test_replies_that_do_not(self):
         for end in ("已推送 `d33fe3c`，檢查全過。", "填完再想一下：producer 停下來的時候，mutex 有沒有還回去？", "> 要我推送嗎？", "```\n要我推送嗎？\n```", "如果切到中文偶爾沒反應，告訴我。",
-                    "你想用哪個資料庫？", "hook 會擋下 `要我推送嗎？` 這種結尾。", "Why does `should I?` fail?", ""):
+                    "你想用哪個資料庫？", "hook 會擋下 `要我推送嗎？` 這種結尾。", "Why does `should I?` fail?", "",
+                    "下載完成後回覆「放好了」，我會從這個資料夾分析，接著依先前的順序修改平台。",
+                    "這兩個 repo 建立後，回覆「建好了」，我會推送課程並清除歷史裡的課程內容。", "回我「上傳完成」，我就接著做。"):
             self.assertFalse(asked.asks("要我推送嗎？\n\n做好了。\n\n" + end), end)
 
     def test_blocks_and_stops_blocking(self):
