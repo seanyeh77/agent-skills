@@ -8,7 +8,7 @@ description: "SeanYeh's house style for Slidev slide decks: use for any talk, le
 For any deck: lectures and workshops, talks, project and competition reports, proposals. The order is: BRIEF, OUTLINE, approval, build, checker, publish.
 
 - **Start** every new deck with `uv run --no-project python scripts/new_deck.py <slides_dir> <name> --title '...'`. It writes the headmatter, the BRIEF, OUTLINE and NOTES files and any missing wiring and click components. The user fills the BRIEF and approves the OUTLINE (checked with `--check OUTLINE-<name>.md`) before any slide is built.
-- **Finish** with `uv run --no-project --with playwright python scripts/finish_deck.py <slides_dir>/<deck>.md --shots shots/`: it builds, runs `scripts/check_slides.py` (the checker) and `check_facts.py`, tests the search and writes the deck as one HTML file and a PDF. A deck is not finished while it exits with 1.
+- **Finish** with `uv run --no-project --with playwright python scripts/finish_deck.py <slides_dir>/<deck>.md --shots shots/`: builds, runs `scripts/check_slides.py` (the checker) and `check_facts.py`, tests the search and writes one HTML file and a PDF (`--export`: more formats). A deck is not finished while it exits with 1.
 - Read the matching file in `references/` before that work; the two scripts also name the ones that apply:
 
 | Before | Read |
@@ -17,7 +17,7 @@ For any deck: lectures and workshops, talks, project and competition reports, pr
 | a slide that follows a process | `process-slide.md`; no real run: `dg-motion.md` |
 | drawing measured results | `data-animation.md` |
 | building a deck with terminal commands the audience will type | `command-page.md` |
-| working in a repo with several decks (shared styles included), or publishing (web, file, PDF, artifact) | `publish.md` |
+| working in a repo with several decks (shared styles included), or publishing (web, PDF, artifact) | `publish.md` |
 | planning topics; testing the finished deck on a reader | `reading-test.md` |
 | making a deck in the ui-design-system look | `ui-variant.md`, `wiring.md` |
 

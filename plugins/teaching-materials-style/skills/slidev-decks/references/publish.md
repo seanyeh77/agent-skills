@@ -1,9 +1,12 @@
-# One file, PDF, several decks in one repo, deploying, publishing as an artifact
+# One file, PDF and other formats, several decks in one repo, deploying, publishing as an artifact
 
-## One file and PDF
-- `finish_deck.py` writes both. `<deck>.html` holds the program and the pictures and opens by a double click, for a room without network. Only the fonts come from Google: without a network the text shows in the fonts of the computer, so try it once on the machine of the talk with the network off. Animations of `motion/` and videos are not in it.
-- An older deck needs `npm i -D vite-plugin-singlefile` and the current `vite.config.ts` and `scripts/slide-index.mjs` from `templates/slidev/`. A component that takes a picture from a prop must leave a `data:` address as it is: `u.startsWith('data:') ? u : import.meta.env.BASE_URL + u`.
-- The PDF is made of pictures: its text cannot be selected or searched.
+## One file, PDF and other formats
+- `finish_deck.py` writes `<deck>.html` and `<deck>.pdf`. `<deck>.html` holds the program and the pictures and opens by a double click, for a room without network. Only the fonts come from Google: without a network the text shows in the fonts of the computer, so try it once on the machine of the talk with the network off. Animations of `motion/` and videos are not in it.
+- An older deck needs `npm i -D vite-plugin-singlefile playwright-chromium` and the current `vite.config.ts` and `scripts/slide-index.mjs` from `templates/slidev/`. A component that takes a picture from a prop must leave a `data:` address as it is: `u.startsWith('data:') ? u : import.meta.env.BASE_URL + u`.
+- `--export` chooses the formats, with commas (default `pdf`): `pdf` (its text can be selected), `pdf-clicks` (one page per click), `pdf-pictures` (needs no extra package; shows every place of a `Camera`), `png`, `pptx` (a picture per slide), `pptx-editable`, `pptx-editable-clicks`, `md`, `none`. All but `pdf-pictures` need `npm i -D playwright-chromium` in the slides directory. `--export-only` writes just these in 10 to 40 seconds each, and checks nothing.
+- `pptx-editable` is for a colleague who has to change words: diagrams become pictures, animations are gone and the reader needs the same fonts. Open it in PowerPoint before sending it. A deck that is to live as PowerPoint is made with `pptx-decks`.
+- Animations of `motion/`, videos and other pages in a frame are at most a still picture in every one of these.
+- An older deck whose PDF ends with an empty page needs the current `styles/motion.css`.
 
 ## Cloudflare
 - One deck without a repo: a Worker with static assets. `wrangler.jsonc`: `{ "name": "<name>", "compatibility_date": "<today>", "preview_urls": false, "assets": { "directory": "dist" } }`, then `npx wrangler deploy`. `"workers_dev": true` gives the address `<name>.<account>.workers.dev`.
