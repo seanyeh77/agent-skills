@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """python3 test_finish_deck.py: the one-file page and the PDF of finish_deck.py. The walk needs a built deck and is tried by hand."""
-import importlib.util, re, subprocess, sys, tempfile, unittest
+import contextlib, importlib.util, io, os, re, subprocess, sys, tempfile, unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 SKILL = Path(__file__).resolve().parent.parent / "skills" / "slidev-decks"
@@ -44,6 +45,35 @@ class Finish(unittest.TestCase):
         r = subprocess.run([sys.executable, "-B", str(SKILL / "scripts" / "finish_deck.py"), str(self.dir / "no.md")], capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)
         self.assertIn("no.md does not exist", r.stderr)
+
+    def run_it(self, *args):
+        (self.dir / "a.md").write_text("# A")
+        return subprocess.run([sys.executable, "-B", str(SKILL / "scripts" / "finish_deck.py"), str(self.dir / "a.md"), *args], capture_output=True, text=True)
+
+    def test_export_choices(self):
+        r = self.run_it("--export", "pdf,gif")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("no gif; it knows pdf, pdf-clicks, png, pptx,", r.stderr)
+        for args in (["--export", "none"], ["--export", "pdf,pdf-pictures"], ["--shots", "x"]):
+            self.assertIn("--export-only needs", self.run_it("--export-only", *args).stderr, args)
+
+    def test_export_calls_slidev(self):
+        """With an npx that writes down its options; the third format fails."""
+        npx = self.dir / "npx"
+        npx.write_text(f"#!{sys.executable}\nimport sys, pathlib\na = sys.argv\nopen({str(self.dir / 'calls')!r}, 'a').write(' '.join(a[1:]) + '\\n')\n"
+                       "if 'pptx' in a: sys.exit('it broke')\npathlib.Path(a[a.index('--output') + 1]).write_text('x')\n")
+        npx.chmod(0o755)
+        out, said = self.dir / "out", io.StringIO()
+        out.mkdir()
+        with mock.patch.dict(os.environ, PATH=f"{self.dir}:{os.environ['PATH']}"), contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            self.assertEqual(fd.export(self.dir, "a", ["pdf-clicks", "md", "pptx"], out, "/chrome"), 1)
+        calls = (self.dir / "calls").read_text().splitlines()
+        self.assertTrue((out / "a-clicks.pdf").exists() and (out / "a-md" / "slides.md").exists())
+        self.assertIn("--with-clicks=true", calls[0])
+        self.assertIn("export pptx failed", said.getvalue())
+        self.assertIn("it broke", said.getvalue())
+        for name, (_, *options) in fd.EXPORTS.items():      # a tall page of all slides gives blank pictures
+            self.assertEqual("--per-slide" in options, name in ("png", "pptx", "md"), name)
 
     def test_the_template_reads_the_variable(self):
         self.assertIn("process.env.SINGLE_FILE", (SKILL / "templates/slidev/vite.config.ts").read_text())

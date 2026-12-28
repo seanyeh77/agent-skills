@@ -2,7 +2,8 @@
 """Everything a finished Slidev deck needs, in one run.
 
     uv run --no-project --with playwright python finish_deck.py <slides_dir>/<deck>.md [--out DIR] [--chrome PATH]
-        [--no-pdf] [options of check_slides.py, such as --shots shots/ --expect '<changed text>' --theme]
+        [--export pdf,pptx,...] [--export-only] [options of check_slides.py, such as --shots shots/
+        --expect '<changed text>' --theme]
 
 Builds the deck for a web server (dist/, or dist/<deck>/ where site/slides.json lists several decks) and, at the same
 time, as one HTML file that opens without a server or network. Then, at once:
@@ -12,11 +13,22 @@ time, as one HTML file that opens without a server or network. Then, at once:
   - the slide search in the one-file deck: the / key, also with a Chinese input method on, Enter, Esc, arrow keys and
     the magnifier; its contents: every slide is listed, the current one marked, a number, a click on an entry and the page
     number in the footer work
-Writes <deck>.html and <deck>.pdf to --out (default: the slides directory). The PDF has a picture of every slide in its
-last state, and one of each earlier state whose large picture the next click replaces or moves (Camera).
-Exit 1 when a check found a problem, 2 when the deck could not be built or opened.
+Writes <deck>.html to --out (default: the slides directory), and what --export names, several with commas (default: pdf):
+  pdf            <deck>.pdf; its text can be selected and searched
+  png            <deck>-png/, a picture of each slide
+  pptx           <deck>.pptx, a picture of each slide, with the speaker notes
+  pptx-editable  <deck>-editable.pptx, with text and shapes that PowerPoint can change; it looks a little different
+  md             <deck>-md/, a Markdown file with the pictures and the speaker notes
+  pdf-pictures   <deck>-pictures.pdf, a picture of each slide, and one of each earlier state whose large picture the
+                 next click replaces or moves (Camera)
+  none
+  pdf-clicks, pptx-editable-clicks   the same with one page per click: <deck>-clicks.pdf, <deck>-clicks-editable.pptx
+The others show a slide once, in its last state. --export-only writes only these, without the
+HTML file and without any check: for a copy in between, not for a finished deck.
+Exit 1 when a check found a problem, 2 when the deck could not be built, opened or exported.
 
-Needs in the slides directory: npm i -D vite-plugin-singlefile, and the SINGLE_FILE lines of templates/slidev/vite.config.ts.
+Needs in the slides directory: npm i -D vite-plugin-singlefile playwright-chromium (the second for every --export but
+pdf-pictures; it need not download a browser), and the SINGLE_FILE lines of templates/slidev/vite.config.ts.
 """
 import argparse
 import asyncio
@@ -36,6 +48,19 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 WALKERS = 3
 STILL_MOVING = 6000
+# --export name: what it writes, and the options of slidev export. The formats made of pictures need --per-slide: without it
+# Slidev takes them from one page as tall as all slides together, and in a deck of 59 most came out blank. With it, the
+# clicks do not work in hash mode (every page shows the first state), so those formats have no -clicks.
+EXPORTS = {
+    'pdf': ('.pdf', '--format', 'pdf', '--with-clicks=false'),
+    'pdf-clicks': ('-clicks.pdf', '--format', 'pdf', '--with-clicks=true'),
+    'png': ('-png', '--format', 'png', '--with-clicks=false', '--per-slide'),
+    'pptx': ('.pptx', '--format', 'pptx', '--with-clicks=false', '--per-slide'),
+    'pptx-editable': ('-editable.pptx', '--format', 'pptx-editable', '--with-clicks=false'),
+    'pptx-editable-clicks': ('-clicks-editable.pptx', '--format', 'pptx-editable', '--with-clicks=true'),
+    'md': ('-md/slides.md', '--format', 'md', '--with-clicks=false', '--per-slide'),
+}
+KINDS = [*EXPORTS, 'pdf-pictures']
 FONTS = re.compile(r'https://fonts\.(googleapis|gstatic)\.com/')
 MIME = {'webp': 'webp', 'png': 'png', 'jpg': 'jpeg', 'jpeg': 'jpeg', 'gif': 'gif', 'svg': 'svg+xml', 'avif': 'avif'}
 
@@ -47,13 +72,14 @@ import { load } from '@slidev/parser/fs'
 const deck = process.env.DECK, root = process.cwd()
 const data = await load({ userRoot: root, roots: [root] }, resolve(root, deck + '.md'))
 const slides = data.slides.filter(s => !s.frontmatter?.hide && !s.frontmatter?.disabled).length
-let single = true, search = null
+let single = true, exporter = true, search = null
 try { import.meta.resolve('vite-plugin-singlefile') } catch { single = false }
+try { import.meta.resolve('playwright-chromium') } catch { exporter = false }
 if (existsSync('scripts/slide-index.mjs') && existsSync('components/SlideSearch.vue')) {
   const { buildIndex } = await import(pathToFileURL(resolve('scripts/slide-index.mjs')).href)
   search = (await buildIndex(root)).entries.filter(e => e.deck === deck).map(e => [e.no, e.title])
 }
-console.log('\n' + JSON.stringify({ slides, single, search }))
+console.log('\n' + JSON.stringify({ slides, single, exporter, search }))
 """
 
 # Resolves when nothing on slide n has changed for a quarter of a second: no phases to come, no transition, no typing.
@@ -142,6 +168,32 @@ def pdf(pictures, path):
     out += b'xref\n0 %d\n0000000000 65535 f \n' % (len(objects) + 1) + b''.join(b'%010d 00000 n \n' % p for p in places)
     out += b'trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' % (len(objects) + 1, end)
     Path(path).write_bytes(out)
+
+
+def export(root, deck, kinds, out, chrome):
+    """Each kind through slidev export. Returns the number of those that failed."""
+    if not chrome:      # the browser of this Playwright: the package in the slides directory needs none of its own
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            chrome = p.chromium.executable_path
+    failed = 0
+    for kind in kinds:
+        t0, (name, *options) = time.time(), EXPORTS[kind]
+        path = out / (deck + name)
+        path.parent.mkdir(exist_ok=True)
+        r = subprocess.run(['npx', '--no-install', 'slidev', 'export', f'{deck}.md', *options, '--output', str(path),
+                            '--executable-path', chrome, '--timeout', '120000',
+                            '--wait', '300' if '--per-slide' in options else '1500'],     # for each slide, or once
+                           cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        written = path.exists() and path.stat().st_mtime > t0 - 1
+        if r.returncode or not written:
+            failed += 1
+            print(f'{r.stdout[-3000:]}\nexport {kind} failed', file=sys.stderr)
+        else:
+            print(f'{path} ({kind}, {time.time() - t0:.0f} s)', flush=True)
+            if 'editable' in kind:      # what Slidev left out, and the fonts that the reader needs
+                print('\n'.join(re.findall(r'(?m)^  (?=\S)(?!Slidev|theme|css engine|entry|✓|●).*(?:\n    .*)*', r.stdout)), flush=True)
+    return failed
 
 
 def slide_no(url):
@@ -341,10 +393,19 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('deck', type=Path, help='<slides_dir>/<deck>.md')
-    ap.add_argument('--out', type=Path, help='folder for <deck>.html and <deck>.pdf (default: the slides directory)')
+    ap.add_argument('--out', type=Path, help='folder for what it writes (default: the slides directory)')
     ap.add_argument('--chrome', help='path to a Chrome or Chromium binary')
-    ap.add_argument('--no-pdf', action='store_true')
+    ap.add_argument('--export', default='pdf', help='what to write beside the HTML file, see above (default: pdf)')
+    ap.add_argument('--export-only', action='store_true', help='no HTML file and no check')
+    ap.add_argument('--no-pdf', dest='export', action='store_const', const='none', help=argparse.SUPPRESS)
     args, extra = ap.parse_known_args()
+    kinds = list(dict.fromkeys(k for k in args.export.replace(' ', '').split(',') if k not in ('', 'none')))
+    if unknown := [k for k in kinds if k not in KINDS]:
+        ap.error(f"--export: no {', '.join(unknown)}; it knows {', '.join(KINDS)}, none")
+    walked_pdf = 'pdf-pictures' in kinds
+    kinds = [k for k in kinds if k != 'pdf-pictures']
+    if args.export_only and (walked_pdf or not kinds or extra):
+        ap.error('--export-only needs an --export other than none and pdf-pictures, and takes no option of the checker')
     file = args.deck.resolve()
     if not file.is_file():
         fail(f'{file} does not exist')
@@ -356,6 +417,13 @@ def main():
     out = (args.out or root).resolve()
     out.mkdir(parents=True, exist_ok=True)
     info = deck_info(root, deck)
+    if kinds and not info['exporter']:
+        fail(f'--export {",".join(kinds)} needs one more package: cd {root} && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i -D '
+             'playwright-chromium (without it: --export pdf-pictures or none)')
+    if args.export_only:
+        failed = export(root, deck, kinds, out, args.chrome)
+        print('nothing was checked')
+        return 2 if failed else 0
     if not info['single']:
         fail(f'needs one more package: cd {root} && npm i -D vite-plugin-singlefile')
     if not any('SINGLE_FILE' in c.read_text(encoding='utf-8') for c in root.glob('vite.config.*')):
@@ -381,7 +449,7 @@ def main():
             commands.append([str(HERE / 'check_facts.py'), str(root), deck])
         logs = [open(tmp / f'log{i}', 'w+', encoding='utf-8') for i in range(len(commands))]
         checks = [subprocess.Popen([sys.executable, *c], stdout=log, stderr=subprocess.STDOUT) for c, log in zip(commands, logs)]
-        shots = None if args.no_pdf else {}
+        shots = {} if walked_pdf else None
         try:
             states, problems = asyncio.run(look(page, info, args.chrome, shots))
         except BaseException:
@@ -402,10 +470,11 @@ def main():
         print(f'  {p}')
     if shots:
         pictures = [s for n in sorted(shots) for s in shots[n]]
-        pdf(pictures, out / f'{deck}.pdf')
-        print(f'{out / deck}.pdf: {len(pictures)} pages')
+        pdf(pictures, out / f'{deck}-pictures.pdf')
+        print(f'{out / deck}-pictures.pdf: {len(pictures)} pages')
+    failed = export(root, deck, kinds, out, args.chrome) if kinds else 0    # after the checks, which measure time
     print(f'{time.time() - t0:.0f} s')
-    return 2 if 2 in codes else int(any(codes) or bool(problems))
+    return 2 if 2 in codes or failed else int(any(codes) or bool(problems))
 
 
 if __name__ == '__main__':

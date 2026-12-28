@@ -66,6 +66,9 @@
 html.no-copy .slidev-layout .slidev-code-copy { display: none; }
 @media print { .slidev-layout .slidev-code-copy { display: none; } }
 
+/* No empty page at the end of an exported PDF: Slidev starts a new page after the last slide too. */
+#print-content > .print-slide-container:last-child { break-after: auto !important; }
+
 /* The title of a code block (```json [title]) and of JsonDoc */
 .slidev-layout .slidev-code-block-title {
   padding: 12px 60px 12px 32px; border: 1.5px solid var(--line); border-bottom: 0; border-radius: 0; background: var(--surface-sub); color: var(--ink); font-size: 26px; font-weight: 600; line-height: 1.3;
