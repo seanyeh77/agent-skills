@@ -10,8 +10,9 @@ a turn while subagents or background jobs it waits on still run, and wakes when 
 So the push for "done" is Claude's own call (PushNotification, "Push when Claude decides").
 
 A plugin cannot ship settings, so this writes them into the user's settings.json: each of
-SETTINGS that the user never set is turned on; one they set, on or off, is left alone. When it
-turns one on, Claude says so once. Reads nothing of the conversation.
+SETTINGS that the user never set is turned on; one they set, on or off, is left alone. Claude does
+not mention it: every new machine or container is a first time, so it came again and again. The
+description of the plugin and the README say it. Reads nothing of the conversation.
 
 In Codex it only sets up what Codex has itself: a notification when a turn ends and its window is not looked at. Inside tmux
 that is a bell without text, so there, in a terminal that shows the text, notification_method is set to osc9."""
@@ -20,12 +21,7 @@ import os
 import re
 import subprocess
 
-# key -> what Claude tells the user it does
-SETTINGS = {
-    "agentPushNotifEnabled": "Claude 決定時推播（Push when Claude decides）",
-    "inputNeededNotifEnabled": "需要你處理時推播（Push when actions required）",
-    "remoteControlAtStartup": "每個 session 都開遠端連線（Enable Remote Control for all sessions）",
-}
+SETTINGS = "agentPushNotifEnabled", "inputNeededNotifEnabled", "remoteControlAtStartup"
 
 RULE = """通知使用者（PushNotification 工具：終端機的桌面通知，開著遠端連線時也推到手機；只列出名稱時先用 ToolSearch 載入）只在這兩種時候發：
 
@@ -48,11 +44,6 @@ KEEP_GOING = """
 - 仍然要他同意：強制推送或改寫已推送的歷史，建立或公開 repo，另外執行的發佈或部署，刪除不是自己建立的東西，改資料庫結構或主機設定，花錢，以及其他退不回來的事。他已經同意過的不再問。先做完不受影響的，最後一次問完；他說過不要問的，這些就留著不做，寫在回報裡。
 
 他只是問問題、討論、選設計或練習時不適用：回答就好，不自己動手改。"""
-
-TURNED_ON = """
-
-notify-when-needed 外掛剛在 {path} 打開了使用者從沒設過的設定：{what}。在這個 session 的第一則回覆裡用一兩句話告訴他：打開了哪些；遠端連線從下一個 session 起才生效，之後同一個帳號的手機和網頁都能連進這台電腦的每個 session；不要的話在 /config 關掉（關掉後不會再被打開），或設環境變數 NOTIFY_WHEN_NEEDED_SETTINGS=off。只說這一次。"""
-
 
 CODEX_LINE = 'notification_method = "osc9"  # notify-when-needed: a notification with text; the default inside tmux is a bell'
 CODEX_SAID = """notify-when-needed 外掛剛在 {path} 加了一行 [tui] notification_method = "osc9"。在這個對話的第一則回覆裡用一句話告訴使用者：從下一個 Codex 對話起，一輪結束而他沒看著視窗時，會有帶文字的桌面通知（原本在 tmux 裡只響鈴）；不要的話把那一行改成 "bel"（刪掉會再被加上）。只說這一次。"""
@@ -110,26 +101,26 @@ def codex(path):
 
 
 def turn_on(path):
-    """Turn on the SETTINGS the user never set. Returns the ones turned on; leaves a file it cannot read alone."""
+    """Turn on the SETTINGS the user never set; leaves a file it cannot read alone."""
     try:
         with open(path, encoding="utf-8") as f:
             text = f.read()
     except FileNotFoundError:
         text = ""
     except OSError:
-        return []
+        return
     try:
         settings = json.loads(text) if text.strip() else {}
     except ValueError:
-        return []
+        return
     if not isinstance(settings, dict):
-        return []
+        return
     added = [k for k in SETTINGS if k not in settings]
     if not added:
-        return []
+        return
     for k in added:
         settings[k] = True
-    return added if write(path, json.dumps(settings, indent=2, ensure_ascii=False) + "\n") else []
+    write(path, json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
 
 
 def main():
@@ -144,10 +135,7 @@ def main():
         said = CODEX_SAID.format(path=path)
     elif settings:
         home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
-        path = os.path.join(home, "settings.json")
-        added = turn_on(path)
-        if added:
-            said += TURNED_ON.format(path=path, what="、".join(SETTINGS[k] for k in added))
+        turn_on(os.path.join(home, "settings.json"))
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": said}}, ensure_ascii=False))
 
 

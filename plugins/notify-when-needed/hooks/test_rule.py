@@ -35,24 +35,20 @@ class Rule(unittest.TestCase):
         self.assertIn("PushNotification", said)
         self.assertIn("子代理", said)
         self.assertEqual(self.read(), {k: True for k in KEYS})
-        self.assertIn("遠端連線", said)
-        self.assertIn("/config", said)
-        said = self.run_hook()                     # the next session: nothing to turn on, nothing to tell
-        self.assertNotIn("剛在", said)
+        self.assertNotIn("settings.json", said)    # not announced: every new container is a first time
+        self.assertEqual(self.run_hook(), said)
 
     def test_a_setting_the_user_set_is_kept(self):
         self.write('{"remoteControlAtStartup": false, "theme": "dark", "hooks": {"Stop": []}}')
-        said = self.run_hook()
+        self.run_hook()
         s = self.read()
         self.assertIs(s["remoteControlAtStartup"], False)
         self.assertEqual((s["theme"], s["hooks"]), ("dark", {"Stop": []}))
         self.assertIs(s["agentPushNotifEnabled"], True)
-        self.assertNotIn("每個 session 都開遠端連線", said)
 
     def test_an_unreadable_file_is_left_alone(self):
         self.write('{"theme": "dark",')
-        said = self.run_hook()
-        self.assertNotIn("剛在", said)
+        self.assertIn("PushNotification", self.run_hook())
         with open(self.path) as f:
             self.assertEqual(f.read(), '{"theme": "dark",')
 
