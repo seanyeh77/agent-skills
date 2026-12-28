@@ -383,6 +383,12 @@ class UI:
             found += [p for p, pp in pairs if pp == parent]
         return found
 
+    @staticmethod
+    def _kill(pids):
+        for pid in pids:
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGTERM)
+
     def countdown(self, seconds, text):
         """TEXT(seconds left) in one line that is drawn again every second"""
         end, i = time.monotonic() + seconds, 0
@@ -403,21 +409,32 @@ class UI:
     class _Call(threading.Thread):
         """a step that is a Python function, with what steps() uses of a process"""
         def __init__(self, function, log):
-            super().__init__(daemon=True)   # it cannot be stopped: it ends with the program
+            super().__init__(daemon=True)   # one that does not let itself be stopped ends with the program
             self.function, self.log, self.returncode, self.said = function, log, None, ""
             log.run = self.command
             self.start()
 
         def command(self, *command, **more):
-            subprocess.run(command, stdin=subprocess.DEVNULL, stdout=self.log, stderr=self.log, check=True, **more)
+            size = os.fstat(self.log.fileno()).st_size
+            try:
+                return subprocess.run(command, **{"stdin": subprocess.DEVNULL, "stdout": self.log, "stderr": self.log, "check": True, **more})
+            except subprocess.CalledProcessError as e:
+                e.told = os.fstat(self.log.fileno()).st_size > size
+                raise
 
         def run(self):
             code = 1
             try:
                 self.said = str(self.function(self.log) or "")
                 code = 0
-            except subprocess.CalledProcessError:   # what the command said last
-                pass
+            except subprocess.CalledProcessError as e:
+                if not getattr(e, "told", False):   # else its last line in the log says why
+                    said = e.stderr or e.output or ""
+                    said = (said.decode("utf-8", "replace") if isinstance(said, bytes) else said).strip()
+                    name = e.cmd if isinstance(e.cmd, str) else str(e.cmd[0])
+                    self.said = (said.splitlines() or [f"{name}: exit {e.returncode}"])[-1]
+                    with contextlib.suppress(Exception):
+                        print(said, e, sep="\n", file=self.log)
             except BaseException as e:   # also SystemExit, from ui.die
                 self.said = type(e).__name__
                 with contextlib.suppress(Exception):   # it closed its log
@@ -430,7 +447,8 @@ class UI:
 
         def stop(self):
             """it ends at its next line of Python; steps() ends the command that it waits for"""
-            ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(self.ident), ctypes.py_object(SystemExit))
+            if self.is_alive():
+                ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(self.ident), ctypes.py_object(SystemExit))
 
         def poll(self):
             return self.returncode
@@ -439,7 +457,8 @@ class UI:
         """Runs (label, [command, ...]) pairs, at most AT_ONCE together, one line each; output goes to the log.
         Instead of a command a function(log): print(..., file=log) says what it is doing, log.run("git", "pull") runs a command
         without a terminal and raises when it fails. What the function returns stands behind its label, an exception makes it
-        failed. ui.info, ui.warn, ... print above the steps. At Ctrl+C it ends with SystemExit, after the command it waits for.
+        failed. ui.info, ui.warn, ... print above the steps. At Ctrl+C the command it waits for is ended, then it gets SystemExit
+        and has 5 seconds for its own finally.
         Returns the labels that failed."""
         waiting, running, done, start = list(enumerate(steps)), {}, {}, {}
         others = set(self._tree(os.getpid())) if any(callable(c) for _, c in steps) else None
@@ -517,17 +536,17 @@ class UI:
                 calls = [p for p, _ in running.values() if isinstance(p, self._Call)]
                 for p in calls:
                     p.stop()
+                mine = {pid for p, _ in running.values() if p not in calls for pid in self._tree(p.pid)}   # each is told once
+                theirs = set()   # what the functions wait for; Ctrl+C reached it already, and a new one may be cleaning up
+                if calls and sys.exc_info()[0] is not KeyboardInterrupt:
+                    theirs = set(self._tree(os.getpid())) - others - mine
+                self._kill(mine | theirs)
                 end = time.monotonic() + 5
-                while True:
-                    stop = [pid for p, _ in running.values() if p not in calls for pid in self._tree(p.pid)]
-                    if calls:   # and what the functions started
-                        stop = [pid for pid in self._tree(os.getpid()) if pid not in others]
-                    for pid in stop:
-                        with contextlib.suppress(OSError):
-                            os.kill(pid, signal.SIGTERM)
-                    if not any(p.is_alive() for p in calls) or time.monotonic() > end:
-                        break
-                    time.sleep(0.05)
+                for p in calls:
+                    p.join(max(0, end - time.monotonic()))
+                if calls:   # what they left, or did not end in time; not what a command starts for its own cleaning up
+                    mine |= {pid for p, _ in running.values() if p not in calls for pid in self._tree(p.pid)}
+                    self._kill(set(self._tree(os.getpid())) - others - mine - theirs)
                 with self.log.open("ab") if self.log else contextlib.nullcontext() as all_logs:
                     for i in sorted(start):
                         text = (Path(tmp) / str(i)).read_bytes()

@@ -486,7 +486,7 @@ def two(log):
 try: ui.steps(("Two", two), ("Other", ["sleep", "46.3"]))
 except (KeyboardInterrupt, SystemExit): time.sleep(1); print("CLEAN", flush=True); raise
 """
-        for command in ('log.run("sleep", "%s")', 'subprocess.run(["sleep", "%s"], stdout=log)'):
+        for command in ('log.run("sleep", "%s")', 'subprocess.run(["sleep", "%s"], stdout=log, check=True)'):
             for how in ("\003", signal.SIGTERM):
                 with self.subTest(command + str(how)):
                     s = self.terminal(self.program("ui.py", body.replace("COMMAND1", command % 46.1).replace("COMMAND2", command % 46.2)))
@@ -501,17 +501,54 @@ except (KeyboardInterrupt, SystemExit): time.sleep(1); print("CLEAN", flush=True
                     self.assertFalse(mark.exists())
                     self.assertFalse([x for x in s.left().values() if "46." in str(x)])
 
+    def test_cleaning_up_is_left_alone(self):
+        """each process gets one signal, and a function has time for its finally"""
+        trap = self.tmp / "trap.sh"
+        trap.write_text(f"trap 'sleep 1 && touch {self.tmp}/command; exit' TERM INT\necho ready\nwhile :; do sleep 0.1; done\n")
+        slow = self.tmp / "slow.sh"
+        slow.write_text("trap '' TERM INT\necho ready\nsleep 2\n")
+        body = f"""import subprocess
+def cleans(log):
+    try: log.run("sleep", "45.1")
+    finally: log.run("sh", "-c", "sleep 1 && touch {self.tmp}/function")
+ui.steps(("Cleans", cleans), ("Slow", lambda log: log.run("sh", "{slow}")), ("Trap", ["dash", "{trap}"]))
+"""
+        for how in ("\003", signal.SIGTERM):
+            with self.subTest(how):
+                s = self.terminal(self.program("ui.py", body))
+                self.assertTrue(s.until("ready"), s.raw)
+                s.rest(0.5)
+                if how == "\003":
+                    s.type(how)
+                else:   # to the program alone, which is the leader of its group
+                    for group in s.children():
+                        os.kill(group, how)
+                self.assertTrue(s.until("$ "), s.raw)
+                time.sleep(1)
+                for name in ("command", "function"):
+                    self.assertTrue((self.tmp / name).exists(), name)
+                    (self.tmp / name).unlink()
+
     def test_a_command_in_a_function(self):
         body = """def noisy(log):
     log.run("sh", "-c", "for i in 1 2 3; do echo to stderr >&2; sleep 0.3; done")
 def fails(log):
     log.run("sh", "-c", "echo its reason; exit 3")
-def head(log): ui.section("Heading")
-ui.steps(("Noisy", noisy), ("Fails", fails), ("Head", head)); print("END")
+def silent(log):
+    print("copying", file=log); log.run("sh", "-c", "exit 3")
+def caught(log):
+    import subprocess
+    print("copying", file=log); subprocess.run(["sh", "-c", "echo disk full >&2; exit 4"], capture_output=True, check=True)
+def head(log):
+    ui.section("Heading"); assert log.run("false", check=False).returncode == 1
+print("FAILED", ui.steps(("Noisy", noisy), ("Fails", fails), ("Head", head), ("Silent", silent), ("Caught", caught)), "END")
 """
         s = self.terminal(self.program("ui.py", body))
         self.assertTrue(s.until("END"), s.raw)
         self.assertRegex(re.sub(r"\033\[[0-9;?]*[A-Za-z]", "", s.raw), r"Fails \(\ds\)  its reason")
+        self.assertRegex(s.raw, r"Silent .*sh: exit 3")
+        self.assertRegex(s.raw, r"Caught .*disk full")
+        self.assertIn("FAILED ['Fails', 'Silent', 'Caught']", s.raw)
         self.assertEqual(s.wrong(), [])
         self.assertIn("to stderr", (self.tmp / ".local/state/prog/run.log").read_text())
 

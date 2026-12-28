@@ -363,7 +363,8 @@ ask_sure() { # ask_sure QUESTION: default no, for what cannot be undone. Keys ty
   IFS= read -r a </dev/tty || return 1
   case "$a" in [Yy]|[Yy][Ee][Ss]) return 0 ;; *) return 1 ;; esac
 }
-ask_line() { # ask_line QUESTION DEFAULT [CHECK] -> ANSWER; ends with Enter. CHECK ANSWER prints what is wrong: shown, asked again
+ask_line() { # ask_line QUESTION DEFAULT [CHECK] -> ANSWER; ends with Enter. CHECK ANSWER prints what is wrong: shown, asked again;
+  # when nothing is wrong it prints nothing and returns 0
   local problem bad
   [ "$UI" = 1 ] || die "this asks questions and needs a terminal: $1"
   while :; do
