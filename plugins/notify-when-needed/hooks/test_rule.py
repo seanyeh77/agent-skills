@@ -66,6 +66,7 @@ class Rule(unittest.TestCase):
         self.assertIn("固定授權", said)
         self.assertIn("commit、合併和推送的固定授權", said)
         self.assertIn("仍然要他同意：強制推送", said)
+        self.assertIn("先查這個 session 做不做得到", said)
         self.assertIn("推送自己一個指令", said)
         self.assertIn("不拆開、不換方法重試同一個動作", said)
         said = self.run_hook({"NOTIFY_WHEN_NEEDED_KEEP_GOING": "off"})
