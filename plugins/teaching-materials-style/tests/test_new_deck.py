@@ -71,6 +71,17 @@ class Scaffold(unittest.TestCase):
         got = [re.sub(r"(?: ,)+ ?| ,", " ", t).strip(" ,/") for t in json.loads(r.stdout)]
         self.assertEqual(got, list(cases.values()))
 
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_json_is_coloured_and_unchanged(self):
+        name = r'"b\"c"'
+        src = '{"a": [1.5, -2, true, null], ' + name + ': "x < y: 3"}'
+        js = f"import {{ hlJson }} from {json.dumps((nd.TEMPLATES / 'utils' / 'hl.js').as_uri())}; console.log(hlJson({json.dumps(src)})[0])"
+        html = subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(re.findall(r't-jkey">(.*?)<', html), ['"a"', name])
+        self.assertEqual(re.findall(r't-jnum">(.*?)<', html), ["1.5", "-2", "true", "null"])
+        self.assertEqual(re.findall(r't-jstr">(.*?)<', html), ['"x &lt; y: 3"'])
+        self.assertEqual(re.sub(r"<[^>]*>", "", html).replace("&lt;", "<"), src)
+
     def test_search_is_wired_or_named(self):
         self.assertNotIn("搜尋投影片", self.run_it("demo")[1])
         own = {"vite.config.ts": "export default {}", "setup/shortcuts.ts": "export default 1", "custom-nav-controls.vue": "<template />"}

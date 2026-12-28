@@ -51,7 +51,17 @@ export function hlYaml(src) {
   })
 }
 
+// JSON: names, texts and other values (numbers, true, false, null) in three colours, set by JsonDoc.vue.
+export function hlJson(src) {
+  const re = /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d[\d.eE+-]*|\btrue\b|\bfalse\b|\bnull\b)|[^"\d\w-]+|./g
+  return src.split('\n').map((line) => [...line.matchAll(re)].map(([t, text, colon, value]) => {
+    if (text) return span(colon ? 'jkey' : 'jstr', text) + (colon ?? '')
+    return value ? span('jnum', value) : esc(t)
+  }).join(''))
+}
+
 export function hl(src, lang = 'shell') {
+  if (lang === 'json') return hlJson(src)
   if (lang === 'dockerfile') return hlDockerfile(src)
   if (lang === 'yaml') return hlYaml(src)
   return hlShell(src)

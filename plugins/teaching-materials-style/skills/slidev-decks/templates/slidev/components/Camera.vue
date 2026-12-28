@@ -79,7 +79,7 @@ watch(cur, (now, old) => {
   at.value = d.to
   if (d.via === undefined || now !== old + 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) return
   playing.value = true
-  const t0 = performance.now(), WAIT = 950, GO = 2300 // the window has stopped moving; there and back
+  const t0 = performance.now(), WAIT = 1300, GO = 2100 // the window has stopped and the grip is visible; there and back
   const tick = (t) => {
     const p = Math.min(1, Math.max(0, (t - t0 - WAIT) / GO))
     at.value = Math.round(d.to + (d.via - d.to) * (1 - Math.cos(2 * Math.PI * p)) / 2)
@@ -134,7 +134,7 @@ const url = (u) => (u.startsWith('data:') ? u : import.meta.env.BASE_URL + u)
 .cam-page img.cam-place.now { transition: none; }
 .cam-drag { position: absolute; cursor: ew-resize; touch-action: none; user-select: none; }
 .cam-grip { position: absolute; box-sizing: border-box; width: 34px; height: 34px; margin: -17px 0 0 -17px; border: 4px solid var(--accent); pointer-events: none; opacity: 0; transition: opacity .35s, background-color .15s; }
-.cam-grip.on { opacity: 1; }
+.cam-grip.on { opacity: 1; transition-delay: .9s, 0s; } /* once the window has stopped */
 .cam-grip.held { background: color-mix(in srgb, var(--accent) 25%, transparent); }
 .cam-hl { position: absolute; box-sizing: border-box; border: 2px solid var(--accent); opacity: 0; transition: opacity .35s, left .9s ease-in-out, top .9s ease-in-out, width .9s ease-in-out, height .9s ease-in-out, border-width .9s ease-in-out; }
 .cam-hl.on { opacity: 1; }
