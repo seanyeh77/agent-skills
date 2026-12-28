@@ -524,8 +524,10 @@ ui.steps(("Cleans", cleans), ("Slow", lambda log: log.run("sh", "{slow}")), ("Tr
                     for group in s.children():
                         os.kill(group, how)
                 self.assertTrue(s.until("$ "), s.raw)
-                time.sleep(1)
+                end = time.monotonic() + 10   # the command cleans up on its own, and late on a busy machine
                 for name in ("command", "function"):
+                    while not (self.tmp / name).exists() and time.monotonic() < end:
+                        time.sleep(0.1)
                     self.assertTrue((self.tmp / name).exists(), name)
                     (self.tmp / name).unlink()
 
