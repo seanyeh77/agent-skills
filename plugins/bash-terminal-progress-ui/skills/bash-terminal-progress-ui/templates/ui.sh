@@ -60,7 +60,9 @@ int_away() {
   UI_INT="$!"
 }
 int_back() { # the traps as they were; INT first, so that no Ctrl+C falls between
-  local pid="$UI_INT"; [ -n "$pid" ] || return 0
+  local pid="$UI_INT" i=0; [ -n "$pid" ] || return 0
+  # A signal that comes before the process has its traps is lost, and the wait below would never end (steps that end at once)
+  while [ ! -e "$UI_TMP/int.ready" ] && [ "$i" -lt 100 ]; do i=$((i + 1)); sleep 0.02; done
   UI_INT=""; trap - INT; . "$UI_TMP/int.traps"; trap : USR1
   kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true
   trap - USR1; . "$UI_TMP/int.traps"

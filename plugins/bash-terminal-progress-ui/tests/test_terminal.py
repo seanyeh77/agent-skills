@@ -1,5 +1,5 @@
 """The demos of both templates leave the terminal as it was, and check_terminal.py notices when one does not."""
-import faulthandler, importlib.util, os, re, shutil, signal, subprocess, sys, tempfile, time, unittest
+import contextlib, faulthandler, importlib.util, os, re, shutil, signal, subprocess, sys, tempfile, time, unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -755,6 +755,19 @@ except ui.Quit: print('LEFT', ascii(a), 'END')
             r = subprocess.run(["env", "SERIAL=" + serial, *self.program("ui.sh", body)], capture_output=True, text=True, stdin=subprocess.DEVNULL, start_new_session=True)
             for text in ("ran B", "rc=1", "reset", "D failed"):
                 self.assertIn(text, r.stdout, serial + r.stderr)
+
+    def test_steps_that_end_at_once(self):
+        """The process that takes Ctrl+C was told to stop before it could hear it, and the program waited for ever (6 of 40 programs like these)"""
+        program = self.program("ui.sh", "for k in $(seq 40); do int_away; int_back; done; echo done\n")
+        many = [subprocess.Popen(program, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, text=True, start_new_session=True) for _ in range(30)]
+        try:
+            for p in many:
+                self.assertEqual(p.communicate(timeout=60)[0], "done\n")
+        finally:
+            for p in many:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(p.pid, signal.SIGKILL)
+                p.communicate()
 
     def test_a_function_that_fails_in_the_middle(self):
         f = "f() { false; echo went on; }\n"
