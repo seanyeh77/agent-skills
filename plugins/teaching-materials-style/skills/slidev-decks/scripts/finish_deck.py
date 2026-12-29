@@ -185,12 +185,22 @@ def pdf(pictures, path):
     Path(path).write_bytes(out)
 
 
+def headless_shell(chrome):
+    """Playwright's small browser without a window, installed beside CHROME (a path in its cache), else CHROME.
+    slidev export opens the whole deck as one page: Chrome itself takes 4 seconds for one of 44 slides and hangs from
+    about 70 slides or clicks on, the headless shell opens every height at once."""
+    cache = next((d.parent for d in Path(chrome).parents if re.fullmatch(r'chromium-\d+', d.name)), None)
+    shells = [p for p in cache.glob('chromium_headless_shell-*/*/*') if re.fullmatch(r'(chrome-)?headless[-_]shell(\.exe)?', p.name)] if cache else []
+    return str(max(shells, key=lambda p: int(p.parts[-3].rsplit('-', 1)[1]))) if shells else chrome
+
+
 def export(root, deck, kinds, out, chrome):
     """Each kind through slidev export. Returns the number of those that failed."""
     if not chrome:      # the browser of this Playwright: the package in the slides directory needs none of its own
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             chrome = p.chromium.executable_path
+    chrome = headless_shell(chrome)
     failed = 0
     for kind in kinds:
         t0, (name, *options) = time.time(), EXPORTS[kind]

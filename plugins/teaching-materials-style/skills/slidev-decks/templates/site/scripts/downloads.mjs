@@ -3,7 +3,7 @@
 // download menu too.
 // site/slides.json: "downloads": ["pdf", "pptx"] chooses the formats of one deck, [] none (default: every one, see
 // finish_deck.py). JOBS: decks at the same time (default: 3, or one per CPU; most of the time is waiting). PY: Python with Playwright.
-// CHROME: Chrome or Chromium binary (default: the one of that Playwright).
+// CHROME: Chrome or Chromium binary (default: the one of that Playwright, which is much faster).
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { cpus } from 'node:os'
@@ -38,7 +38,7 @@ await Promise.all(Array.from({ length: jobs }, async () => { while (rest.length)
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 const mb = n => n < 1e5 ? `${Math.ceil(n / 1e3)} KB` : `${(n / 1e6).toFixed(1)} MB`
 const index = join(root, 'dist', 'index.html')
-let page = readFileSync(index, 'utf8')
+let page = readFileSync(index, 'utf8').replace(/<details class="files">.*?<\/details>|<style id="files">.*?<\/style>\n/gs, '') // of a run before
 for (const { deck, path, title } of decks) {
   const list = join(root, 'dist', deck, 'downloads', 'index.json')
   const files = existsSync(list) ? JSON.parse(readFileSync(list, 'utf8')) : []
@@ -48,7 +48,7 @@ for (const { deck, path, title } of decks) {
   const links = files.map(f => `<li><a href="${esc(`${path}downloads/${encodeURIComponent(f.file)}`)}" download>${esc(f.label)}</a> <span>${mb(f.size)}</span></li>`)
   page = `${page.slice(0, at + 4)}<details class="files"><summary aria-label="下載 ${esc(title)}">下載</summary><ul>${links.join('')}</ul></details>${page.slice(at + 4)}`
 }
-page = page.replace('</head>', () => `<style>
+page = page.replace('</head>', () => `<style id="files">
   .files { border: 1.5px solid var(--line, #e2dfdc); border-top: 0; background: var(--surface, #fff); font-size: 14px; }
   .files summary { padding: 8px 24px; cursor: pointer; color: var(--teal, #027874); font-weight: 600; }
   .files summary:focus-visible, .files a:focus-visible { outline: 2px solid var(--teal, #027874); outline-offset: -2px; }

@@ -75,6 +75,16 @@ class Finish(unittest.TestCase):
         for name, (_, *options) in fd.EXPORTS.items():      # a tall page of all slides gives blank pictures
             self.assertEqual("--per-slide" in options, name in ("png", "pptx", "md"), name)
 
+    def test_the_newest_headless_shell(self):
+        """Chrome itself hangs on the tall page of slidev export"""
+        for name in ("chromium_headless_shell-99/chrome-linux/headless_shell", "chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell",
+                     "chromium_headless_shell-1255/chrome-headless-shell-linux64/headless_shell.pak"):
+            (self.dir / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.dir / name).touch()
+        self.assertEqual(fd.headless_shell(str(self.dir / "chromium-1260/chrome-linux64/chrome")),
+                         str(self.dir / "chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell"))
+        self.assertEqual(fd.headless_shell("/usr/bin/chromium"), "/usr/bin/chromium")
+
     def test_downloads(self):
         """png becomes a zip, a format that fails is left out, and index.json names what is there."""
         def export(root, deck, kinds, out, chrome):

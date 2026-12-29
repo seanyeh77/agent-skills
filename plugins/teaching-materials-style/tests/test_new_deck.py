@@ -173,9 +173,11 @@ class Site(unittest.TestCase):
         (self.root / "scripts/finish_deck.py").write_text(
             "import json, sys, pathlib\nassert sys.argv[-2:] == ['--export', 'pdf'], sys.argv\nd = pathlib.Path(sys.argv[3]); d.mkdir(parents=True)\n"
             "(d / 'index.json').write_text(json.dumps([{'file': 'a b.pdf', 'label': 'P<', 'size': 2100000}]))\n")
-        r = subprocess.run(["node", "scripts/downloads.mjs"], cwd=self.root, env={**os.environ, "PY": sys.executable}, capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for _ in range(2):      # a second run does not add the links again
+            r = subprocess.run(["node", "scripts/downloads.mjs"], cwd=self.root, env={**os.environ, "PY": sys.executable}, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         made = (self.root / "dist/index.html").read_text()
+        self.assertEqual((made.count("<details"), made.count("<style")), (1, 1))
         self.assertIn('One</a><details class="files">', made)
         self.assertIn('<a href="one/downloads/a%20b.pdf" download>P&lt;</a> <span>2.1 MB</span>', made)
         self.assertTrue(made.endswith('</details><a class="deck" href="two/">Two</a>'))
