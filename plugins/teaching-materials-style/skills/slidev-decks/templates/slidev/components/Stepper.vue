@@ -9,7 +9,7 @@ const props = defineProps({
   steps: { type: Number, default: 1 },
   captions: { type: Array, default: () => [] },
   width: { type: Number, default: 1400 },
-  // Prints 示意 in the caption row, for invented numbers that could be read as measurements.
+  // Prints 數字為舉例 in the caption row, for invented numbers that could be read as measurements.
   // Dg, Gantt and ProcessStage pass it on: <Dg sample ... />
   sample: Boolean,
   // One muted line under the figure, only for older decks: a gloss goes in the caption that first uses the label.
@@ -33,7 +33,7 @@ watch(s, (now, old) => { if (now !== old + 1) jumps.value++ })
         <p v-for="(c, k) in captions" :key="k" class="sd-cap sd-ghost" aria-hidden="true">{{ c }}</p>
         <p v-if="captions.length" :key="'now' + jumps" class="sd-cap sd-now"><TypeText :text="captions[s - 1] ?? ''" /></p>
       </div>
-      <span v-if="sample" class="sd-sample">示意</span>
+      <span v-if="sample" class="sd-sample">數字為舉例</span>
       <span v-if="steps > 1" class="sd-count">Step <TypeText :key="jumps" :text="s" /> of {{ steps }}</span>
     </div>
     <p v-if="gloss" class="sd-gloss">{{ gloss }}</p>

@@ -499,9 +499,9 @@ class Files(unittest.TestCase):
     def test_outline_check_names_the_references(self):
         head = "| # | 標題 | animated | 步數 | 資料來源 |\n|---|---|---|---|---|\n"
         for row, names in (("| 1 | 結果 | animated | 1 | results/a.csv |", ["data-animation.md"]),
-                           ("| 1 | 在終端機啟動 | animated | 1 | 示意 |", ["command-page.md"]),
+                           ("| 1 | 在終端機啟動 | animated | 1 | 數字為舉例 |", ["command-page.md"]),
                            ("| 1 | 結果 | static: 一個數字 | 0 | results/a.csv |", []),
-                           ("| 1 | 流程 | animated | 1 | 示意 |", [])):
+                           ("| 1 | 流程 | animated | 1 | 數字為舉例 |", [])):
             with self.subTest(row):
                 p = self.dir / "OUTLINE.md"
                 p.write_text(head + row + "\n", encoding="utf-8")
