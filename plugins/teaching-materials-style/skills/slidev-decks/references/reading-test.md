@@ -17,7 +17,7 @@ Signs in the OUTLINE that a slide is cut in the wrong place: two neighbouring ro
 2. Write one exercise per topic from the table, with other data than the slide shows, and keep the answers to yourself.
 3. Start one or two agents that have not seen the deck. Give each half of the topics, the paths of the screenshots and the prompt below. Never give them the sources, the NOTES, the OUTLINE or your suspicions.
 4. Compare the answers with yours. Check every reported gap on the slide before changing anything: a reader also misreads.
-5. Fix by bringing together what was apart, then by adding the missing line. A note in the script does not count. Repeat the exercises that failed, with a new reader.
+5. Fix by bringing together what was apart, then by adding the missing line. A line in the NOTES does not count. Repeat the exercises that failed, with a new reader.
 
 ```
 You are a student who knows <what the BRIEF says the audience knows> and nothing else about <subject>.

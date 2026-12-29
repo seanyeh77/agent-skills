@@ -48,9 +48,9 @@ Throughout, "audience" means whoever reads or watches: students, reviewers, team
 
 <!-- shared:titles -->
 ## Titles and wording
-- Titles are top-left by default, with the content centered in the remaining space (on some slides the title sits right above the content); never centered, concise and formal, never colloquial, never questions. Section dividers are centered horizontally: large section number in the accent color, subsections on the right. Jokes and analogies go in the body, dialogue boxes or the script file.
+- Titles are top-left by default, with the content centered in the remaining space (on some slides the title sits right above the content); never centered, concise and formal, never colloquial, never questions. Section dividers are centered horizontally: large section number in the accent color, subsections on the right. Jokes and analogies go in the body or dialogue boxes.
 - All on-slide text (item titles, body, note column, takeaways, tables) uses formal written wording, not vivid colloquial phrases ("版本衝突", not "版本會打架").
-- Every symbol and legend entry is explained on the same slide, in one short line (note column, caption, or beside the figure): ▲ ▼ =, arrows, colours, units, icons, code letters. The script, an earlier slide or the presenter's voice do not count.
+- Every symbol and legend entry is explained on the same slide, in one short line (note column, caption, or beside the figure): ▲ ▼ =, arrows, colours, units, icons, code letters. An earlier slide, a notes file or the presenter's voice do not count.
 - Terms and abbreviations are defined once, at first use (a note on that slide, or a definition slide), and not at all when the audience already knows them (their own product, standard words of their field such as EMS or PUE for a data-centre audience).
 - Prefer a self-explanatory name over a code letter: "Suggest only" and "Original control", not "B" and "A". A letter that is kept is explained on the same slide.
 - An English label in a diagram gets a Chinese gloss only when the deck has not defined it yet and the audience would not know it, in the caption of the step that first uses it. No separate gloss line under the figure.
@@ -66,7 +66,7 @@ Throughout, "audience" means whoever reads or watches: students, reviewers, team
 
 ## Content first
 Design the argument before the look.
-- First write down the audience's question when the slide appears and the one or two things they must leave with. Setup conditions go in one small muted line at the bottom, secondary evidence in the script under 被問到時.
+- First write down the audience's question when the slide appears and the one or two things they must leave with. Setup conditions go in one small muted line at the bottom, secondary evidence in `NOTES-<deck>.md`.
 - Pair each piece of evidence with the conclusion it supports, in the order evidence, meaning, conclusion. The meaning is the step usually missing: one short sentence on what the number means. Test: with the conclusion covered, a reader can guess it from the lines above.
 - A diagram shows how its parts relate: where each comes from, what happens to it, where the result is used. A schedule or list alone does not. Every box and check is explained before the result: the good case never comes first.
 - Behaviour with several cases (kept, added, removed, renamed) gets one example per case.
@@ -74,13 +74,13 @@ Design the argument before the look.
 - Show the items, not only a range: 「快 3.4–60.0 %」 hides which programs gained. With per-item values, draw one row per item on a shared baseline.
 - Two parts of one slide (two findings, a claim and its evidence) are stacked in one column, never left and right halves or side-by-side cards. Several cards, pain points or steps never sit in a row: use the `focus` layout, index on the left, the current item large on the right. Two views of one thing (graph and program) do stand side by side, and each click marks the same part in both (`SyncCode`).
 - No tinted or highlighted blocks for emphasis (strips, soft-fill boxes, marker-pen highlights): use order, size and weight, and separate groups with whitespace or a 1.5 px rule. Exception: the newest row of a table revealed by rows gets accent-soft across the whole row, its text stays ink (`RevealTable` or your own).
-- Describe a tool from its source at the release tag the results came from, and name the tag on the slide or in the script. For each input of a rule, say who supplies it (the tool, the user, a fixed constant).
+- Describe a tool from its source at the release tag the results came from, and name the tag on the slide or in the NOTES. For each input of a rule, say who supplies it (the tool, the user, a fixed constant).
 - Every computed number shows its formula on the figure, in the step it first appears. A formula gets one worked example before its general form, every value from a script.
 - When the user calls a slide bad, show two to four versions that differ in structure or reasoning, not decoration, as stills on one page, and push nothing until the user picks.
 
 ## Slides
 - Light backgrounds only, canvas 1920 x 1080. One concept per slide: title plus one component. Per-click explanations go in the right-side note column (330 px, accent left border, NOTE label), its key point in 36 characters at most, usually "command or option: what it does"; leave a step empty when the screen already says it, which hides the column. Anything the audience must do appears on the slide itself.
-- No Slidev speaker notes (`<!-- -->`). More detail and the script go in `NOTES-<deck>.md`, one section per slide; when slides move, renumber its headings and every 「第 N 張」.
+- Never write a talk script (講稿), nor Slidev speaker notes (`<!-- -->`), unless the user asks. Sources and details left off the slides go in `NOTES-<deck>.md`, one section per slide; when slides move, renumber its headings and every 「第 N 張」.
 - Every slide stands on its own, quizzes, statements and takeaways included: the data, numbers, symbols and names needed to read it are on it, never 「上例」 or 「前面的表」. A worked example keeps data and working on one slide; a follow-up variant repeats the full table with the changed value. Only a term's definition may stay on the slide that first used it.
 - Layouts: cover, section, objectives, focus, statement, definition (term left, meaning and example right), compare table, quiz, figure with a one-line takeaway in the accent color, reference table, Bento grid (summaries), end slide naming the next topic.
 - Turn a rule that would be a paragraph into something visible, in this order: a step-by-step diagram; a real example or output first, the rule as its takeaway; short sentences one per click (focus layout); a condition-and-result table; before/after diff; a quiz whose explanation is the rule. Only when none fits, a statement: the conclusion as a one-line heading, at most one short muted sentence, left-aligned, vertically centered.
@@ -111,7 +111,7 @@ Design the argument before the look.
 
 ## Flow
 - Code or text that does not fit is shortened first; a smaller font is the last resort.
-- Decks are reusable: no wording tied to one event or class (本課程, 學員, TA, 休息 10 分鐘, 今天 3 小時) on slides or in the script; use 接下來, 重點整理, 專案. Describe the audience's environment neutrally (「提供的 Linux 主機」), without the infrastructure behind it (virtualization platform, internal tools, hosts). Environment-specific steps and presenter-only details go in the script file.
+- Decks are reusable: no wording tied to one event or class (本課程, 學員, TA, 休息 10 分鐘, 今天 3 小時) on slides; use 接下來, 重點整理, 專案. Describe the audience's environment neutrally (「提供的 Linux 主機」), without the infrastructure behind it (virtualization platform, internal tools, hosts). Environment-specific steps go in the NOTES.
 - No abrupt jumps: add or reorder a bridging slide. Recap slides add something, such as a map of what was covered.
 - Ask the user before restructuring a section.
 

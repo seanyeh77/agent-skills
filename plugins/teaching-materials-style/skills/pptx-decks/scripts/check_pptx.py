@@ -19,7 +19,7 @@ Reports:
   symbol       emoji, circled number or check mark in the text
   title        title with a question mark (title placeholders only)
   contrast-bg  (warning) text over a picture, or in a color this script cannot work out: look at it
-  notes        (warning) speaker notes in the file: the script belongs in a separate file, unless the user wants them here
+  notes        (warning) speaker notes in the file, unless the user asked for them
   picture      (warning) a slide that is one picture without text: nothing on it can be checked or edited
 
 Not checked: whether a step carries one idea, frames and crops on screenshots, the size of text inside pictures, the

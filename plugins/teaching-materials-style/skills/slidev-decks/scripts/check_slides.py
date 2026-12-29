@@ -281,7 +281,7 @@ CHECK_JS = r"""
   }
   for (const p of page.querySelectorAll('.tb-note-text')) {
     const n = [...p.textContent.trim()].reduce((s, c) => s + (c.charCodeAt(0) > 255 ? 1 : 0.5), 0);
-    if (visible(p) && n > 36) out.push(['note', Math.ceil(n) + ' characters, 36 at most: the rest belongs in the script', p.textContent.trim().slice(0, 24)]);
+    if (visible(p) && n > 36) out.push(['note', Math.ceil(n) + ' characters, 36 at most: leave the rest out', p.textContent.trim().slice(0, 24)]);
   }
   // Two filled boxes over each other. A frame without a fill may mark what is under it; inline labels are text.
   const boxes = [];

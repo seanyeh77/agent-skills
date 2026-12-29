@@ -35,9 +35,9 @@ Throughout, "audience" means whoever reads or watches: students, reviewers, team
 
 <!-- shared:titles -->
 ## Titles and wording
-- Titles are top-left by default, with the content centered in the remaining space (on some slides the title sits right above the content); never centered, concise and formal, never colloquial, never questions. Section dividers are centered horizontally: large section number in the accent color, subsections on the right. Jokes and analogies go in the body, dialogue boxes or the script file.
+- Titles are top-left by default, with the content centered in the remaining space (on some slides the title sits right above the content); never centered, concise and formal, never colloquial, never questions. Section dividers are centered horizontally: large section number in the accent color, subsections on the right. Jokes and analogies go in the body or dialogue boxes.
 - All on-slide text (item titles, body, note column, takeaways, tables) uses formal written wording, not vivid colloquial phrases ("版本衝突", not "版本會打架").
-- Every symbol and legend entry is explained on the same slide, in one short line (note column, caption, or beside the figure): ▲ ▼ =, arrows, colours, units, icons, code letters. The script, an earlier slide or the presenter's voice do not count.
+- Every symbol and legend entry is explained on the same slide, in one short line (note column, caption, or beside the figure): ▲ ▼ =, arrows, colours, units, icons, code letters. An earlier slide, a notes file or the presenter's voice do not count.
 - Terms and abbreviations are defined once, at first use (a note on that slide, or a definition slide), and not at all when the audience already knows them (their own product, standard words of their field such as EMS or PUE for a data-centre audience).
 - Prefer a self-explanatory name over a code letter: "Suggest only" and "Original control", not "B" and "A". A letter that is kept is explained on the same slide.
 - An English label in a diagram gets a Chinese gloss only when the deck has not defined it yet and the audience would not know it, in the caption of the step that first uses it. No separate gloss line under the figure.
@@ -47,7 +47,7 @@ Throughout, "audience" means whoever reads or watches: students, reviewers, team
 ## Content
 - An external briefing explains how the system works, not only how to operate it: a data-flow diagram (where requests enter, which services they pass, where data is stored, how results return), the model deployment architecture (training source, inference engine, file format, whether a model change needs a redeploy, resource limits), and the external API (main endpoints, authentication and scopes, event notifications such as webhooks, plus a sequence diagram of one complete call). Check every architectural claim against the code or config, not memory.
 - When adding a chapter, update the agenda, chapter numbers, summary slide and total page count with it.
-- No speaker notes in the file unless the user wants them there; the talk script lives in a separate file.
+- No speaker notes in the file and no talk script (講稿), unless the user asks.
 
 ## Layout
 - Slides of the same kind use the same sizes: compute every position from shared layout constants (margins, content area, font sizes) instead of tuning slides one by one. Pictures scale to the content area keeping their aspect, centred. Check by viewing all slides as a contact sheet.
