@@ -68,6 +68,11 @@ class Rule(unittest.TestCase):
         self.assertIn("仍然要他同意：強制推送", said)
         self.assertIn("先查這個 session 做不做得到", said)
         self.assertIn("動手前一次問完，不留到最後", said)
+        ask, free = said.split("- 仍然要他同意")[1].split("- 不用再問")
+        for text in ("第一次部署到一個環境", "刪除或改名資料庫欄位", "改主機設定", "花錢"):
+            self.assertIn(text, ask)
+        for text in ("只新增的資料庫修改", "有自動備份", "確認沒有人在用", "能換回舊版"):
+            self.assertIn(text, free)
         self.assertIn("外觀、配色、命名、預設值也一樣，照建議做", said)
         self.assertIn("推送自己一個指令", said)
         self.assertIn("不拆開、不換方法重試同一個動作", said)
