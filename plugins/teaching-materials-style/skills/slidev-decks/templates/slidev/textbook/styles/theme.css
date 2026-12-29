@@ -11,3 +11,8 @@
 .slidev-layout .slidev-code:not(:has(.dishonored, .slidev-code-dishonored)) :is(.line.highlighted, .slidev-code-highlighted) {
   background: none !important; box-shadow: none !important;
 }
+/* Code marked line by line ({1-3|5}): every line of the block has the box of a marked one, so a step changes colours only.
+   With the box on the marked lines alone, a line that lost its mark shrank to its text first and faded after that. */
+.slidev-layout .slidev-code:has(.line:is(.highlighted, .dishonored, .slidev-code-highlighted, .slidev-code-dishonored)) .line {
+  display: inline-block; vertical-align: top; width: calc(100% + 64px); margin: 0 -32px; padding: 0 32px;
+}

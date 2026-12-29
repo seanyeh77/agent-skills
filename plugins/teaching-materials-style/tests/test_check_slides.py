@@ -4,7 +4,7 @@
 Starts itself again through uv when Playwright is missing, and uses the newest Chromium in Playwright's
 cache, or the one named in CHROME. Without uv or Chromium it fails; a skipped check must not look like a pass.
 """
-import contextlib, functools, glob, http.server, importlib.util, io, json, os, shutil, subprocess, sys, tempfile, threading, time, unittest
+import contextlib, functools, glob, http.server, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, threading, time, unittest
 from pathlib import Path
 from urllib.parse import quote
 
@@ -378,6 +378,35 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.clicks(line, "$('#a').style.cssText += 'margin:0 -32px;padding:0 32px;background:#e3f2ef'"), [])
         for align in ("left", "center"):
             self.assertEqual(self.clicks(f'<p id="a" style="text-align:{align}">the same text</p>', "$('#a').style.fontWeight = 700"), [])
+
+    def test_a_code_line_changes_only_its_colour(self):
+        """{1-2|4} with the real styles: a line that lost its mark shrank to its text while its colour still faded"""
+        t = cs.Path(nd.TEMPLATES)
+        css = re.sub('@import "[^"]+"[^;]*;', "", (t / "textbook/styles/theme.css").read_text()) + (t / "styles/motion.css").read_text()
+        lines = "\n".join(f'<span class="line"><span>{x}</span></span>' if x else '<span class="line"></span>' for x in ("int fd;", "fd = open(path);", "", "return fd;"))
+        for static in (False, True):
+            self.page.set_content(f'<style>{css}</style><div class="slidev-layout" style="width:1920px"><div class="slidev-code-wrapper">'
+                                  f'<pre class="shiki slidev-code" style="width:900px"><code>{lines}</code></pre></div></div>')
+            first, frames, last = self.page.evaluate("""async (still) => {
+                const lines = [...document.querySelectorAll('.line')]
+                const mark = on => lines.forEach((l, i) => ['highlighted', 'dishonored'].forEach((c, k) =>
+                    [c, 'slidev-code-' + c].forEach(x => l.classList.toggle(x, on.includes(i) === !k))))
+                const boxes = () => lines.map(l => { const q = l.getBoundingClientRect(); return [q.left, q.top, q.width, q.height].map(Math.round) })
+                const colour = () => getComputedStyle(lines[0]).backgroundColor
+                if (still) return [getComputedStyle(lines[0]).display, [], '']
+                mark([0, 1]); await new Promise(r => setTimeout(r, 600))
+                const first = [boxes(), colour()], frames = []
+                mark([3])
+                for (const end = performance.now() + 600; performance.now() < end;) { await new Promise(requestAnimationFrame); frames.push([boxes(), colour()]) }
+                return [first, frames, frames.at(-1)]
+            }""", static)
+            if static:      # a block without steps keeps the layout of the theme
+                self.assertEqual(first, "inline")
+                continue
+            self.assertEqual({str(b) for b, _ in frames}, {str(first[0])})
+            self.assertEqual(len({b[2] for b in first[0]}), 1)
+            self.assertNotEqual(first[1], last[1])
+            self.assertGreater(len({c for _, c in frames}), 3)      # it fades
 
     def test_checks_wait_for_the_end_of_a_playback(self):
         play = "setTimeout(() => { $('#b').style.opacity = 1; $('#a').removeAttribute('data-busy') }, 2000)"
