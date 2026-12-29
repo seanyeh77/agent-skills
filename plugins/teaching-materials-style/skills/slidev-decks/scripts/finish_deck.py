@@ -25,6 +25,9 @@ Writes <deck>.html to --out (default: the slides directory), and what --export n
   pdf-clicks, pptx-editable-clicks   the same with one page per click: <deck>-clicks.pdf, <deck>-clicks-editable.pptx
 The others show a slide once, in its last state. --export-only writes only these, without the
 HTML file and without any check: for a copy in between, not for a finished deck.
+--downloads DIR writes what the reader of a published deck can download, also without a check: the HTML file and every
+format of slidev export (or those of --export, where html is the HTML file), folders as a .zip, and DIR/index.json, which
+components/DeckDownloads.vue and scripts/downloads.mjs read. A format that fails is left out, with a warning.
 Exit 1 when a check found a problem, 2 when the deck could not be built, opened or exported.
 
 Needs in the slides directory: npm i -D vite-plugin-singlefile playwright-chromium (the second for every --export but
@@ -38,6 +41,7 @@ import http.server
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -61,6 +65,17 @@ EXPORTS = {
     'md': ('-md/slides.md', '--format', 'md', '--with-clicks=false', '--per-slide'),
 }
 KINDS = [*EXPORTS, 'pdf-pictures']
+# --downloads: in the order of the menu, with what the reader sees.
+DOWNLOADS = {
+    'html': '網頁檔（離線可開，可逐步播放）',
+    'pdf': 'PDF（每頁一張）',
+    'pdf-clicks': 'PDF（每個動畫步驟一頁）',
+    'pptx': 'PowerPoint（圖片，外觀相同）',
+    'pptx-editable': 'PowerPoint（可編輯，外觀略有不同）',
+    'pptx-editable-clicks': 'PowerPoint（可編輯，每個動畫步驟一頁）',
+    'png': '圖片（PNG，zip）',
+    'md': 'Markdown（圖片與講者備註，zip）',
+}
 FONTS = re.compile(r'https://fonts\.(googleapis|gstatic)\.com/')
 MIME = {'webp': 'webp', 'png': 'png', 'jpg': 'jpeg', 'jpeg': 'jpeg', 'gif': 'gif', 'svg': 'svg+xml', 'avif': 'avif'}
 
@@ -385,6 +400,44 @@ async def look(path, info, chrome, shots):
     return sum(n or 0 for n in done), list(dict.fromkeys(problems))
 
 
+def one_file(root, deck, out, tmp):
+    """<deck>.html in out. False when it could not be built."""
+    b = build(root, deck, tmp / 'one', True)
+    log = b.communicate()[0]
+    if b.returncode:
+        print(f'{log[-3000:]}\nthe build (one file) failed', file=sys.stderr)
+        return False
+    (out / f'{deck}.html').write_text(inline((tmp / 'one' / 'index.html').read_text(encoding='utf-8'), root / 'public'), encoding='utf-8')
+    return True
+
+
+def downloads(root, deck, kinds, out, chrome, single):
+    """The files for the reader and index.json. Returns the formats that are missing."""
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    files, missing = [], []
+    for kind in (k for k in DOWNLOADS if k in kinds):
+        if kind == 'html':
+            with tempfile.TemporaryDirectory(prefix='finish-deck-') as tmp:
+                done, path = single and one_file(root, deck, out, Path(tmp)), out / f'{deck}.html'
+        else:
+            done, path = not export(root, deck, [kind], out, chrome), out / (deck + EXPORTS[kind][0])
+        folder = out / f'{deck}-{kind}'
+        if done and kind in ('png', 'md'):
+            path = Path(shutil.make_archive(str(folder), 'zip', out, folder.name))
+        if kind in ('png', 'md'):
+            shutil.rmtree(folder, ignore_errors=True)
+        if done:
+            files.append({'file': path.name, 'label': DOWNLOADS[kind], 'size': path.stat().st_size})
+        else:
+            path.unlink(missing_ok=True)
+            missing.append(kind)
+    (out / 'index.json').write_text(json.dumps(files, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+    if missing:
+        print(f"{'::warning::' if os.environ.get('GITHUB_ACTIONS') else ''}{deck}: no download of {', '.join(missing)}, see above", flush=True)
+    return missing
+
+
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -395,13 +448,18 @@ def main():
     ap.add_argument('deck', type=Path, help='<slides_dir>/<deck>.md')
     ap.add_argument('--out', type=Path, help='folder for what it writes (default: the slides directory)')
     ap.add_argument('--chrome', help='path to a Chrome or Chromium binary')
-    ap.add_argument('--export', default='pdf', help='what to write beside the HTML file, see above (default: pdf)')
+    ap.add_argument('--export', help='what to write beside the HTML file, see above (default: pdf)')
     ap.add_argument('--export-only', action='store_true', help='no HTML file and no check')
+    ap.add_argument('--downloads', type=Path, metavar='DIR', help='only the files for the reader of a published deck')
     ap.add_argument('--no-pdf', dest='export', action='store_const', const='none', help=argparse.SUPPRESS)
     args, extra = ap.parse_known_args()
+    args.export = args.export or (','.join(DOWNLOADS) if args.downloads else 'pdf')
+    known = list(DOWNLOADS) if args.downloads else KINDS
+    if args.downloads and (extra or args.export_only):
+        ap.error('--downloads checks nothing and takes no option of the checker')
     kinds = list(dict.fromkeys(k for k in args.export.replace(' ', '').split(',') if k not in ('', 'none')))
-    if unknown := [k for k in kinds if k not in KINDS]:
-        ap.error(f"--export: no {', '.join(unknown)}; it knows {', '.join(KINDS)}, none")
+    if unknown := [k for k in kinds if k not in known]:
+        ap.error(f"--export: no {', '.join(unknown)}; it knows {', '.join(known)}, none")
     walked_pdf = 'pdf-pictures' in kinds
     kinds = [k for k in kinds if k != 'pdf-pictures']
     if args.export_only and (walked_pdf or not kinds or extra):
@@ -414,9 +472,19 @@ def main():
     except ImportError:
         fail('needs Playwright: uv run --no-project --with playwright python finish_deck.py ...')
     root, deck, t0 = file.parent, file.stem, time.time()
+    single_ready = any('SINGLE_FILE' in c.read_text(encoding='utf-8') for c in root.glob('vite.config.*'))
     out = (args.out or root).resolve()
-    out.mkdir(parents=True, exist_ok=True)
+    if not args.downloads:
+        out.mkdir(parents=True, exist_ok=True)
     info = deck_info(root, deck)
+    if args.downloads:
+        if not (info['single'] and single_ready):
+            print('html needs vite-plugin-singlefile and the SINGLE_FILE lines of templates/slidev/vite.config.ts', file=sys.stderr)
+        if not info['exporter']:
+            print('the other formats need playwright-chromium in the slides directory', file=sys.stderr)
+        missing = downloads(root, deck, kinds, args.downloads.resolve(), args.chrome, info['single'] and single_ready)
+        print(f'{args.downloads}: {len(kinds) - len(missing)} of {len(kinds)} formats in {time.time() - t0:.0f} s')
+        return 2 if missing == [k for k in DOWNLOADS if k in kinds] else 0
     if kinds and not info['exporter']:
         fail(f'--export {",".join(kinds)} needs one more package: cd {root} && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i -D '
              'playwright-chromium (without it: --export pdf-pictures or none)')
@@ -426,7 +494,7 @@ def main():
         return 2 if failed else 0
     if not info['single']:
         fail(f'needs one more package: cd {root} && npm i -D vite-plugin-singlefile')
-    if not any('SINGLE_FILE' in c.read_text(encoding='utf-8') for c in root.glob('vite.config.*')):
+    if not single_ready:
         fail(f"vite.config.* does not read SINGLE_FILE: add the lines of {HERE.parent / 'templates/slidev/vite.config.ts'}")
     several = any((root / f).is_file() for f in ('site/slides.json', 'slides.json'))
     dist = root / 'dist' / deck if several else root / 'dist'

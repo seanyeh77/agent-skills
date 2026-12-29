@@ -5,6 +5,11 @@
 - An older deck needs `npm i -D vite-plugin-singlefile playwright-chromium` and the current `vite.config.ts` and `scripts/slide-index.mjs` from `templates/slidev/`. A component that takes a picture from a prop must leave a `data:` address as it is: `u.startsWith('data:') ? u : import.meta.env.BASE_URL + u`.
 - `--export` chooses the formats, with commas (default `pdf`): `pdf` (its text can be selected), `pdf-clicks` (one page per click), `pdf-pictures` (needs no extra package; shows every place of a `Camera`), `png`, `pptx` (a picture per slide), `pptx-editable`, `pptx-editable-clicks`, `md`, `none`. All but `pdf-pictures` need `npm i -D playwright-chromium` in the slides directory. `--export-only` writes just these in 10 to 40 seconds each, and checks nothing.
 - `pptx-editable` is for a colleague who has to change words: diagrams become pictures, animations are gone and the reader needs the same fonts. Open it in PowerPoint before sending it. A deck that is to live as PowerPoint is made with `pptx-decks`.
+- **Downloads on the website**: `scripts/downloads.mjs`, run after `build-all.mjs`, writes every one of these formats (but `pdf-pictures`) to `dist/<deck>/downloads/` and puts a list of them below each deck on the landing page. A build with `VITE_DOWNLOADS=1` also gets a download menu in the nav bar (`components/DeckDownloads.vue`). The workflow does both. `"downloads": ["pdf", "pptx"]` in `site/slides.json` chooses the formats of one deck, `[]` none. A format that fails is left out with a warning, and the site is still published.
+  - It takes 2 to 4 minutes per deck, three at a time, and about 35 MB per deck; GitHub Pages allows 1 GB, so choose formats from about 25 decks on.
+  - `pptx`, `pptx-editable` and `md` hold the speaker notes, as the published deck itself does.
+  - An older site: `npm i -D vite-plugin-singlefile playwright-chromium`, the current `vite.config.ts`, `components/DeckDownloads.vue` with its two lines in `custom-nav-controls.vue`, then `new_deck.py --site` for the scripts, and the steps after `build-all.mjs` of `templates/site/pages.yml`.
+  - One deck without a site: build it with `VITE_DOWNLOADS=1`, then `finish_deck.py <deck>.md --downloads <dist>/downloads`.
 - Animations of `motion/`, videos and other pages in a frame are at most a still picture in every one of these.
 - An older deck whose PDF ends with an empty page needs the current `styles/motion.css`.
 
@@ -18,6 +23,7 @@
 - Deploy with GitHub Pages via GitHub Actions. `new_deck.py --site <slides_dir> --title '...'` adds what one deck or several need, and never overwrites a file; run it again after adding `motion/` or updating the skill:
   - `scripts/build-all.mjs`: every deck to `dist/<deck>/`, the animations of `motion/`, and the landing page. The base is `./`, so no address stands in the files.
   - `scripts/check-all.sh`: the ledgers, then `check_slides.py` on every deck. `--changed` checks only the decks that differ from origin/main, and every deck after a change in a shared file. The checkers are copies in `scripts/`; a later `--site` names the ones that are older than the skill.
+  - `scripts/downloads.mjs`: the files that readers can download, see above.
   - `scripts/check-motion.sh`, when there is a `motion/`: typechecks and builds the animations and checks every scene. Run it before `check-all.sh`.
   - `site/index.html` and `site/slides.json`: the landing page and its decks, `{ "title", "path": "<deck>/", "description", "label" }`; label is the number on the left, by default the position. A new deck is added to this list by hand: one that is missing is not built, checked or found by the search.
   - `.github/workflows/pages.yml`: checks a pull request, and publishes main when the check passes. It needs Settings > Pages > Source: GitHub Actions.

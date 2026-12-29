@@ -349,9 +349,9 @@ def site_files(root: Path, title):
         notices.append('這個目錄還沒有簡報，請先建立簡報，再把它加進 site/slides.json。')
     title = title or (top or root).name
     page = (SITE / 'site' / 'index.html').read_text(encoding='utf-8').replace('SITE_TITLE', html.escape(title))
-    files = {root / 'scripts' / n: SITE / 'scripts' / n for n in ('build-all.mjs', 'check-all.sh', 'decks.mjs')}
+    files = {root / 'scripts' / n: SITE / 'scripts' / n for n in ('build-all.mjs', 'check-all.sh', 'decks.mjs', 'downloads.mjs')}
     files[root / 'scripts' / 'slide-index.mjs'] = TEMPLATES / 'scripts' / 'slide-index.mjs'
-    for name in ('check_slides.py', 'check_facts.py'):
+    for name in ('check_slides.py', 'check_facts.py', 'finish_deck.py'):
         files[root / 'scripts' / name] = HERE / name
     motion = next((d for d in (root / 'motion', root.parent / 'motion') if (d / 'package.json').is_file()), None)
     if motion:

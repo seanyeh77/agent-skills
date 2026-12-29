@@ -11,7 +11,10 @@ import { listDecks } from './slide-index.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const base = process.env.BASE || './'
-const run = (cmd, args, cwd = root) => execFileSync(cmd, args, { cwd, stdio: 'inherit' })
+const run = (cmd, args, cwd = root, env = process.env) => execFileSync(cmd, args, { cwd, env, stdio: 'inherit' })
+const list = JSON.parse(readFileSync(join(root, 'site', 'slides.json'), 'utf8'))
+// no download menu (VITE_DOWNLOADS, see downloads.mjs) in a deck that offers nothing
+const none = deck => list.some(d => d.path.replace(/\/$/, '') === deck && d.downloads?.length === 0)
 const dist = join(root, 'dist')
 
 rmSync(dist, { recursive: true, force: true })
@@ -22,11 +25,12 @@ if (motion) {
   cpSync(join(motion, 'dist'), join(root, 'public', 'motion'), { recursive: true })
 }
 for (const { deck } of listDecks(root))
-  run('npx', ['slidev', 'build', `${deck}.md`, '--base', base === './' ? base : `${base}${deck}/`, '--out', `dist/${deck}`])
+  run('npx', ['slidev', 'build', `${deck}.md`, '--base', base === './' ? base : `${base}${deck}/`, '--out', `dist/${deck}`],
+    root, none(deck) ? { ...process.env, VITE_DOWNLOADS: '' } : process.env)
 
 cpSync(join(root, 'site'), dist, { recursive: true })
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
-const items = JSON.parse(readFileSync(join(root, 'site', 'slides.json'), 'utf8')).map((d, i) =>
+const items = list.map((d, i) =>
   `<li><a class="deck" href="${esc(d.path)}"><span class="n">${esc(d.label ?? String(i + 1).padStart(2, '0'))}</span><span class="t">${esc(d.title)}</span>${d.description ? `<span class="d">${esc(d.description)}</span>` : ''}</a></li>`)
 const index = join(dist, 'index.html')
 writeFileSync(index, readFileSync(index, 'utf8').replace('<!-- decks -->', () => items.join('\n    ')))

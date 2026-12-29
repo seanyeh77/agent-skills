@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """python3 test_finish_deck.py: the one-file page and the PDF of finish_deck.py. The walk needs a built deck and is tried by hand."""
-import contextlib, importlib.util, io, os, re, subprocess, sys, tempfile, unittest
+import contextlib, importlib.util, io, json, os, re, subprocess, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -74,6 +74,22 @@ class Finish(unittest.TestCase):
         self.assertIn("it broke", said.getvalue())
         for name, (_, *options) in fd.EXPORTS.items():      # a tall page of all slides gives blank pictures
             self.assertEqual("--per-slide" in options, name in ("png", "pptx", "md"), name)
+
+    def test_downloads(self):
+        """png becomes a zip, a format that fails is left out, and index.json names what is there."""
+        def export(root, deck, kinds, out, chrome):
+            path = out / (deck + fd.EXPORTS[kinds[0]][0])
+            (path if kinds[0] == "png" else path.parent).mkdir(exist_ok=True)
+            (path / "1.png" if kinds[0] == "png" else path).write_text("x")
+            return int(kinds[0] == "pptx")
+        said, out = io.StringIO(), self.dir / "downloads"
+        with mock.patch.object(fd, "export", export), mock.patch.dict(os.environ, GITHUB_ACTIONS="1"), contextlib.redirect_stdout(said):
+            self.assertEqual(fd.downloads(self.dir, "a", ["md", "pptx", "png", "pdf", "html"], out, None, False), ["html", "pptx"])
+        self.assertIn("::warning::a: no download of html, pptx", said.getvalue())
+        self.assertEqual([f["file"] for f in json.loads((out / "index.json").read_text())], ["a.pdf", "a-png.zip", "a-md.zip"])
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["a-md.zip", "a-png.zip", "a.pdf", "index.json"])
+        self.assertEqual(set(fd.DOWNLOADS), {"html", *fd.EXPORTS})
+        self.assertIn("--downloads checks nothing", self.run_it("--downloads", "x", "--shots", "y").stderr)
 
     def test_the_template_reads_the_variable(self):
         self.assertIn("process.env.SINGLE_FILE", (SKILL / "templates/slidev/vite.config.ts").read_text())

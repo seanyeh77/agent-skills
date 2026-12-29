@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """python3 test_new_deck.py: what new_deck.py creates, and the columns --check reads beside check_slides.py's."""
-import contextlib, importlib.util, io, json, re, shutil, subprocess, sys, tempfile, unittest
+import contextlib, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -156,8 +156,29 @@ class Site(unittest.TestCase):
         self.assertFalse((self.root / "scripts/check-motion.sh").exists())
         for word in (".gitignore", "package-lock.json"):
             self.assertIn(word, out)
-        for name in ("check_slides.py", "check_facts.py"):
+        self.assertIn("node scripts/downloads.mjs", flow)
+        for name in ("check_slides.py", "check_facts.py", "finish_deck.py"):
             self.assertEqual((self.root / "scripts" / name).read_bytes(), (SCRIPT.parent / name).read_bytes())
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_downloads_on_the_landing_page(self):
+        """With a stand-in for finish_deck.py: deck two offers nothing, deck one has a file whose name needs escapes."""
+        self.run_it("--site", str(self.root))
+        decks = json.loads((self.root / "site/slides.json").read_text())
+        decks[0]["downloads"], decks[1]["downloads"] = ["pdf"], []
+        (self.root / "site/slides.json").write_text(json.dumps(decks))
+        (self.root / "dist").mkdir()
+        page = '<head></head><a class="deck" href="one/">One</a><a class="deck" href="two/">Two</a>'
+        (self.root / "dist/index.html").write_text(page)
+        (self.root / "scripts/finish_deck.py").write_text(
+            "import json, sys, pathlib\nassert sys.argv[-2:] == ['--export', 'pdf'], sys.argv\nd = pathlib.Path(sys.argv[3]); d.mkdir(parents=True)\n"
+            "(d / 'index.json').write_text(json.dumps([{'file': 'a b.pdf', 'label': 'P<', 'size': 2100000}]))\n")
+        r = subprocess.run(["node", "scripts/downloads.mjs"], cwd=self.root, env={**os.environ, "PY": sys.executable}, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        made = (self.root / "dist/index.html").read_text()
+        self.assertIn('One</a><details class="files">', made)
+        self.assertIn('<a href="one/downloads/a%20b.pdf" download>P&lt;</a> <span>2.1 MB</span>', made)
+        self.assertTrue(made.endswith('</details><a class="deck" href="two/">Two</a>'))
 
     def test_motion_and_a_second_run(self):
         self.run_it("--site", str(self.root))

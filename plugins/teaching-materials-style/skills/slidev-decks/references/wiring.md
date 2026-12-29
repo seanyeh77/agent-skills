@@ -31,7 +31,7 @@
 
 ## Accent picker
 - Viewers choose the accent color in every deck, with the color dot at the right end of the Slidev nav bar. The default is 青 #027874 for the teaching theme and 藍 #2457d6 for the UI variant (`DEFAULT_ACCENT` in `accent.ts`, always one of its 8 swatches). When the deck has transitions, the popover also offers the page-transition choice, which the template does not have yet.
-- Build the picker from `templates/slidev/`: `custom-nav-controls.vue` goes in the deck root, `accent.ts` in `utils/`, and `setup/main.ts` calls `applyAccent(storedAccent(), true)` once. `new_deck.py` does this only when the deck has no `setup/main.*`; otherwise add the three by hand. The popover is styled for the teaching theme; restyle it when the deck uses the UI variant.
+- Build the picker from `templates/slidev/`: `custom-nav-controls.vue` goes in the deck root with `components/DeckDownloads.vue` and `components/SlideSearch.vue`, `accent.ts` in `utils/`, and `setup/main.ts` calls `applyAccent(storedAccent(), true)` once. `new_deck.py` does this only when the deck has no `setup/main.*`; otherwise add the three by hand. The popover is styled for the teaching theme; restyle it when the deck uses the UI variant.
 
 ## Slide search
 - Every new deck has it: `/` or the magnifier in the nav bar opens the contents: every slide of the deck by chapter, the current one marked. Typing a page number puts that slide first; other text finds slides by title, chapter and text in every deck of the directory. Enter or a click goes there. The page number in the footer of the Textbook look (`slide-top.vue`) opens it too. Leave it out only when the user asks.
