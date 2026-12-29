@@ -85,6 +85,49 @@ class Finish(unittest.TestCase):
         with mock.patch.dict(os.environ, PATH=f"{self.dir}:{os.environ['PATH']}"), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(fd.export(self.dir, "a", ["pdf"], self.dir, "/chrome"), 0)
 
+    def test_the_export_waits_for_the_requests_itself(self):
+        """With a stand-in for Playwright whose own "networkidle" never comes, as with several animations on a page"""
+        fake = self.dir / "node_modules" / "playwright-chromium"
+        fake.mkdir(parents=True)
+        (fake / "index.js").write_text("""
+const { EventEmitter } = require('node:events')
+class Page extends EventEmitter {
+  mainFrame() { return 'main' }
+  async goto(url, { waitUntil }) {
+    if (waitUntil === 'networkidle') await new Promise(() => {})
+    const r = main => ({ isNavigationRequest: () => main, frame: () => 'main', url: () => 'x.js' })
+    this.emit('request', r(false))          // lost in the reload that follows
+    const document = r(true)
+    this.emit('request', document)
+    this.emit('requestfinished', document)
+    const slow = r(false)
+    this.emit('request', slow)
+    if (url !== 'stuck') setTimeout(() => { this.ready = true; this.emit('requestfinished', slow) }, 300)
+  }
+  async waitForLoadState(s) { if (s === 'networkidle') await new Promise(() => {}); return s }
+}
+exports.chromium = { launch: async () => ({ newContext: async () => ({ newPage: async () => new Page() }) }) }
+""")
+        (self.dir / "settle.cjs").write_text(fd.SETTLE)
+        (self.dir / "use.cjs").write_text("""
+const { chromium } = require('playwright-chromium')
+setTimeout(() => { console.log('hangs'); process.exit(1) }, 8000).unref()
+const keep = setInterval(() => {}, 100)
+;(async () => {
+  const page = await (await (await chromium.launch()).newContext()).newPage()
+  const seen = [page.listenerCount('request')]
+  await page.goto('ok', { waitUntil: 'networkidle', timeout: 5000 }).catch(e => seen.push(e.name))
+  seen.push(page.ready)
+  await page.waitForLoadState('networkidle')
+  seen.push(await page.waitForLoadState('load'))
+  await page.goto('stuck', { waitUntil: 'networkidle', timeout: 1500 }).catch(e => seen.push(e.name))
+  console.log(seen.join(' '))
+  clearInterval(keep)
+})()
+""")
+        r = subprocess.run(["node", "--require", "./settle.cjs", "use.cjs"], cwd=self.dir, capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.stdout.strip(), "1 true load TimeoutError", r.stderr)
+
     def test_the_newest_headless_shell(self):
         """Chrome itself hangs on the tall page of slidev export"""
         for name in ("chromium_headless_shell-99/chrome-linux/headless_shell", "chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell",

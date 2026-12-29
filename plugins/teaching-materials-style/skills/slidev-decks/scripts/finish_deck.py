@@ -194,6 +194,51 @@ def headless_shell(chrome):
     return str(max(shells, key=lambda p: int(p.parts[-3].rsplit('-', 1)[1]))) if shells else chrome
 
 
+# slidev export waits for Playwright's "networkidle", which now and then never comes for a deck with animations in iframes
+# (5 of 6 exports of one with 5 on a page), although every request has finished. Loaded before Slidev, this waits
+# for the same thing itself: the page has loaded, no request is open and none started for a second.
+SETTLE = '''
+let chromium
+try { ({ chromium } = require('node:module').createRequire(process.cwd() + '/')('playwright-chromium')) } catch {}
+const launch = chromium?.launch
+if (launch) chromium.launch = async function (...args) {
+  const browser = await launch.apply(this, args), newContext = browser.newContext
+  browser.newContext = async function (...args) {
+    const context = await newContext.apply(this, args), newPage = context.newPage
+    context.newPage = async function () { return watch(await newPage.call(this)) }
+    return context
+  }
+  return browser
+}
+function watch(page) {
+  const open = new Set(), { goto, waitForLoadState } = page
+  let last = Date.now()
+  const ended = (r) => { open.delete(r); last = Date.now() }
+  page.on('request', (r) => {
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) open.clear() // a reload drops the others
+    open.add(r)
+    last = Date.now()
+  })
+  page.on('requestfinished', ended)
+  page.on('requestfailed', ended)
+  const settled = async (timeout = 30000) => {
+    for (const end = Date.now() + timeout; open.size || Date.now() - last < 1000;) {
+      if (Date.now() > end) throw Object.assign(new Error(`still loading: ${[...open].map(r => r.url()).slice(0, 5)}`), { name: 'TimeoutError' })
+      await new Promise(done => setTimeout(done, 50))
+    }
+  }
+  page.goto = async (url, options = {}) => {
+    if (options.waitUntil !== 'networkidle') return goto.call(page, url, options)
+    const response = await goto.call(page, url, { ...options, waitUntil: 'load' })
+    await settled(options.timeout)
+    return response
+  }
+  page.waitForLoadState = (state, options) => state === 'networkidle' ? settled(options?.timeout) : waitForLoadState.call(page, state, options)
+  return page
+}
+'''
+
+
 def export(root, deck, kinds, out, chrome):
     """Each kind through slidev export. Returns the number of those that failed."""
     if not chrome:      # the browser of this Playwright: the package in the slides directory needs none of its own
@@ -201,18 +246,20 @@ def export(root, deck, kinds, out, chrome):
         with sync_playwright() as p:
             chrome = p.chromium.executable_path
     chrome = headless_shell(chrome)
-    failed = 0
+    failed, settle = 0, tempfile.NamedTemporaryFile('w', prefix='finish-deck-', suffix='.cjs', encoding='utf-8')
+    settle.write(SETTLE)
+    settle.flush()
+    env = {**os.environ, 'NODE_OPTIONS': f"{os.environ.get('NODE_OPTIONS', '')} --require {json.dumps(settle.name)}".strip()}
     for kind in kinds:
         t0, (name, *options) = time.time(), EXPORTS[kind]
         path = out / (deck + name)
         path.parent.mkdir(exist_ok=True)
-        # The page loads in 3 to 10 seconds, but reloads itself while vite fills its cache, and then Slidev now and then
-        # waits for ever (6 of 112 exports). The next try works.
+        # The page loads in 3 to 10 seconds; one that did not, on a busy machine, is tried again.
         for timeout in ('60000', '120000', '120000'):
             r = subprocess.run(['npx', '--no-install', 'slidev', 'export', f'{deck}.md', *options, '--output', str(path),
                                 '--executable-path', chrome, '--timeout', timeout,
                                 '--wait', '300' if '--per-slide' in options else '1500'],     # for each slide, or once
-                               cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                               cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             if not (r.returncode and 'TimeoutError' in r.stdout):
                 break
         written = path.exists() and path.stat().st_mtime > t0 - 1
@@ -223,6 +270,7 @@ def export(root, deck, kinds, out, chrome):
             print(f'{path} ({kind}, {time.time() - t0:.0f} s)', flush=True)
             if 'editable' in kind:      # what Slidev left out, and the fonts that the reader needs
                 print('\n'.join(re.findall(r'(?m)^  (?=\S)(?!Slidev|theme|css engine|entry|✓|●).*(?:\n    .*)*', r.stdout)), flush=True)
+    settle.close()
     return failed
 
 
