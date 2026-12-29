@@ -143,6 +143,6 @@ description: "Use when building or changing software: before designing a feature
 
 ## 10. 交付
 
-- 部署、動到使用者正在跑的系統，先問；commit、合併、檢查過的推送不問。
+- 第一次部署、改主機設定先問；同環境再部署、commit、合併、檢查過的推送不問。
 - 第一版合併就請使用者試用，其他照開；試出的問題決定下一批。
 - 交付後在專案的 `docs/dev-flow-log.md` 表格加一列，欄位依序：日期、類型（產品／外掛修正）、外掛版本、牆鐘、沒人在寫（只剩指令或背景工作在跑）、誤擋、使用者等待、太晚發現的錯、重做；數字用 `scripts/session_stats.py`。
