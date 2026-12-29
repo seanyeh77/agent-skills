@@ -9,7 +9,6 @@
 
 ## Clicks inside a slide
 - `templates/slidev/` holds `utils/clicks.js`, `utils/phases.js`, `styles/motion.css`, `utils/copy.js` (the one copy button, `command-page.md`), the components `Stepper`, `Dg`, `RevealTable`, `Gantt`, `TerminalTyping`, `Note`, `Camera` and `ProcessStage`, and the layouts `compare` and `focus`. `new_deck.py` copies the ones a deck lacks and names the ones that differ. They depend on each other, so update them together.
-- `sample` on `Stepper`, `Dg`, `Gantt` or `ProcessStage` prints 「數字為舉例」 in the caption row.
 - `styles/motion.css` holds the transitions and the rule that hides every stacked text but the current one. `styles/index.css` imports it on its first line; its selectors start with `.slidev-layout`, so it still wins over the theme below it.
 - The Textbook look is in `templates/slidev/textbook/`: `styles/theme.css`, the other layouts (`cover`, `textbook`, `figure`, `section`, `quiz` and more), `slide-top.vue` (progress bar and footer), `Tile` for `bento`, `utils/split.js` and two setup files. `new_deck.py` copies it only into a directory with no `styles/index.*`; into an older deck copy what it names by hand. The components need the theme's rules for `.sd`, `.term`, `.cmp`, `.fc` and `.rt`. `theme.css` is mostly built CSS on two long lines: do not edit those, add rules at its end or in the deck's `styles/index.css`.
 - An older component that reads `useSlideContext().$clicks` jumps on the first click after a page change: replace it with `useClicks(key)`, the key unique to what the component shows.

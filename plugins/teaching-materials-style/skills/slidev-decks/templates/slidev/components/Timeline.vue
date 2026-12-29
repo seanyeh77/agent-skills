@@ -15,7 +15,6 @@ const props = defineProps({
   tick: { type: Number, default: 10 },
   unit: { type: String, default: 'minute' },
   captions: { type: Array, default: () => [] },
-  sample: Boolean,
 })
 const clk = useClicks('timeline:' + props.rows.map((r) => r.t).join('|'))
 const step = computed(() => Math.min(clk.value, props.rows.length - 1))
@@ -30,7 +29,7 @@ const wait = (i, v) => (step.value === i && !quick.value ? `${(RUN * v) / props.
 </script>
 
 <template>
-  <Stepper :steps="rows.length" :captions="captions" :width="W" :sample="sample">
+  <Stepper :steps="rows.length" :captions="captions" :width="W">
     <svg :data-busy="busy ? '' : null" :viewBox="`-4 -4 ${W + 8} ${H + 8}`" role="img" aria-label="When each job runs">
       <text x="0" y="34" class="m">{{ unit }}</text>
       <g v-for="v in upTo(0, tick)" :key="v">

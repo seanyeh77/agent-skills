@@ -43,7 +43,7 @@ Throughout, "audience" means whoever reads or watches: students, reviewers, team
 - Fill tables of results from the data files with a script (print every number from the JSON or CSV, then copy), not by retyping from memory or from another report.
 - When results on one slide or table come from different versions of a method, program or rule set, say which version each comes from on that slide (title or note), for example "P and S2 under rules /4, S1 under /5".
 - Commands, output and measured numbers shown in a document or slide come from an actual run, never invented: run the commands when possible, keep example output faithful to current versions, and keep the same object's IDs, sizes and names consistent everywhere it appears.
-- Invented numbers that could pass for measurements (times, sizes, rates) carry 「數字為舉例」 in the caption row, unless the user says the audience knows. Structure diagrams (no 「示意圖」 either) and plain labels do not.
+- Numbers made up for an example carry no label (no 「示意」, 「數字為舉例」), and no figure is titled 「示意圖」. Never present them as measured.
 <!-- /shared:every-output -->
 
 <!-- shared:titles -->
@@ -75,7 +75,7 @@ Design the argument before the look.
 - Two parts of one slide (two findings, a claim and its evidence) are stacked in one column, never left and right halves or side-by-side cards. Several cards, pain points or steps never sit in a row: use the `focus` layout, index on the left, the current item large on the right. Two views of one thing (graph and program) do stand side by side, and each click marks the same part in both (`SyncCode`).
 - No tinted or highlighted blocks for emphasis (strips, soft-fill boxes, marker-pen highlights): use order, size and weight, and separate groups with whitespace or a 1.5 px rule. Exception: the newest row of a table revealed by rows gets accent-soft across the whole row, its text stays ink (`RevealTable` or your own).
 - Describe a tool from its source at the release tag the results came from, and name the tag on the slide or in the script. For each input of a rule, say who supplies it (the tool, the user, a fixed constant).
-- Every computed number shows its formula on the figure, in the step it first appears. A formula gets one worked example before its general form, invented inputs marked as such, every value from a script.
+- Every computed number shows its formula on the figure, in the step it first appears. A formula gets one worked example before its general form, every value from a script.
 - When the user calls a slide bad, show two to four versions that differ in structure or reasoning, not decoration, as stills on one page, and push nothing until the user picks.
 
 ## Slides
