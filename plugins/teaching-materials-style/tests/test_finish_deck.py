@@ -69,11 +69,21 @@ class Finish(unittest.TestCase):
             self.assertEqual(fd.export(self.dir, "a", ["pdf-clicks", "md", "pptx"], out, "/chrome"), 1)
         calls = (self.dir / "calls").read_text().splitlines()
         self.assertTrue((out / "a-clicks.pdf").exists() and (out / "a-md" / "slides.md").exists())
+        self.assertEqual(len(calls), 3)
         self.assertIn("--with-clicks=true", calls[0])
         self.assertIn("export pptx failed", said.getvalue())
         self.assertIn("it broke", said.getvalue())
         for name, (_, *options) in fd.EXPORTS.items():      # a tall page of all slides gives blank pictures
             self.assertEqual("--per-slide" in options, name in ("png", "pptx", "md"), name)
+
+    def test_a_timeout_is_tried_again(self):
+        """The first call waits for ever; any other error is final (test_export_calls_slidev)."""
+        npx = self.dir / "npx"
+        npx.write_text(f"#!{sys.executable}\nimport sys, pathlib\na, n = sys.argv, pathlib.Path({str(self.dir / 'n')!r})\n"
+                       "if not n.exists(): n.touch(); sys.exit(\"name: 'TimeoutError'\")\npathlib.Path(a[a.index('--output') + 1]).write_text('x')\n")
+        npx.chmod(0o755)
+        with mock.patch.dict(os.environ, PATH=f"{self.dir}:{os.environ['PATH']}"), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(fd.export(self.dir, "a", ["pdf"], self.dir, "/chrome"), 0)
 
     def test_the_newest_headless_shell(self):
         """Chrome itself hangs on the tall page of slidev export"""

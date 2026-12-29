@@ -206,10 +206,15 @@ def export(root, deck, kinds, out, chrome):
         t0, (name, *options) = time.time(), EXPORTS[kind]
         path = out / (deck + name)
         path.parent.mkdir(exist_ok=True)
-        r = subprocess.run(['npx', '--no-install', 'slidev', 'export', f'{deck}.md', *options, '--output', str(path),
-                            '--executable-path', chrome, '--timeout', '120000',
-                            '--wait', '300' if '--per-slide' in options else '1500'],     # for each slide, or once
-                           cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        # The page loads in 3 to 10 seconds, but reloads itself while vite fills its cache, and then Slidev now and then
+        # waits for ever (6 of 112 exports). The next try works.
+        for timeout in ('60000', '120000', '120000'):
+            r = subprocess.run(['npx', '--no-install', 'slidev', 'export', f'{deck}.md', *options, '--output', str(path),
+                                '--executable-path', chrome, '--timeout', timeout,
+                                '--wait', '300' if '--per-slide' in options else '1500'],     # for each slide, or once
+                               cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            if not (r.returncode and 'TimeoutError' in r.stdout):
+                break
         written = path.exists() and path.stat().st_mtime > t0 - 1
         if r.returncode or not written:
             failed += 1
