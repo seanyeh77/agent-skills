@@ -49,7 +49,7 @@
     {
       "name": "course-coach",
       "source": "./plugins/course-coach",
-      "description": "SeanYeh 的課程學習流程：拆單元、診斷、補缺口、練習、模擬考和評分，紀錄存在本機檔案"
+      "description": "SeanYeh 的課程學習流程：拆單元、診斷、補缺口、練習、模擬考和評分，只在本機記每個單元目前的狀態"
     },
     {
       "name": "all",

@@ -34,12 +34,11 @@ class Study(unittest.TestCase):
         self.assertIn("Learning  High  Explain  fork  due 2027-01-04", self.log("u1", 3, "2027-01-01", "diagnosis"))
         self.assertIn("due 2027-01-02", self.log("u2", 3, "2027-01-01", "diagnosis", level="Recall"))       # below the target level
         self.assertIn("u3  Gap", self.log("u3", 1, "2027-01-01", "diagnosis"))
-        self.assertIn("never counted", self.run_it("log", "os", given=[{"unit": "u1", "score": 3, "kind": "diagnosis", "counted": "yes"}], code=1))
 
-    def test_an_opening_question_that_is_not_counted(self):
-        self.run_it("gap", "os", "u1", today="2027-01-01")
-        self.assertIn("u1  Gap", self.log("u1", 0, "2027-01-02", "gap", counted="no"))
-        self.assertIn("u1  Learning", self.log("u1", 2, "2027-01-02", "gap"))
+    def test_gap(self):
+        self.assertIn("u1  Gap", self.run_it("gap", "os", "u1", today="2027-01-01"))
+        self.assertIn("u1  Learning", self.log("u1", 2, "2027-01-02"))
+        self.assertIn("not untested: u1", self.run_it("gap", "os", "u1", code=1))       # it would throw the progress away
 
     def test_due_before_the_exam(self):
         (self.root / "os/assessments.csv").write_text("name,date,mode,weight,scope\nmidterm,2027-01-12,Handwritten Recall,30,1\npast,2027-01-05,Report,5,*\n")
@@ -52,25 +51,32 @@ class Study(unittest.TestCase):
         self.assertNotIn("WEAK", self.log("u1", 2, "2027-01-04"))
 
     def test_next(self):
-        self.log("u2", 3, "2027-01-01"); self.log("u1", 3, "2027-01-09", question="What does fork return?", feedback="Too Easy")
+        self.log("u2", 3, "2027-01-01"); self.log("u1", 3, "2027-01-09", note="mixed up parent and child")
         out = self.run_it("next", "os")
         self.assertLess(out.index("u2"), out.index("u1"))       # due comes first, although u1 matters more
-        self.assertIn("What does fork return?  feedback: Too Easy", out)
+        self.assertIn("note: mixed up parent and child", out)
         self.assertNotIn("u3", out)                             # untested units are never practised
 
     def test_a_wrong_row_adds_nothing(self):
-        before = (self.root / "os/attempts.csv").read_bytes()
+        before = (self.root / "os/progress.csv").read_bytes()
         said = self.run_it("log", "os", given=[{"unit": "u1", "score": 3, "kind": "practice"}, {"unit": "u9", "score": 5, "kind": "practice"}], code=1)
         self.assertIn("no unit 'u9'", said); self.assertIn("score '5'", said)
-        self.assertEqual((self.root / "os/attempts.csv").read_bytes(), before)
-        self.assertIn("no column scroe", self.run_it("log", "os", given=[{"unit": "u1", "scroe": 3}], code=1))
+        self.assertEqual((self.root / "os/progress.csv").read_bytes(), before)
+        self.assertIn("a result has no scroe", self.run_it("log", "os", given=[{"unit": "u1", "scroe": 3}], code=1))
         self.assertIn("not a course name", self.run_it("new", "../x", code=1))
 
-    def test_text_survives(self):
-        text = 'line 1, "quoted"\nline 2；中文'
-        self.log("u1", 2, "2027-01-01", question=text)
-        with (self.root / "os/attempts.csv").open(newline="", encoding="utf-8") as f:
-            self.assertEqual(next(csv.DictReader(f))["question"], text)
+    def test_no_history(self):
+        """one row for each unit, whatever happened before, and a note that goes away"""
+        for n, score in enumerate((1, 0, 2, 3), 1):
+            self.log("u1", score, f"2027-01-0{n}", note=f'note {n}, "中文"\nline 2')
+        text = (self.root / "os/progress.csv").read_text(encoding="utf-8")
+        self.assertEqual(text.count("\n"), 2, text)
+        self.assertIn('note 4, ""中文"" line 2', text)
+        self.log("u1", 3, "2027-01-05")
+        self.assertNotIn("note 4", (self.root / "os/progress.csv").read_text(encoding="utf-8"))
+        self.assertEqual({p.name for p in (self.root / "os").iterdir()}, {"course.md", "units.csv", "assessments.csv", "progress.csv"})
+        self.assertIn("the limit is 120", self.run_it("log", "os", given=[{"unit": "u1", "score": 3, "note": "x" * 121}], code=1))
+        self.assertIn("already has a result of 2027-01-05", self.run_it("log", "os", given=[{"unit": "u1", "score": 3, "date": "2027-01-04"}], code=1))
 
     def test_new_keeps_what_is_there(self):
         self.log("u1", 2, "2027-01-01")

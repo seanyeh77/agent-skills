@@ -1,13 +1,15 @@
 ---
 name: course-coach
-description: "SeanYeh's study loop for a course, with its records in local files: add a course (加入課程), split chapters into units, diagnose (診斷), write gap material, practise (給我一份練習), prepare for or mock an exam (準備考試、模擬考), grade, record what an exam asked, show progress (進度、弱點). Replaces the older study-coach, which kept its records in Notion: when both are installed, use this one and write nothing to Notion. For understanding one concept in conversation use guided-learning."
+description: "SeanYeh's study loop for a course, with its records in local files: add a course (加入課程), split chapters into units, diagnose (診斷), close gaps, practise (給我一份練習), prepare for or mock an exam (準備考試、模擬考), grade, record what an exam asked, show progress (進度、弱點). Replaces the older study-coach, which kept its records in Notion: when both are installed, use this one and write nothing to Notion. For understanding one concept in conversation use guided-learning."
 ---
 
 # 課程學習
 
-AI 定題目規格、診斷、只替不會的單元寫教材、出題、評分、記錄；答案一律由使用者自己作答。回覆用繁體中文，術語保留英文。
+AI 定題目規格、診斷、教不會的單元、出題、評分；答案一律由使用者自己作答。回覆用繁體中文，術語保留英文。
 
 ## 紀錄
+
+使用者不要永久紀錄：只留安排下一次練習需要的。題目、答案、評語和作答歷史留在對話裡，不寫進檔案。
 
 放在 `~/study/<課程>/`（`STUDY_DIR` 可以改位置），不放進公開的 repo：
 
@@ -16,20 +18,21 @@ AI 定題目規格、診斷、只替不會的單元寫教材、出題、評分�
 | `course.md` | 教材、每種評量怎麼進行、考試證據（考古題的題型和主題）、備註 |
 | `units.csv` | 單元規格：id、章、名稱、目標、目標層級、優先度、評量方式、教材頁碼 |
 | `assessments.csv` | 評量：日期、方式、占比、範圍（單元 id 或章，用 `;` 分開，`*` 是全部） |
-| `attempts.csv` | 每一題的作答紀錄 |
-| `material/<章>.md` | 補缺口的教材 |
+| `progress.csv` | 每個單元一列目前狀態，每次評分後覆蓋 |
 
-`course.md`、`units.csv`、`assessments.csv` 直接編輯，改完跑 `check`。作答紀錄用這個資料夾裡的 `scripts/study.py` 寫入；狀態、間隔、到期日和弱點由它從作答紀錄算出，不自己算，也不另外記：
+`course.md`、`units.csv`、`assessments.csv` 直接編輯，改完跑 `check`。結果用這個資料夾裡的 `scripts/study.py` 寫入；狀態、間隔、到期日和弱點由它算，不自己算。評錯時直接改 `progress.csv` 那一列：
 
 ```bash
 python3 scripts/study.py new COURSE               # 建立課程資料夾
-python3 scripts/study.py log COURSE < rows.json   # 記錄作答，一題一筆
+python3 scripts/study.py log COURSE < rows.json   # 記下結果，一個單元一筆
 python3 scripts/study.py gap COURSE UNIT...       # 沒診斷到、當成不會的單元
-python3 scripts/study.py next COURSE -n 3         # 現在該練的單元和上次的題目
+python3 scripts/study.py next COURSE -n 3         # 現在該練的單元和它的備註
 python3 scripts/study.py status [COURSE]          # 進度
 ```
 
-一筆：`{"unit": "3-2", "kind": "practice", "mode": "Oral QA", "score": 2, "hints": 1, "minutes": 4, "question": "完整題目", "mistakes": "…"}`。`kind` 是 `diagnosis`、`gap`、`practice`、`mock`。讀教材前的開場題得 0 或 1 分時加 `"counted": "no"`。
+一筆：`{"unit": "3-2", "score": 2, "note": "parent 和 child 的回傳值會弄反"}`。診斷加 `"kind": "diagnosis"`。`note` 是一行、120 字內，寫下次要注意的弱點，或題目太簡單、太難、不像考試；沒有就不寫，舊的會清掉。
+
+課程的最後一次評量過後，告訴使用者這門課的資料夾可以刪了，他說刪才刪。
 
 不能存取本機檔案時（例如 claude.ai 聊天），請使用者上傳課程資料夾的檔案，結束時交回更新後的檔案。
 
@@ -69,16 +72,16 @@ python3 scripts/study.py status [COURSE]          # 進度
 
 **診斷**：每章 1 到 2 題，每小題對應一個單元，一定包含 High 的單元。題目要短；Build 的單元用讀程式或補關鍵行。使用者說這章很熟，仍要答對才算。看得出其餘各章都沒讀過時就停，剩下的標成 `gap`。
 
-**補缺口**：先讀再測，不用問題開場。每章一份 `material/<章>.md`：總覽、單元表（目標、優先度、頁碼）、必要名詞，接著每個單元一節，依優先度排列：3 到 5 個附頁碼的重點、有幫助時一張圖（先給使用者看過）、一題考試形式的檢查題。答案不寫在教材裡。給使用者前對照教材驗證。看不懂哪一點，只解釋那一點，照 `guided-learning` 的方式。檢查題的作答用 `gap` 記錄。
+**補缺口**：在對話裡教，照 `guided-learning` 的方式，一次一個概念，重點附教材頁碼。教完一個單元出一題考試形式的檢查題，評分後記下結果。使用者要教材檔時才寫。
 
-**練習**：用 `next` 選單元。題目依目標、層級、評量方式和考試證據來出，數字和情境跟上次的題目不同，並參考上次的回饋。評分後依類型說明錯誤（概念、API 用法、錯誤處理、邊界、語法），再給參考答案並記錄。最後一行列出練了哪些、幾分、哪天再練。
+**練習**：用 `next` 選單元。題目依目標、層級、評量方式和考試證據來出，並針對備註裡的弱點。評分後依類型說明錯誤（概念、API 用法、錯誤處理、邊界、語法），再給參考答案並記下結果。最後一行列出練了哪些、幾分、哪天再練。
 
-**模擬考**：方式、時限和限制跟真的一樣，主要出範圍內的弱點和低分的 High 單元。逐題給分，記成 `mock`，列出要回頭看的單元。
+**模擬考**：方式、時限和限制跟真的一樣，主要出範圍內的弱點和低分的 High 單元。逐題給分並記下結果，列出要回頭看的單元。
 
 **考後校正**：問實際考了什麼、結果如何，寫進 `course.md` 的考試證據，再依此調整目標、層級和優先度。
 
-**題目回饋**寫進 `feedback`：太簡單或太難，只調整下一題；不像考試，重新對照考試證據；題意不清，重出，那次用 `"counted": "no"` 記錄。
+題意不清的題目重出，那次不記。
 
 ## 從 Notion 搬過來
 
-使用者提供 Notion 匯出的 CSV 時，把單元、評量和作答改成上面的欄位，用 `check` 檢查，再比對筆數和幾個單元的狀態。不自己連到 Notion 讀寫。
+使用者提供 Notion 匯出的 CSV 時，只搬單元、評量和每個單元目前的狀態，用 `check` 檢查並比對筆數；作答歷史不搬。不自己連到 Notion 讀寫。
