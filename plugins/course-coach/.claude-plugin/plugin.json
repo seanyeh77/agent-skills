@@ -1,0 +1,9 @@
+{
+  "name": "course-coach",
+  "description": "SeanYeh 的課程學習流程：拆單元、診斷、補缺口、練習、模擬考和評分，紀錄存在本機檔案",
+  "version": "1.0.0",
+  "author": {
+    "name": "Hsiu-An Yeh",
+    "url": "https://github.com/seanyeh77"
+  }
+}

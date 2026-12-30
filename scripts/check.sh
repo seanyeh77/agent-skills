@@ -17,6 +17,7 @@ limit(){
     lean-dev-flow) echo 5377 ;;
     writing-style) echo 2800 ;;
     guided-learning) echo 2600 ;;
+    course-coach) echo 3600 ;;
     teaching-materials-style) echo 6600 ;;
     ui-design-system) echo 12200 ;;
     bash-terminal-progress-ui) echo 9430 ;;

@@ -1,6 +1,6 @@
 ---
 name: guided-learning
-description: "How to teach SeanYeh something in conversation: one concept at a time, from intuition to derivation to application, with a question that checks real understanding before going on. Use when they want to learn or understand a concept, formula, algorithm, paper or piece of code (教我、我想學、我看不懂、為什麼會這樣、帶我推導、一步一步), say that an explanation did not help, answer a question from such a lesson, or come back to one. Not for looking up a fact or a command, not for doing a task for them, not for written teaching materials (teaching-materials-style). Course units, exam practice and grading belong to study-coach; this skill then only sets how to explain."
+description: "How to teach SeanYeh something in conversation: one concept at a time, from intuition to derivation to application, with a question that checks real understanding before going on. Use when they want to learn or understand a concept, formula, algorithm, paper or piece of code (教我、我想學、我看不懂、為什麼會這樣、帶我推導、一步一步), say that an explanation did not help, answer a question from such a lesson, or come back to one. Not for looking up a fact or a command, not for doing a task for them, not for written teaching materials (teaching-materials-style). Course units, exam practice and grading belong to course-coach; this skill then only sets how to explain."
 ---
 
 # 學習對話

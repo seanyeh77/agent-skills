@@ -1,7 +1,7 @@
 {
   "name": "all",
   "description": "一次裝好這個 marketplace 的所有 plugin；打開自動更新後，每次傳訊息時在背景檢查並更新，開著的 session 也會知道有新版；之後新增的 plugin 會一起裝上。/tmp 放在記憶體裡的 Linux 主機，會把 Claude Code 的暫存檔改放硬碟，並刪掉 7 天沒用的",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "author": {
     "name": "Hsiu-An Yeh",
     "url": "https://github.com/seanyeh77"
@@ -14,6 +14,7 @@
     "ui-design-system",
     "lean-dev-flow",
     "notify-when-needed",
-    "guided-learning"
+    "guided-learning",
+    "course-coach"
   ]
 }
