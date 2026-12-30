@@ -42,6 +42,11 @@
       "description": "通知（桌面與手機）只在需要使用者時發：真的做完、或要他回答才能繼續"
     },
     {
+      "name": "guided-learning",
+      "source": "./plugins/guided-learning",
+      "description": "SeanYeh 的學習對話方式：從直覺到推導再到應用，一次一個概念，用提問確認真的理解"
+    },
+    {
       "name": "all",
       "source": "./plugins/all",
       "description": "一次裝好這個 marketplace 的所有 plugin；打開自動更新後，每次傳訊息時在背景檢查並更新，開著的 session 也會知道有新版；之後新增的 plugin 會一起裝上"
