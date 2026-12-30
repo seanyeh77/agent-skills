@@ -1,6 +1,6 @@
 ---
 name: teaching-materials-style
-description: "SeanYeh's house style for documents, notes and diagrams: use for Notion pages, technical docs, handouts, written reports and teaching notes (文件、筆記、講義), and for diagrams in any tool (架構圖、流程圖). Not for slides or animations: use slidev-decks, pptx-decks or motion-canvas."
+description: "SeanYeh's house style for documents, notes and diagrams: use for Markdown documents, technical docs, handouts, written reports and teaching notes (文件、筆記、講義), and for diagrams in any tool (架構圖、流程圖). Not for slides or animations: use slidev-decks, pptx-decks or motion-canvas."
 ---
 
 # Documents, notes and diagrams
@@ -9,30 +9,32 @@ For slides or animations, load the matching skill instead of this one: `slidev-d
 
 ## Documents and notes
 
+Write Markdown files unless another format is asked for, never Notion pages. Colours below apply only where the format has them (HTML, Word).
+
 ### Structure
-- Gray table of contents at the top.
-- H1 headings: English, bold, with a divider below each one.
+- Table of contents at the top.
+- H1 headings: English, bold, a divider below each.
 - Start with an Overview section, end with a Reference section.
-- H2 headings: green background. H3 headings: orange text, throughout the whole doc.
-- Near the top, a Background section of term definitions, grouped by theme, one H3 per term, with a line saying readers who already know it can skip ahead. Define every term before the section that relies on it.
+- H2 headings: green background. H3 headings: orange text.
+- Near the top, a Background section of term definitions, grouped by theme, one H3 per term, with a line saying who can skip it. Define every term before the section that relies on it.
 
 ### Body text
 - Never bold body text; only H1 headings are bold.
-- Chinese prose, technical terms kept in English. Prefer the common English term over an invented or obscure Chinese coinage; define it once at first use (for example keep "burst").
+- Chinese prose, technical terms kept in English. Prefer the common English term ("burst") over an obscure Chinese coinage; define it at first use.
 - Before each command, one sentence saying what it does, then the code block, then its Output.
-- Long output goes in a toggle labelled "Example:".
-- Config changes are shown as Before / After columns.
+- Long output goes in a toggle labelled "Example:" (`<details>` in Markdown).
+- Config changes are shown as Before / After columns, in Markdown as a `diff` block.
 - Every number carries its unit, in prose, code blocks and tables; in tables the unit goes in the column header (分, req/s, ms, 個, 筆).
 - Write for a reader with no background in the topic.
 
 ### Callouts
-- Notion icons, never emoji. Label text is not bold.
+- In Markdown `> [!NOTE]`, `> [!TIP]`, `> [!WARNING]`; an example is a quote starting with "Example:". Elsewhere line icons, never emoji. Label text is not bold.
 - NOTE: blue background, report icon. TIP: green background, light-bulb icon. EXAMPLE: gray background, arrow icon. WARNING: yellow background, warning icon.
 - Add a callout explaining any harder technical term (for example daemon).
 
 ### Links and scope
-- Link related notes as further reading with blue-background page mentions.
-- Split a topic into a separate doc only when it is long enough to pull the material away from its main focus (for example NIS), then link to it.
+- Link related notes as further reading.
+- Split a topic into a separate doc only when it is long enough to distract from the main focus, then link to it.
 - The doc reads standalone: no references that only make sense from the conversation it came from ("this round", the date of the work session), and no citations the reader cannot see (section numbers of another report); state the content instead ("the earlier conclusion was…").
 
 ### Diagrams in docs
