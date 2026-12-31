@@ -13,6 +13,7 @@ Afterwards typing must be shown, line by line, the cursor visible, and nothing t
 Down presses that key many times: the terminal must never be in line mode without echo, as at a password question. After Ctrl+Z and fg the menu must be drawn again and take
 an arrow key; a program that ignores Ctrl+Z in its menu is right too. dash, because it repairs nothing itself: bash hides
 half of these mistakes. COMMAND really runs, once for each way: use a dry run or a HOME of its own.
+What does not come within 20 seconds (--wait) counts as not coming.
 At 40, 60 and 120 columns and 12 rows no line may wrap, and drawing again may not leave a second copy of TEXT.
 --copy compares the template inside FILE with the current one: a copy does not get later fixes by itself.
 Exit code 1 when something is wrong, 2 when it could not be checked."""
@@ -21,6 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 PROMPT = "$ "
+WAIT = 20   # seconds for a text to appear; --wait
 # A program of its own and no preexec_fn: Python code between fork and exec can wait for ever when other threads run.
 SHELL = """import fcntl, os, signal, termios
 for name in ("SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM", "SIGTSTP", "SIGTTIN", "SIGTTOU", "SIGPIPE", "SIGXFSZ"):   # nohup, jobs and Python itself hand on ignored ones
@@ -53,8 +55,8 @@ class Session:
             except OSError:   # nothing has this terminal open any more
                 self.over = True
 
-    def until(self, text, seconds=20):
-        end = time.monotonic() + seconds
+    def until(self, text, seconds=None):
+        end = time.monotonic() + (WAIT if seconds is None else seconds)
         while text not in self.plain():
             if self.over or time.monotonic() > end:
                 return False
@@ -300,14 +302,17 @@ def leave(command, text, how, cols, rows):
 
 
 def main():
+    global WAIT
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--text", help="text that the menu draws each time, such as its title")
     p.add_argument("--running", action="store_true", help="TEXT is a step that runs, not a menu")
     p.add_argument("--cols", type=int, default=80)
     p.add_argument("--rows", type=int, default=24)
+    p.add_argument("--wait", type=float, default=WAIT, metavar="SECONDS", help="how long a text may take to appear (default: 20)")
     p.add_argument("--copy", nargs="+", metavar="FILE", help="only compare the template inside FILE with the current one")
     p.add_argument("command", nargs="*")
     a = p.parse_args()
+    WAIT = a.wait
     if a.copy:
         notes = [copied(f) for f in a.copy]
         for file, note in zip(a.copy, notes):

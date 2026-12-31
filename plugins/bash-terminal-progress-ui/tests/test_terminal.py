@@ -133,13 +133,13 @@ class Terminal(unittest.TestCase):
             "py: nothing is restored before it stops": (self.command("ui.py", ("        def pause(*_):\n            off()\n", "        def pause(*_):\n")), ["Ctrl+Z", "bg,"]),
         }
         with ThreadPoolExecutor(2) as pool:
-            for name, (code, out) in zip(broken, pool.map(lambda c: self.check(c[0]), broken.values())):
+            for name, (code, out) in zip(broken, pool.map(lambda c: self.check(c[0], options=["--wait", "8"]), broken.values())):
                 self.assertEqual(code, 1, name + "\n" + out)
                 bad = [line.split()[0] for line in out.splitlines() if not line.endswith(" ok") and ": template " not in line]
                 self.assertEqual(bad, broken[name][1], out)
 
     def test_reading_in_the_background_is_noticed(self):
-        code, out = self.check(self.command("ui.py", ("            if not self._foreground() and os.isatty(fd):   #", "            if False:   #"), ("[0] and (self._foreground() or not os.isatty(fd))", "[0]")))
+        code, out = self.check(self.command("ui.py", ("            if not self._foreground() and os.isatty(fd):   #", "            if False:   #"), ("[0] and (self._foreground() or not os.isatty(fd))", "[0]")), options=["--wait", "8"])
         self.assertEqual(code, 1, out)
         self.assertRegex(out, "bg, fg +after fg")
 
@@ -154,7 +154,7 @@ class Terminal(unittest.TestCase):
         self.assertRegex(out, r"SIGTERM +typing is not shown")
 
     def test_text_that_never_appears_is_no_pass(self):
-        self.assertEqual(self.check(["true"])[0], 2)
+        self.assertEqual(self.check(["true"], options=["--wait", "1"])[0], 2)
 
     def test_the_whole_demo(self):
         for name in RUN:
@@ -230,7 +230,7 @@ class Terminal(unittest.TestCase):
 
     def test_steps_with_similar_names_are_no_copies(self):
         body = "run 'Install packages of Node' sleep 1.5\nrun 'Install packages of Ruby' sleep 47.4\n"
-        code, out = self.check(self.program("ui.sh", body), text="Install packages of Node", options=["--running"])
+        code, out = self.check(self.program("ui.sh", body), text="Install packages of Node", options=["--running", "--wait", "8"])
         self.assertRegex(out, "40 cols +ok")
 
     def test_a_bad_layout_is_noticed(self):
@@ -689,7 +689,7 @@ except ui.Quit: print('LEFT', ascii(a), 'END')
     def test_the_form_passes(self):
         shutil.copy(SKILL / "templates/form.py", self.tmp / "form.py")
         shutil.copy(SKILL / "templates/ui.py", self.tmp / "ui.py")
-        code, out = self.check(["env", f"HOME={self.tmp}", "XDG_STATE_HOME=", sys.executable, str(self.tmp / "form.py")], text="New server")
+        code, out = self.check(["env", f"HOME={self.tmp}", "XDG_STATE_HOME=", sys.executable, str(self.tmp / "form.py")], text="New server", options=["--wait", "8"])
         self.assertRegex(out, r"(?m)^q +the program did not end")   # q is a letter there
         self.assertEqual([line for line in out.splitlines() if not line.startswith(("q ", "ui.py", "form.py")) and not line.endswith(" ok")], [], out)
 
@@ -806,7 +806,7 @@ def load_tests(loader, tests, pattern):
                 test.run(own)
                 return own
             cases = [t for suite in self for t in suite]
-            with ThreadPoolExecutor(6) as pool:
+            with ThreadPoolExecutor(10) as pool:
                 for test, own in zip(cases, pool.map(one, cases)):
                     result.startTest(test)
                     for kind in ("errors", "failures"):
