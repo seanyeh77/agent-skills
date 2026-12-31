@@ -36,7 +36,7 @@ A task counts as done when the answer is right, every step comes from a slide, a
 
 ## The transcript test and the reviews
 
-Before the user gets the deck, and whenever a review is asked for. Three roles, in parallel, each a new agent:
+Before the user gets the deck, and whenever a review is asked for. Three roles, in parallel, each a new agent, with the screenshots of every click (`--shots`), not only the last one: the note changes with each click.
 
 | Role | Gets | Does |
 |---|---|---|
@@ -45,7 +45,7 @@ Before the user gets the deck, and whenever a review is asked for. Three roles, 
 | Coach | screenshots only | writes what the presenter would say on every slide, with the time it takes |
 
 - The coach's text is a test, not a deliverable. A slide for which it cannot be written, or only by guessing, has a gap.
-- Write down first what counts as a big problem: a listener would draw a wrong conclusion, or could not follow the argument. Give this to every reviewer, and the structure the user chose, so that nobody advises to undo it.
+- Write down first what counts as a big problem: a listener would draw a wrong conclusion or could not follow the argument; a number is wrong or two slides contradict each other; a question the audience is likely to ask has no answer on the slides or in the NOTES. Give this to every reviewer, and the structure the user chose, so that nobody advises to undo it.
 - Check each finding yourself. List the confirmed ones by severity, the rejected ones with the reason.
 - After the corrections: a new round with new agents, who hear nothing of the last one. Stop when a round finds no big problem.
 - Only when the user asked for a talk script: once the slides are final, bring it in line again, comparing titles and click counts with a script.

@@ -50,6 +50,10 @@ ANIM_HEADER = 'animated'  # the OUTLINE column whose header contains this word
 CHANGES = {'出現': 'appear', '標示': 'mark', '移動': 'move', '成長': 'grow', '數值': 'value', '輸入': 'type'}
 MOVING = {'移動', '成長', '數值', '輸入'}
 PROCESS = ('跟著的例子', '哪次執行', '什麼變成什麼')  # in the headers of the three columns for a process
+# with --report: three more columns, for the slides that show results
+REPORT = {'和預設不同的條件': '執行腳本的環境變數與旗標中會改變解讀的，沒有就寫「無」', '和什麼比': '基準、最簡單的答法',
+          '原因是量過、推論或沒有查過': '寫這三種之一與依據，沒有講原因就寫「無」'}
+CAUSES = ('量過', '推論', '沒有查過', '無')
 SITE = HERE.parent / 'templates' / 'site'
 TEXTBOOK = TEMPLATES / 'textbook'  # the look: laid out like the deck directory
 
@@ -150,8 +154,11 @@ def brief_md(title, name):
 """
 
 
-def outline_md(title, name):
+def outline_md(title, name, report=False):
     check = f'uv run --no-project python scripts/new_deck.py --check OUTLINE-{name}.md'
+    more = REPORT if report else {}
+    heads = ''.join(f' {name} |' for name in more)
+    asks = ''.join(f'- 「{name}」：{what}。有結果的頁必填。\n' for name, what in more.items())
     return f"""# {title}：大綱
 
 使用方式：
@@ -167,7 +174,7 @@ def outline_md(title, name):
 - 「首次出現的名詞」寫這張第一次用到的名詞與全名。`BRIEF-{name}.md` 第 2 節表裡的每個名詞都要在某一列出現，而且出現在第一次使用它的那張。
 - 「版型與元件」先寫版型（figure、textbook、compare、focus……），再寫沿用的元件名稱，或寫「新」。
 - 「資料來源」寫數字所在的檔案路徑，沒有實測數字的寫「舉例」（只寫在這裡，投影片上不標）。
-- 檢查（`scripts/` 在 slidev-decks skill 的目錄裡）：`{check}`
+{asks}- 檢查（`scripts/` 在 slidev-decks skill 的目錄裡）：`{check}`
 
 ## 主題與任務
 
@@ -177,10 +184,10 @@ def outline_md(title, name):
 
 ## 投影片
 
-| # | 標題 | 聽眾此時的問題 | 首次出現的名詞（全名） | 動畫（animated / static: 理由） | 變化（出現／標示／移動／成長／數值／輸入） | 步數（clicks） | 多步驟分析 | 版型與元件 | 資料來源 | 過程：跟著的例子 | 過程：資料來源（哪次執行） | 過程：每一步什麼變成什麼 |
-| --- | --- | --- | --- | --- | --- | ---: | --- | --- | --- | --- | --- | --- |
-| 1 | {title} | 這份簡報要回答什麼？ |  | static: 封面 |  | 0 |  | cover |  |  |  |  |
-| 2 |  |  |  |  |  |  |  |  |  |  |  |  |
+| # | 標題 | 聽眾此時的問題 | 首次出現的名詞（全名） | 動畫（animated / static: 理由） | 變化（出現／標示／移動／成長／數值／輸入） | 步數（clicks） | 多步驟分析 | 版型與元件 | 資料來源 | 過程：跟著的例子 | 過程：資料來源（哪次執行） | 過程：每一步什麼變成什麼 |{heads}
+| --- | --- | --- | --- | --- | --- | ---: | --- | --- | --- | --- | --- | --- |{' --- |' * len(more)}
+| 1 | {title} | 這份簡報要回答什麼？ |  | static: 封面 |  | 0 |  | cover |  |  |  |  |{'  |' * len(more)}
+| 2 |  |  |  |  |  |  |  |  |  |  |  |  |{'  |' * len(more)}
 """
 
 
@@ -390,7 +397,6 @@ def add_site(root: Path, title):
     for n in notices:
         print('注意：' + n)
     print(f'先讀 {REFERENCES / "publish.md"}：建置、檢查與部署')
-    print(f'報告實驗或評估結果時，寫 OUTLINE 前先讀 {REFERENCES / "research-report.md"}：實驗條件、數字與標題')
     print('\n下一步：在 site/slides.json 填每份簡報的 description，執行 bash scripts/check-all.sh 與 node scripts/build-all.mjs；'
           '在 GitHub 的 Settings > Pages 把 Source 設為 GitHub Actions。')
 
@@ -412,6 +418,16 @@ def ledger_problems(path: Path, need):
     return [f'{facts.name}：{p}' for p in problems] + [
         f'{facts.name} 沒有過程頁 {n} {t}' + (f'（清單寫的標題是「{title[n]}」）' if n in title else '')
         for n, t in sorted(need.items()) if check_facts.norm(title.get(n, '')) != check_facts.norm(t) or n not in title]
+
+
+def report_problems(label, header, cells):
+    """The columns of --report that a row with results leaves empty. An OUTLINE without them: nothing."""
+    got = {name: cells[j] if j < len(cells) else '' for name in REPORT for j, c in enumerate(header) if name in c}
+    empty = [name for name, text in got.items() if not text]
+    if empty:
+        return [f'{label}：有結果的頁沒有寫「{"」「".join(empty)}」']
+    cause = got.get(list(REPORT)[2], '無')
+    return [] if cause.startswith(CAUSES) else [f'{label}：原因要以{"、".join(CAUSES)}其中之一開頭']
 
 
 def task_problems(lines):
@@ -466,6 +482,8 @@ def check_outline(path: Path):
         val = cells[col] if col < len(cells) else ''
         low = val.lower()
         source = cells[src] if src is not None and src < len(cells) else ''
+        if source and not source.startswith('舉例'):
+            problems += report_problems(label, header, cells)
         measured |= low == 'animated' and bool(re.search(r'\.(csv|tsv|json|jsonl|xlsx|parquet|db)\b', source, re.I))
         terminal |= bool(re.search(r'terminal|終端機|指令', ' '.join(cells), re.I))
         if low == 'animated':
@@ -515,7 +533,8 @@ def check_outline(path: Path):
     ratio = f'{animated / total * 100:.0f} %' if total else '無'
     print(f'{len(rows)} 張：animated {animated}，static {static}，animated 比例 {ratio}（只供參考）')
     for line in reference_lines(
-            [('data-animation.md', '有逐步出現的實測數字')] * measured
+            [('research-report.md', '報告實驗或評估結果時')] * any(name in c for name in REPORT for c in header)
+            + [('data-animation.md', '有逐步出現的實測數字')] * measured
             + [('process-slide.md', '有會動的圖，在講過程時')] * process
             + [('command-page.md', '有終端機指令，觀眾要照著打時')] * terminal):
         print(line)
@@ -535,6 +554,7 @@ def main():
     ap.add_argument('name', nargs='?', help='deck name: letters, digits, - and _ (becomes <name>.md)')
     ap.add_argument('--title', help='deck title (default: the name)')
     ap.add_argument('--class', dest='cls', help='deck class on every slide (default: the name)')
+    ap.add_argument('--report', action='store_true', help='a report of experiments or an evaluation: the OUTLINE asks for conditions, baseline and cause')
     ap.add_argument('--check', metavar='OUTLINE', help='validate an OUTLINE file and exit')
     ap.add_argument('--site', metavar='SLIDES_DIR', help='add the build, check and publish files for every deck of a directory')
     a = ap.parse_args()
@@ -564,7 +584,7 @@ def main():
     deck = {
         root / f'{a.name}.md': deck_md(title, ' '.join(classes)),
         root / f'BRIEF-{a.name}.md': brief_md(title, a.name),
-        root / f'OUTLINE-{a.name}.md': outline_md(title, a.name),
+        root / f'OUTLINE-{a.name}.md': outline_md(title, a.name, a.report),
         root / f'NOTES-{a.name}.md': notes_md(title, a.name),
     }
     exist = [p for p in deck if p.exists()]
@@ -600,7 +620,8 @@ def main():
     for n in notices:
         print('注意：' + n)
     for line in reference_lines(
-            [('publish.md', '這個目錄已有別份簡報（' + '、'.join(other_decks) + '）')] * bool(other_decks)
+            [('research-report.md', '寫 OUTLINE 前，報告實驗或評估結果時')] * a.report
+            + [('publish.md', '這個目錄已有別份簡報（' + '、'.join(other_decks) + '）')] * bool(other_decks)
             + [('wiring.md', '有接線要手動加')] * any('沒有修改' in n or 'view-transition' in n for n in notices)):
         print(line)
     print(f'\n下一步：使用者填 BRIEF-{a.name}.md，依它寫 OUTLINE-{a.name}.md 並交使用者核准，'

@@ -1,5 +1,8 @@
 # Page transitions, accent picker, search and design tokens
 
+## Before changing an older deck
+- Look for a pinned checker (a commit in the project's own check script or CI). Run the present `check_slides.py` on the unchanged deck first, and show the user what it finds that the pinned one does not: one deck was reviewed six times with a checker that could not see its overlapping text.
+
 ## Headmatter
 - Slidev, custom "Textbook" theme, light backgrounds only, canvas 1920 x 1080; keep the headmatter `scripts/new_deck.py` writes, and give an older deck the same (hash router, `transition: view-transition`, drawings off).
 

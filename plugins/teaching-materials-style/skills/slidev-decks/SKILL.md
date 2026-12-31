@@ -18,8 +18,8 @@ For any deck: lectures and workshops, talks, project and competition reports, pr
 | drawing measured results | `data-animation.md` |
 | building a deck with terminal commands the audience will type | `command-page.md` |
 | working in a repo with several decks (shared styles included), or publishing (web, PDF, artifact) | `publish.md` |
-| planning topics; having a deck tested or reviewed | `reading-test.md` |
-| reporting experiments or an evaluation | `research-report.md` |
+| planning topics; testing a deck, reviews | `reading-test.md` |
+| reports of experiments (`new_deck.py --report`) | `research-report.md` |
 | making a deck in the ui-design-system look | `ui-variant.md`, `wiring.md` |
 
 - Late in a long conversation only the first part of this file is still in view. When you cannot see its last section, Diagrams, read this file again before building or publishing.

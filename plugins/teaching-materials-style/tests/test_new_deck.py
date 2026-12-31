@@ -240,6 +240,18 @@ class Change(unittest.TestCase):
         before, after = self.HEAD.split("## 主題與任務")
         self.assertEqual(self.run_check(before + after.split("## 投影片")[1] + row)[0], 0)
 
+    def test_report_columns(self):
+        head = nd.outline_md("T", "t", report=True).split("| 2 |")[0].replace("|  |  |  |  |\n", "| A | 1 | do x | y |\n", 1)
+        row = "| 2 | Flow |  |  | static: 一句話 |  | 0 |  | table | %s |  |  |  | %s |\n"
+        for source, cells, want in (("a.csv", "關閉共享記憶體 | 預設 | 推論：沒有量", None), ("a.csv", "無 | 預設 | 無", None), ("舉例", " |  | ", None),
+                                    ("", " |  | ", None), ("a.csv", " | 預設 | 無", "沒有寫「和預設不同的條件」"),
+                                    ("a.csv", "無 |  | ", "「和什麼比」「原因"), ("a.csv", "無 | 預設 | 因為慢", "其中之一開頭")):
+            with self.subTest(source + cells):
+                code, out = self.run_check(head + row % (source, cells))
+                self.assertEqual(code, 1 if want else 0, out)
+                self.assertIn(want or "research-report.md", out)
+        self.assertNotIn("和什麼比", nd.outline_md("T", "t"))
+
     def test_process_columns(self):
         for change in nd.MOVING:
             code, out = self.check(change, process=("ls", "", ""))
