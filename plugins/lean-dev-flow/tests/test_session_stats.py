@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: skills/lean-dev-flow/scripts/session_stats.py .claude-plugin
 """python3 test_session_stats.py: where the time goes, on a made-up transcript."""
 import json, os, re, subprocess, sys, tempfile, unittest
 os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use

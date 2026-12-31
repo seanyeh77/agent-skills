@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: skills/course-coach/scripts
 """python3 test_study.py: the records of a course as study.py keeps them."""
 import csv, json, os, subprocess, sys, tempfile, unittest
 from pathlib import Path

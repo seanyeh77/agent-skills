@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# reads: hooks/dispatch_guard.py hooks/hook_log.py
+# waits
 """python3 test_dispatch_guard.py: the hook as Claude Code calls it before the main conversation starts an agent."""
 import datetime, glob, json, os, subprocess, sys, tempfile, time, unittest
 os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use

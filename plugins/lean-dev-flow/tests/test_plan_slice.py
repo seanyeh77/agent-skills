@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: skills/lean-dev-flow/scripts/plan_slice.py
 """python3 test_plan_slice.py: which strings are files, shared files, the list of groups (what waits for each other together) and one file per group."""
 import importlib.util, os, random, re, subprocess, sys, tempfile, unittest
 os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use

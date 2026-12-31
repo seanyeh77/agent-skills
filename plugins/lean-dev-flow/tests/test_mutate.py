@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: skills/lean-dev-flow/templates/scripts/mutate.py
 """python3 test_mutate.py: the four results, the exit codes, and that nothing is left behind."""
 import json, os, shutil, signal, subprocess, sys, tempfile, time, unittest
 os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use

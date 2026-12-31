@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# reads: skills/slidev-decks/scripts skills/slidev-decks/templates skills/slidev-decks/references
+# waits
 """python3 test_check_slides.py: check_slides.py and new_deck.py --check on small made-up slides.
 
 Starts itself again through uv when Playwright is missing, and uses the newest Chromium in Playwright's

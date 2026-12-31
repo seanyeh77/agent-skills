@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# reads: skills/lean-dev-flow/references/smoke.md
+# waits
 """python3 test_smoke_example.py: the smoke example in smoke.md, run as it is printed, with a pretend docker."""
 import os, re, signal, subprocess, tempfile, time, unittest
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: hooks/wait_guard.py hooks/hook_log.py
 """python3 test_wait_guard.py: the three waits that do not return are refused, ordinary commands are not."""
 import json, os, subprocess, sys, unittest
 os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use

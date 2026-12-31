@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: skills/lean-dev-flow/templates/scripts/capped.sh
 """python3 test_capped.py: templates/scripts/capped.sh with the real systemd, in a slice of its own that is removed at the end.
 Without a systemd of the user only the way without a limit is tested."""
 import os, shutil, signal, subprocess, sys, tempfile, unittest

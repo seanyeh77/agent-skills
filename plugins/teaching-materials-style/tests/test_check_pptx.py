@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: skills/pptx-decks/scripts skills/pptx-decks/references/animation-xml.md
 """python3 test_check_pptx.py: check_pptx.py on small made-up files."""
 import contextlib, importlib.util, io, json, shutil, sys, tempfile, unittest, zipfile
 from pathlib import Path

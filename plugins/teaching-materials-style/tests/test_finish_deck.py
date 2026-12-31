@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: skills/slidev-decks/scripts skills/slidev-decks/templates
 """python3 test_finish_deck.py: the one-file page and the PDF of finish_deck.py. The walk needs a built deck and is tried by hand."""
 import contextlib, importlib.util, io, json, os, re, subprocess, sys, tempfile, unittest
 from pathlib import Path

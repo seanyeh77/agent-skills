@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: skills/slidev-decks/scripts skills/slidev-decks/templates skills/slidev-decks/references skills/motion-canvas/scripts
 """python3 test_new_deck.py: what new_deck.py creates, and the columns --check reads beside check_slides.py's."""
 import contextlib, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path

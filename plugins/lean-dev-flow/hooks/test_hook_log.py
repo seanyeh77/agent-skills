@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: hooks
 """hook_log.py: a hook that says something adds one line (time, hook, kind, session); its answer is unchanged."""
 import json, os, subprocess, sys, tempfile, unittest
 

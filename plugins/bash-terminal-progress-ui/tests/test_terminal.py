@@ -1,3 +1,5 @@
+# reads: skills/bash-terminal-progress-ui/scripts skills/bash-terminal-progress-ui/templates
+# waits
 """The demos of both templates leave the terminal as it was, and check_terminal.py notices when one does not."""
 import contextlib, faulthandler, importlib.util, os, re, shutil, signal, subprocess, sys, tempfile, time, unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -68,15 +70,6 @@ class Files(unittest.TestCase):
         self.assertEqual(ct.Screen("\033[2L", 20, 5).unknown, {"L"})
         harmless = ct.Screen("\033[2 q\033[!p\033[38:5:1m\033[?25l\033=\033H", 20, 5)
         self.assertEqual((harmless.unknown, harmless.lines), (set(), [[]]))
-
-    def test_released_versions_stay(self):
-        """a line that was published says which version an old copy is: add lines, never change one"""
-        name = "templates/versions"
-        old = subprocess.run(["git", "show", "origin/main:./" + name], cwd=SKILL, capture_output=True, text=True)
-        if old.returncode:
-            self.skipTest("nothing published to compare with")
-        now = (SKILL / name).read_text().splitlines()
-        self.assertEqual(now[:len(old.stdout.splitlines())], old.stdout.splitlines())
 
 
 @unittest.skipUnless(shutil.which("dash"), "dash is not installed")

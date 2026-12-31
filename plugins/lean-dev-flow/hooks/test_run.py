@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: hooks
 """hooks.json runs run.py of the newest installed version; run.py runs the right hook."""
 import json, os, re, shutil, subprocess, sys, tempfile, unittest
 os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use

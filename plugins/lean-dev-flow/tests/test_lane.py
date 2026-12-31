@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: skills/lean-dev-flow/scripts/lane.sh skills/lean-dev-flow/scripts/plan_slice.py skills/lean-dev-flow/scripts/bg.sh skills/lean-dev-flow/references/acceptance.md skills/lean-dev-flow/references/faster-checks.md skills/lean-dev-flow/templates/scripts/mutate.py hooks/dispatch_guard.py hooks/hook_log.py
 """python3 test_lane.py: lane.sh in a small repository; what must never happen is that work is deleted."""
 import fcntl, glob, json, os, re, shlex, shutil, signal, socket, subprocess, tempfile, time, unittest
 os.environ["LEAN_DEV_FLOW_LOG"] = "off"   # the hooks run by these tests do not count as real use
@@ -17,6 +18,7 @@ class Lane(unittest.TestCase):
         self.repo = self.top + "/my app"
         os.mkdir(self.top + "/bin")
         self.docker("exit 1\n")   # status asks docker: never the one of this computer
+        self.tool("ps", '[ "$*" = "-A -o pid=,ppid=,etime=,comm=" ] || PATH=${PATH#*:} exec ps "$@"\n')   # status looks at every program of this computer
         self.env = {"LANE_ROOT": self.top + "/lanes", "PATH": self.top + "/bin:" + os.environ["PATH"]}
         os.makedirs(self.repo + "/node_modules/x")
         self.sh("echo 1 > node_modules/x/i.js; echo node_modules/ > .gitignore; git init -q -b main && git add -A && git commit -qm base")
@@ -293,11 +295,14 @@ class Lane(unittest.TestCase):
         self.sh('bash "$LANE" rm a')
         self.assertNotRegex(self.sh('bash "$LANE" status'), r"(?m)^a ")
 
-    def docker(self, does):
-        """a docker for this test only: DOES is its shell script"""
-        with open(self.top + "/bin/docker", "w") as f:
+    def tool(self, name, does):
+        """a program for this test only: DOES is its shell script"""
+        with open("%s/bin/%s" % (self.top, name), "w") as f:
             f.write("#!/bin/sh\n" + does)
-        os.chmod(self.top + "/bin/docker", 0o755)
+        os.chmod(f.name, 0o755)
+
+    def docker(self, does):
+        self.tool("docker", does)
 
     def piled(self):
         return (self.sh('bash "$LANE" status').split("piled up:\n") + [""])[1].split("saved to ")[0]
@@ -346,6 +351,7 @@ class Lane(unittest.TestCase):
             pid = int(self.sh("cd '%s' && { setsid sleep 300 > /dev/null 2>&1 & echo $!; }" % folder))
             self.addCleanup(os.kill, pid, signal.SIGKILL)
             return pid
+        os.remove(self.top + "/bin/ps")
         old, young, child, tmux, elsewhere = [orphan(a["temp"]) for _ in range(4)] + [orphan(self.repo)]
         self.assertEqual(self.piled(), "")                                          # the real ps: all of them are young
         with open(self.top + "/bin/ps", "w") as f:                                  # nobody waits an hour here

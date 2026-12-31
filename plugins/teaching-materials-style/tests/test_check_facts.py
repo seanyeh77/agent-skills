@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: skills/slidev-decks/scripts/check_facts.py
 """python3 test_check_facts.py: the words of a slide, and the ledger FACTS-<deck>.json compared with them."""
 import contextlib, importlib.util, io, json, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
