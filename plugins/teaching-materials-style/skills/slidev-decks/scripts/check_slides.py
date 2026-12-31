@@ -53,7 +53,7 @@ animation, no [data-busy], no change for 250 ms; at least --settle, at most 6 s 
                --variant ui allows shadows and corners. Not checked: ::before, ::after, inside an SVG
   emoji        emoji outside code and terminal output
   title        title with a question mark, or centered (cover, section and end slides excepted)
-  wording      a cell or label that only says 同左 or 兩者相同: merge the two cells instead
+  wording      a cell or label that says 同上, 同左 or 兩者相同: write it out, or merge the cells
   reference    (warning) 上例, 前面的表, 原本的狀態: the slide may lean on data shown on another slide
   formula      (warning) math written as plain text instead of KaTeX: an equation with
                + − × ÷, ∑ √ ∫, a Δ variable, a letter with ≤ ≥ ≠ ≈, or ^ / _{ } sub- and superscripts
@@ -390,7 +390,7 @@ CHECK_JS = r"""
     if (Math.abs((b.left + b.right) - (S.left + S.right)) / 2 < 30 * sc && b.left - S.left > 200 * sc) out.push(['title', 'centered', short(h)]);
   }
   for (const el of page.querySelectorAll('*')) {
-    if (ownTextOf(el) && /^(同左|兩者相同)[。.]?$/.test(zw(el.textContent).trim()) && visible(el)) out.push(['wording', 'merge the cells instead', short(el)]);
+    if (ownTextOf(el) && /^[（(]?(同(上|下|左|右|前)(一?[列行格欄])?|兩者相同|〃|ditto|same as (above|left|before))([\s，,。.、；;：:（()）]|$)/i.test(zw(el.textContent).trim()) && visible(el)) out.push(['wording', 'write it out, or merge the cells', short(el)]);
   }
   const ref = prose.match(/(?<!以)上例|前面的表|原本的狀態/g);
   if (ref) out.push(['reference', [...new Set(ref)].join(' '), 'is the data on this slide?']);

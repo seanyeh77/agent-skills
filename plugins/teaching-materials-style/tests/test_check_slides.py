@@ -171,7 +171,7 @@ class Browser(unittest.TestCase):
 
     def test_wording(self):
         p = '<p style="font-size:40px">%s</p>'
-        self.each("wording", bad=[p % "同左", p % "兩者相同。", p % "<b>兩者相同</b>"], good=[p % "不同左右", p % "兩者相同的部分合併計算", p % "同一組", p % "重點整理"])
+        self.each("wording", bad=[p % "同左", p % "同上", p % "（同上）", p % "同上，但不限時", p % "同上一列", p % "〃", p % "Same as above", p % "兩者相同。", p % "<b>兩者相同</b>"], good=[p % "不同左右", p % "同上下文切換", p % "同前綴的檔名", p % "Same as abovementioned", p % "兩者相同的部分合併計算", p % "同一組", p % "重點整理"])
         self.each("reference", bad=[p % "把上例的數字代入", p % "見前面的表"], good=[p % "以上例子都適用"])
         self.assertIn("reference", cs.WARNINGS)
 

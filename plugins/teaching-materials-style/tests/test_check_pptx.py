@@ -200,7 +200,7 @@ class Check(unittest.TestCase):
         self.assertEqual(self.kinds(shape(geom='<a:prstGeom prst="ellipse"/>')), [])
 
     def test_wording(self):
-        for text, want in (("① 第一步", ["symbol"]), ("完成 ✅", ["symbol"]), ("A → B ▲ 3 %", [])):
+        for text, want in (("① 第一步", ["symbol"]), ("完成 ✅", ["symbol"]), ("A → B ▲ 3 %", []), ("同上", ["wording"]), ("（同左）", ["wording"]), ("同上，但不限時", ["wording"]), ("同上下文切換", []), ("不同左右", [])):
             self.assertEqual(self.kinds(shape(text=text)), want)
         title = '<p:ph type="title"/>'
         self.assertEqual(self.kinds(shape(text="怎麼選？", ph=title)), ["title"])

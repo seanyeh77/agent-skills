@@ -17,6 +17,7 @@ Reports:
   contrast     text below 4.5:1 against its fill (the shape or cell, what lies beneath it, or the slide background)
   decor        shadow, glow, gradient or rounded corner on a slide
   symbol       emoji, circled number or check mark in the text
+  wording      a cell or text that says 同上, 同左 or 兩者相同: write it out, or merge the cells
   title        title with a question mark (title placeholders only)
   contrast-bg  (warning) text over a picture, or in a color this script cannot work out: look at it
   notes        (warning) speaker notes in the file, unless the user asked for them
@@ -46,6 +47,7 @@ P14 = '{http://schemas.microsoft.com/office/powerpoint/2010/main}'
 WARNINGS = {'contrast-bg', 'picture', 'notes'}
 STEP_MS, TRANSITION_MS = 1000, 500
 SYMBOLS = re.compile('[①-⓿❶-➓✅✓✔✗✘\U0001f300-\U0001faff]')
+SAME = re.compile(r'[（(]?(同(上|下|左|右|前)(一?[列行格欄])?|兩者相同|〃|ditto|same as (above|left|before))([\s，,。.、；;：:（()）]|$)', re.I)
 REFERENCES_URL = 'https://github.com/seanyeh77/agent-skills/blob/main/plugins/teaching-materials-style/skills/pptx-decks/references/'
 
 
@@ -285,6 +287,10 @@ def runs(body):
 
 
 def check_text(sl, body, under, colors, plain, add):
+    for p in body.iter(A + 'p'):
+        text = ''.join(t.text or '' for t in p.iter(A + 't')).strip()
+        if SAME.match(text):
+            add(sl, 'wording', 'write it out, or merge the cells', text[:40])
     for text, pr, style in runs(body):
         short = text[:40]
         if SYMBOLS.search(text):

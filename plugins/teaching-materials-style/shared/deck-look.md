@@ -15,7 +15,7 @@ Fixed elements on every slide:
 - Optional small tag top-right naming the file or language (Dockerfile, Terminal).
 
 Tables and decoration:
-- Tables (compare and reference) look the same in every deck:
+- Tables (compare and reference) look the same in every deck; write every cell out, never 「同上」 or 「同左」 (repeat it or merge the cells):
   - Header row: background neutral-100 #eeecea, ink text, weight 700, 30 px, one line. Never a colored or accent header cell, never a thick or dark rule under the header.
   - Body: ink text at the slide size (compare 34 px, reference 32 px), line height 1.45, cell padding 22 px 32 px, text top-aligned and left-aligned; numbers right-aligned with the unit in the column header.
   - First column: row labels in ink, weight 600, the same size as the body (never smaller or muted), column sized to its longest label so labels never wrap.
