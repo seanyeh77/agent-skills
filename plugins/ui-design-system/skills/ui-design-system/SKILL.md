@@ -15,7 +15,7 @@ The source of truth is the repo `seanyeh77/ui-design-system` and its docs site. 
 
 - Any web UI: pages, dashboards, settings pages, login pages, internal tools, React or plain HTML, HTML artifacts and page mockups. Use it unless SeanYeh asks for a different look.
 - Not for documents or teaching diagrams: those follow the `teaching-materials-style` skill.
-- Slidev decks use the "teaching" theme preset, defined as the hybrid option SeanYeh chose: the design system's warm-gray neutrals (bg #fcfbfb, surface #ffffff, surface-sub #f6f5f4, ink #171512, ink-muted #6d645a, line #e2dfdc) and fonts (Inter + Noto Sans TC for titles and body, Geist Mono for code), combined with the slide style's teal accent 青 `#027874` by default, one of the 8 preset swatches, each of which reaches 4.5:1 as text on every ground (accent-soft #e1efee), radius 0 px, no shadows, 1.5 px borders, light only. Deck CSS reads the token names; the preset supplies the values. Layout, sizes and slide rules still come from `slidev-decks`. The preset is built: `data-theme="teaching"` in `tokens.css`, defined under `presets` in `tokens/tokens.json`; never hard-code its values in a deck. A deck SeanYeh asks for in the ui-design-system look uses the default light theme instead, with the accent chosen by each viewer; the details are under "UI variant" in `teaching-materials-style`.
+- Slidev decks use the "teaching" theme preset, the hybrid SeanYeh chose: warm-gray neutrals (bg #fcfbfb, surface #ffffff, surface-sub #f6f5f4, ink #171512, ink-muted #6d645a, line #e2dfdc) and fonts (Inter + Noto Sans TC for titles and body, Geist Mono for code), combined with the slide style's teal accent 青 `#027874` by default, one of the 8 preset swatches, each of which reaches 4.5:1 as text on every ground (accent-soft #e1efee), radius 0 px, no shadows, 1.5 px borders, light only. Deck CSS reads the token names; the preset supplies the values. Layout, sizes and slide rules still come from `slidev-decks`. The preset is built: `data-theme="teaching"` in `tokens.css`, defined under `presets` in `tokens/tokens.json`; never hard-code its values in a deck. A deck SeanYeh asks for in the ui-design-system look uses the default light theme instead, with the accent chosen by each viewer; the details are under "UI variant" in `teaching-materials-style`.
 
 ## How to use it
 
@@ -31,14 +31,14 @@ The source of truth is the repo `seanyeh77/ui-design-system` and its docs site. 
 <script src="https://seanyeh77.github.io/ui-design-system/dist/bundle.js"></script>
 ```
 
-   Projects with a build step (Vite, Next.js): the system's CSS sits in the cascade layer `ui`, so page CSS outside a layer overrides it; delete template starter CSS (Vite's `index.css`, `App.css`) and put resets in `@layer base`. `npm i react react-dom @seanyeh77/ui` (React 19 only; until on npm, pack the packages from a clone), import `@seanyeh77/ui/fonts.css`, `tokens.css` and `styles.css`, then components by name. Add `@seanyeh77/eslint-plugin-ui` (`ui.configs.recommended`) and `@seanyeh77/ui-cli`. Server code that only formats imports `@seanyeh77/ui/format`. Page templates: `npx shadcn@latest add https://seanyeh77.github.io/ui-design-system/r/<dashboard|list-detail|settings|login>.json` (needs `components.json`), or copy `files[].content` from that JSON.
+   Projects with a build step (Vite, Next.js): the system's CSS sits in the cascade layer `ui`, so page CSS outside a layer overrides it; delete template starter CSS (Vite's `index.css`, `App.css`) and put resets in `@layer base`. `npm i react react-dom @seanyeh77/ui` (React 19 only), import `@seanyeh77/ui/fonts.css`, `tokens.css` and `styles.css`, then components by name. Add `@seanyeh77/eslint-plugin-ui` (`ui.configs.recommended`) and `@seanyeh77/ui-cli`. Server code that only formats imports `@seanyeh77/ui/format`. Page templates: `npx shadcn@latest add https://seanyeh77.github.io/ui-design-system/r/<dashboard|list-detail|settings|login>.json` (needs `components.json`), or copy `files[].content` from that JSON.
 3. Use components (`window.UI` without a build step; props in `dist/index.d.ts`) instead of hand-building them. Frame dashboards with `AppShell`, lay out with `Page` and `Grid`, one `Card` per block. Types are guards (danger actions need `confirm`; icon names and DataTable column keys are checked): fix type errors and dev-console warnings instead of working around them. Call `UI.initTheme()` once; `UI.setTheme('light' | 'dark' | 'auto')`, `UI.setAccent(hex)`. Icons: `h(UI.Icon, { name: 'house' })` with Phosphor names.
 4. Your own CSS uses token variables (`var(--surface)`, `var(--space-4)`, `var(--radius-md)`), never raw values that have a token.
 5. If the docs site cannot be reached (sandboxed session, no network), say so, build from the fallback below, and write the same token names as CSS variables so the page can switch to `tokens.css` later.
 
 ## Core rules
 
-- Look: warm-gray neutrals (dark: black, neutral grays), one blue accent `#2457d6` (user-adjustable), compact density, medium radii. Cards: soft shadow, in dark a 1 px `line` edge. Themes: light, dark, auto follows `prefers-color-scheme`; root gets `data-theme="light"` or `"dark"`.
+- Look: cool neutrals (light: moonstone, not pure white; dark: obsidian, not pure black), one blue accent `#2457d6` (user-adjustable), compact density, medium radii with smooth corners. Cards: soft shadow, in dark a 1 px `line` edge. Themes: light, dark, auto follows `prefers-color-scheme`; root gets `data-theme="light"` or `"dark"`.
 - Type: Inter + Noto Sans TC for text, Geist Mono only for numbers, codes and small labels. Body 16 px, line height 1.65, scale 1.25, headings weight 700. Tabular numbers in tables.
 - Controls: height 40 px, touch target 48 px (inputs are 48 px tall under 600 px wide). Primary button solid accent, at most one per section; secondary outlined; quiet (no border) for low-emphasis and toolbar actions; danger solid red and always confirmed in a Dialog. Button labels are verbs only. Never a native `<select>`: custom menu, with search above 8 options. Labels above fields, required fields get a red asterisk, forms are two columns from 960 px.
 - Layout: dashboards use a collapsible sidebar (240 px, 72 px collapsed) plus top bar; showcase pages use top navigation only. 12-column grid, 32 px section gaps, bottom tab bar on phones. Breakpoints 600, 960, 1280 px. The sidebar collapse button sits bottom-left and shows an icon only.
@@ -78,26 +78,26 @@ Use only when the published files cannot be loaded. Values are light / dark.
 
 | Token | Light | Dark |
 |---|---|---|
-| bg | #fcfbfb | #000000 |
-| surface | #ffffff | #000000 |
-| surface-sub | #f6f5f4 | #141414 |
-| surface-chrome | #ffffff | #0d0d0d |
-| ink | #171512 | #f5f5f5 |
-| ink-muted | #6d645a | #a6a6a6 |
-| line | #e2dfdc | #333333 |
-| line-strong | #8c8073 | #858585 |
-| accent | #2457d6 | #5b81e0 |
-| accent-hover | #204dbc | #6f90e4 |
+| bg | #f1f3f7 | #0b0c10 |
+| surface | #fafbfd | #13141a |
+| surface-sub | #ebeef3 | #1c1e25 |
+| surface-chrome | #f6f8fb | #0f1015 |
+| ink | #14161b | #f0f1f5 |
+| ink-muted | #5a606c | #a3a7b3 |
+| line | #d9dde5 | #2d303a |
+| line-strong | #787f8c | #868b99 |
+| accent | #2457d6 | #6689e2 |
+| accent-hover | #204dbc | #7897e5 |
 | on-accent | #ffffff | #171512 |
-| accent-text, focus | #2457d6 | #5b81e0 |
-| accent-soft | #e5ebfa | #091738 |
-| success / -text | #1b9f52 / #14743b | #80cba5 / #80cba5 |
+| accent-text, focus | #2457d6 | #6689e2 |
+| accent-soft | #e5ebfa | #122043 |
+| success / -text | #1a984e / #14743b | #80cba5 / #80cba5 |
 | warning / -text | #bc770e / #945d0b | #e6b66d / #e6b66d |
 | danger / -text | #cd2823 / #901c19 | #e58d8d / #e69292 |
 | on-danger | #ffffff | #171512 |
-| chart-1, 2, 3 | #2457d6, #0f9d8a, #cf6a12 | #819ee7, #3cc4ae, #f0a35e |
+| chart-1, 2, 3 | #2457d6, #0e9281, #cf6a12 | #819ee7, #3cc4ae, #f0a35e |
 
-Spacing (px): space-1 4, space-2 8, space-3 12, space-4 16, space-5 20, space-6 24, space-8 32, space-12 48. Radius (px): xs 4, sm 6, chip 8, md 10, lg 14. Text 4.5:1 and non-text UI (focus, borders, fills, status marks) 3:1 on every ground, no exceptions. Focus: a 2 px solid `focus` outline, offset 2 px. Type (px, size / line height): h1 39/48, h2 31/40, h3 25/32, h4 20/28, body 16/1.65, small 13/20.
+Spacing (px): space-1 4, space-2 8, space-3 12, space-4 16, space-5 20, space-6 24, space-8 32, space-12 48. Radius (px): xs 6, sm 10, chip 10, md 12, lg 16, with `corner-shape: superellipse(1.5)` beside it; an inner corner is the outer radius minus the gap. Text 4.5:1 and non-text UI (focus, borders, fills, status marks) 3:1 on every ground, no exceptions. Focus: a 2 px solid `focus` outline, offset 2 px. Type (px, size / line height): h1 39/48, h2 31/40, h3 24/32, h4 20/28, body 16/1.65, small 12/20.
 
 ## Changing the design system
 
