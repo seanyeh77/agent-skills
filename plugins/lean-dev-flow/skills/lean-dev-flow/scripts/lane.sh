@@ -400,9 +400,9 @@ review(){
   done
   if [ -z "$new" ]; then :; elif [ -n "$wait" ]; then sent="lane.sh merge $* (not before each of them has a review that says so)"; elif [ -n "$some" ] && { log=$(beside "$to" "${go[@]}") || [ -n "$codex" ]; }; then one=1 sent="lane.sh merge ${go[*]%%=*}"; fi
   for n in "$@"; do
-    [ -z "$high" ] || : > "$root/$n/high"; risky "$n"; base=$(cat "$root/$n/base"); last=$(last_reviewed "$n"); head=$(tip "lane-$n")
+    base=$(cat "$root/$n/base"); last=$(last_reviewed "$n"); head=$(tip "lane-$n"); [[ -z $high || ( $# -gt 1 && $last = "$head" && $head != "$base" ) ]] || : > "$root/$n/high"; risky "$n"   # one reviewed already stays as it is, or its review would no longer let it in
     [ "$head" != "$base" ] || { echo "lane $n: no commit yet, so no check starts. When it has one: lane.sh review $* again. If the others go in without it: review them without $n now"; continue; }
-    [ "$last" != "$head" ] || { echo "lane $n: nothing new since the review of ${head:0:12}"; continue; }
+    [ "$last" != "$head" ] || { echo "lane $n: nothing new since the review of ${head:0:12}$([ -z "$high" ] || [ -e "$root/$n/high" ] || echo ", so --high leaves it as it was; to mark it: lane.sh review --high $n")"; continue; }
     : > "$root/$n/handed"; what="a fix: review only this diff and the callers it touches"; f=$root/$n/review-${last:0:12}.md; [ -e "$root/$n/high" ] || [[ $(counts "$f" 2>/dev/null) != "0 "* ]] || ! only_tests "$tests" "$last" "$head" \
       || what="a fix of tests alone: is each item of $f done, would its test fail on that mistake? Another test that is missing is a 小問題 now"
     echo "review lane $n (read only: change nothing in it)

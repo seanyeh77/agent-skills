@@ -9,7 +9,7 @@ Works in a temporary git worktree of HEAD (commit first), never in your checkout
 --at COMMIT plants them in a copy of that commit instead of HEAD: for a reviewer, while the author goes on in this checkout.
 Exit code: 0 all caught, 1 some missed, 2 the list or the unchanged tests are wrong, so the result says nothing.
 """
-import argparse, collections, contextlib, json, os, shutil, signal, subprocess, sys, tempfile
+import argparse, collections, contextlib, json, os, re, shutil, signal, subprocess, sys, tempfile
 
 # A change of the same length within one second looks unchanged to Python, which would then run the old .pyc.
 ENV = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
@@ -32,7 +32,7 @@ def run(cmd, top, timeout):
                 os.killpg(p.pid, signal.SIGKILL)
             p.wait()
         out.seek(0)
-        return code, out.read()
+        return code, re.sub(r"\x1b\[[0-9;]*m", "", out.read())
 
 
 def broken(message, output=""):
@@ -54,18 +54,20 @@ def check(items, top, timeout):
             n = before.count(i["old"])
         if n != 1 or i["old"] == i["new"]:
             why = "no such file" if n < 0 else "old and new are the same" if n == 1 else '"old" occurs %d times, not once' % n
-            result, wrong = "LIST ERROR, %s" % why, wrong + 1
+            result, wrong, code = "LIST ERROR, %s" % why, wrong + 1, 0
         else:
             try:
                 with open(path, "w", encoding="utf-8", newline="") as f:
                     f.write(before.replace(i["old"], i["new"]))
-                code, _ = run(i["test"], top, timeout)
+                code, output = run(i["test"], top, timeout)
             finally:
                 with open(path, "w", encoding="utf-8", newline="") as f:
                     f.write(before)
             result = "caught (timeout)" if code is None else "caught" if code else "MISSED"
             tally[i["file"]].append(code != 0)
         print("%-17s %s: %s -> %s" % (result, i["file"], " ".join(i["old"].split())[:60], " ".join(i["new"].split())[:60]), flush=True)
+        if code:   # what failed: a test that has nothing to do with the mistake, or that fails now and then, catches nothing
+            print("    " + (re.findall(r"(?m)^\s*((?:--- )?FAIL.*|not ok.*|[✗✕×●] .*)", output) or output.split("\n")[-2:-1] or ["(it printed nothing)"])[0].strip()[:160], flush=True)
     for file, caught in tally.items():
         print("%s: %d of %d caught" % (file, sum(caught), len(caught)))
     if wrong:
@@ -90,8 +92,7 @@ def main():
     if not ok or any(not i["old"] or not i["test"].strip() for i in items):
         return broken('%s: a list of entries with "file", "old", "new" and "test" (not empty) is needed' % a.list)
     here = git(".", "rev-parse", "--show-toplevel")
-    if a.at and subprocess.run(["git", "-C", here, "rev-parse", "--verify", "--quiet", a.at + "^{commit}"],
-                               capture_output=True).returncode:
+    if a.at and subprocess.run(["git", "-C", here, "rev-parse", "--verify", "--quiet", a.at + "^{commit}"], capture_output=True).returncode:
         return broken("--at %s: no such commit here" % a.at)
     for file in () if a.at else dict.fromkeys(i["file"] for i in items):
         if git(here, "status", "--porcelain", "--", file):

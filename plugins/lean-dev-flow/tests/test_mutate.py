@@ -50,6 +50,13 @@ class Mutate(unittest.TestCase):
         self.assertIn("MISSED", out)
         self.assertIn("m.py: 1 of 2 caught", out)
 
+    def test_the_failure_is_named(self):
+        self.assertRegex(self.mutate(0, ("a + b", "a - b")), r"(?m)^caught .*\n    AssertionError$")          # the last line, when no line names a test
+        out = self.mutate(0, ("a + b", "a - b"), test="python3 t.py || { echo 'ok 1 - x'; printf '\\033[31mnot ok 2 - adds\\033[0m\\nend\\n'; exit 1; }")
+        self.assertRegex(out, r"(?m)^caught .*\n    not ok 2 - adds$")
+        self.assertIn("    (it printed nothing)", self.mutate(0, ("a + b", "a - b"), test="python3 t.py 2>/dev/null"))
+        self.assertRegex(self.mutate(1, ("a > 10", "a >= 10")), r"(?m)^MISSED .*\nm.py: 0 of 1 caught$")
+
     def test_an_entry_that_does_not_match_is_not_caught(self):
         for old in ("no such text", "return"):   # never, and twice
             out = self.mutate(2, ("a + b", "a - b"), (old, "x"))

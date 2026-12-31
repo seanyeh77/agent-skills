@@ -131,6 +131,22 @@ class Handback(unittest.TestCase):
         self.write("說明裡提到 1. 和 2.\n" + "\n".join("見 %d." % i for i in range(1, self.n + 1)))   # not at line start
         self.assertIn("第 1、", self.call(self.short, agent="a4"))
 
+    def test_one_line_may_answer_several_questions(self):
+        n = self.n
+        for i, text in enumerate(("1. a\n2–%d. 不適用：只改測試" % n, "- 1-3：a\n4 ～ %d（同上一輪）：b" % n, "1、2/3: a\n%s. b" % "、".join(map(str, range(4, n + 1))),
+                                  "1. a。" + "。 ".join("%d. b" % i for i in range(2, n + 1)))):
+            self.write(text)
+            self.assertEqual(self.call(self.short, agent="g%d" % i), "", text)
+        for i, (text, first) in enumerate((("1. a，見 2–%d. 的說明" % n, 2), ("1、3 個測試", 2), ("2026-12-09：a", 1), ("9–1. a", 1), ("4–%d. a" % n, 1))):
+            self.write(text)
+            self.assertIn("第 %d" % first, self.call(self.short, agent="w%d" % i), text)
+
+    def test_the_report_is_judged_and_not_a_file_named_before_it(self):
+        plan = os.path.join(self.repo, "plan.md")
+        self.write("1. not a report\n", plan)
+        self.assertEqual(self.call("照 %s 做完\n%s" % (plan, self.short)), "")
+        self.assertTrue(os.path.exists(os.path.join(self.lane, "handback.md")))
+
     def test_the_count_follows_the_shared_questions(self):
         self.assertGreaterEqual(self.n, 8)
         plugin = tempfile.mkdtemp(prefix=".test-plugin-", dir=HERE)

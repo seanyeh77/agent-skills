@@ -869,6 +869,18 @@ class Lane(unittest.TestCase):
         for pid in self.out("left").split():
             self.until(lambda: self.gone(pid), "nothing of it runs any more")
 
+    def test_high_leaves_a_lane_that_was_reviewed_as_it_was(self):
+        a, b = self.two(self.GATE)
+        self.fix(a)
+        self.fix(b, "lane-b", "fix-b")
+        self.reviewed(a, name="lane-a")
+        high = [os.path.dirname(lane["report"]) + "/high" for lane in (a, b)]
+        out = self.sh('bash "$LANE" review --high a b')
+        self.assertRegex(out, r"(?m)^lane a: nothing new since .*, so --high leaves it as it was; to mark it: lane.sh review --high a$")
+        self.assertEqual([os.path.exists(h) for h in high], [False, True])
+        self.sh('bash "$LANE" review --high a')      # alone it is meant
+        self.assertTrue(os.path.exists(high[0]))
+
     def test_in_codex_nothing_is_left_in_the_background(self):
         self.env["CODEX_THREAD_ID"] = "x"
         a, b = self.two(self.GATE)
