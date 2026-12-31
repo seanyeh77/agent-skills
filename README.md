@@ -153,7 +153,7 @@ plugins/<plugin>/shared/*.md           多個 skill 共用的文字，由 script
 新增 skill：照同樣結構新增 `plugins/<plugin>/`，在 `marketplace.json` 的 `plugins` 加一筆，也加進 `plugins/all` 的 `dependencies` 並升它的版本，再加進 `.agents/plugins/marketplace.json`，然後跑：
 
 ```bash
-scripts/check.sh   # 格式、字數上限、hook 測試、版本號
+scripts/check.sh   # 格式、長度上限、hook 測試、版本號
 scripts/push.sh    # 列出會發佈的 commit 和代碼；帶代碼再跑，檢查通過才推送
 ```
 

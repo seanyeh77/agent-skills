@@ -7,25 +7,16 @@ fail(){ echo "FAIL $1" >&2; bad=1; }
 
 claude plugin validate . >/dev/null || fail "claude plugin validate . (run it to see why)"
 
-# SKILL.md is read in full every time, so adding a rule means merging or removing another.
-# Limits only go down: after shortening a skill, lower its number. Do not raise one.
+# SKILL.md is read in full every time, and after a conversation is compacted only about its first 5,000 tokens are kept.
+# So a skill may have 4,500 tokens; the two deck skills are longer and may not grow: after shortening one, lower its number.
 limit(){
   case $1 in
-    slidev-decks) echo 24590 ;;
-    pptx-decks) echo 23350 ;;
-    motion-canvas) echo 9400 ;;
-    lean-dev-flow) echo 5377 ;;
-    writing-style) echo 2800 ;;
-    guided-learning) echo 2600 ;;
-    course-coach) echo 3300 ;;
-    teaching-materials-style) echo 6600 ;;
-    ui-design-system) echo 12200 ;;
-    bash-terminal-progress-ui) echo 9430 ;;
-    *) echo 6000 ;;
+    slidev-decks) echo 6228 ;;
+    pptx-decks) echo 5870 ;;
+    *) echo 4500 ;;
   esac
 }
-# After a conversation is compacted only about the first 5,000 tokens of a skill are kept: say which sections
-# start after that. Estimate: 4 ASCII characters or 1 other character per token.
+# measure FILE: its tokens (estimate: 4 ASCII characters or 1 other character per token), then the sections that start after 5,000.
 measure(){ python3 -c '
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
@@ -35,9 +26,9 @@ for line in text.splitlines(True):
     if line.startswith("## ") and not code and tokens > 5000:
         lost.append(line[3:].strip())
     tokens += sum(0.25 if c < "\x80" else 1 for c in line)
-print(len(text))
-print("about %d tokens" % tokens + ("; lost after compaction: " + " | ".join(lost) if lost else ""))' "$1"; }
-# The deck skills are longer than that. Every section must end before token 4,700 (the count is an estimate),
+print(int(tokens))
+print("; lost after compaction: " + " | ".join(lost) if lost else "")' "$1"; }
+# The deck skills are longer than 5,000 tokens. Every section must end before token 4,700 (the count is an estimate),
 # except the ones named here: a script checks them, or they are values to look up again. Each line after the
 # first is a trap that no script finds, so it must stay in front of them too.
 late(){
@@ -71,9 +62,9 @@ for s in plugins/*/skills/*/; do
   name=$(basename "$s"); f=${s}SKILL.md
   [ -f "$f" ] || { fail "$f does not exist"; continue; }
   m=$(measure "$f"); n=${m%%$'\n'*}; max=$(limit "$name")
-  sizes+="  $name: $n of $max characters, ${m#*$'\n'}"$'\n'
+  sizes+="  $name: about $n of $max tokens${m:${#n}+1}"$'\n'
   grep -qxE "name: \"?$name\"?" "$f" || fail "$f: the name in the frontmatter is not $name"
-  [ "$n" -le "$max" ] || fail "$f has $n characters, the limit is $max: merge or remove rules"
+  [ "$n" -le "$max" ] || fail "$f has about $n tokens, the limit is $max: remove what is said twice or out of date"
   if [ -n "$(late "$name")" ]; then r=$(front "$f" "$(late "$name")") || fail "$f: $r"; fi
   # A reference that SKILL.md does not name is never read.
   for r in "$s"references/*.md; do
