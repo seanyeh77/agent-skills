@@ -1,7 +1,7 @@
 {
   "name": "bash-terminal-progress-ui",
   "description": "One look for terminal programs: colours and symbols, arrow-key menus, questions, spinners and parallel progress, clean logs. 終端機程式的外觀：顏色與符號、方向鍵選單、提問、spinner 與進度",
-  "version": "1.6.5",
+  "version": "1.6.6",
   "license": "MIT",
   "author": { "name": "Hsiu-An Yeh", "url": "https://github.com/seanyeh77" }
 }

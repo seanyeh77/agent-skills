@@ -427,8 +427,10 @@ echo "tmp $UI_TMP" >&3
     @staticmethod
     def keys(s, keys):
         for before, k in zip((None, *keys), keys):
-            if before == "\033":
-                time.sleep(1.2)   # what follows at once belongs to an arrow key
+            if before == "\033":   # what follows at once belongs to an arrow key: wait for the menu to answer, however slow the computer is
+                n, end = len(s.raw), time.monotonic() + 20
+                while len(s.raw) == n and time.monotonic() < end:
+                    s.read(0.1)
             s.rest(0.15)
             s.type(k)
 
