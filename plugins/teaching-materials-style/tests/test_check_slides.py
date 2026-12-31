@@ -4,7 +4,7 @@
 Starts itself again through uv when Playwright is missing, and uses the newest Chromium in Playwright's
 cache, or the one named in CHROME. Without uv or Chromium it fails; a skipped check must not look like a pass.
 """
-import contextlib, functools, glob, http.server, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, threading, time, unittest
+import concurrent.futures, contextlib, functools, glob, http.server, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, threading, time, unittest
 from pathlib import Path
 from urllib.parse import quote
 
@@ -551,16 +551,11 @@ class Files(unittest.TestCase):
         self.assertNotIn(str(Path.home()), nd.outline_md("T", "t"))
         self.assertNotIn(str(SCRIPTS), nd.outline_md("T", "t"))
 
-    def test_exit_codes_on_a_whole_deck(self):
-        """A page that moves like Slidev: slide 1, then slide 2 with two clicks."""
-        page = """<meta charset=utf-8><body style="margin:0;font-size:40px"><script>
-          const states = ['1', '2', '2?clicks=1', '2?clicks=2']; let i = 0
-          const show = () => { document.body.innerHTML = [1, 2].map(n => `<div class="slidev-page-${n}" style="width:1920px;height:1080px;position:absolute;${+states[i][0] === n ? '' : 'display:none'}"><p>slide ${n}</p>%s</div>`).join('') }
-          show(); addEventListener('keydown', () => { if (i < 3) { i++; location.hash = '#/' + states[i]; show() } })
-        </script>"""
-        (self.dir / "good").mkdir(); (self.dir / "bad").mkdir()
-        (self.dir / "good" / "index.html").write_text(page % "", encoding="utf-8")
-        (self.dir / "bad" / "index.html").write_text(page % '<p style="color:#000;font-size:12px">tiny</p>', encoding="utf-8")
+    def decks(self, **pages):
+        """run(DECK, OPTION...): check_slides.py on one of these pages, started at once: .result() waits for it"""
+        for deck, page in pages.items():
+            (self.dir / deck).mkdir()
+            (self.dir / deck / "index.html").write_text(page, encoding="utf-8")
         (self.dir / "OUTLINE.md").write_text(TABLE, encoding="utf-8")
 
         class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -571,37 +566,50 @@ class Files(unittest.TestCase):
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
 
+        pool = concurrent.futures.ThreadPoolExecutor(4)
+        self.addCleanup(pool.shutdown)
+
         def run(deck, *extra):
             cmd = [sys.executable, "-B", str(SCRIPTS / "check_slides.py"), f"http://127.0.0.1:{srv.server_port}/{deck}/",
                    "--settle", "50", "--outline", str(self.dir / "OUTLINE.md"), *(["--chrome", CHROME] if CHROME else []), *extra]
-            return subprocess.run(cmd, capture_output=True, text=True, timeout=60)
-        r = run("good")
-        self.assertEqual((r.returncode, r.stdout.splitlines()[-1:]), (0, ["0 problem(s), 0 warning(s)"]), r.stdout + r.stderr)
-        r = run("bad")
-        self.assertEqual((r.returncode, r.stdout.splitlines()[-1:]), (1, ["2 problem(s), 0 warning(s)"]), r.stdout + r.stderr)
-        self.assertEqual(run("good", "--expect", "not there").returncode, 2)
-        r = run("good", "--theme")
-        self.assertIn("no accent picker", r.stdout)
-        self.assertEqual([x["kind"] for x in json.loads(run("bad", "--json").stdout)], ["small", "small"])
+            return pool.submit(subprocess.run, cmd, capture_output=True, text=True, timeout=60)
+        return run
 
-        # Twelve slides that also open by their address: several tabs find what one tab finds, the last slide included.
+    def test_exit_codes_on_a_whole_deck(self):
+        """A page that moves like Slidev: slide 1, then slide 2 with two clicks."""
+        page = """<meta charset=utf-8><body style="margin:0;font-size:40px"><script>
+          const states = ['1', '2', '2?clicks=1', '2?clicks=2']; let i = 0
+          const show = () => { document.body.innerHTML = [1, 2].map(n => `<div class="slidev-page-${n}" style="width:1920px;height:1080px;position:absolute;${+states[i][0] === n ? '' : 'display:none'}"><p>slide ${n}</p>%s</div>`).join('') }
+          show(); addEventListener('keydown', () => { if (i < 3) { i++; location.hash = '#/' + states[i]; show() } })
+        </script>"""
+        run = self.decks(good=page % "", bad=page % '<p style="color:#000;font-size:12px">tiny</p>')
+        good, bad, other, theme, as_json = run("good"), run("bad"), run("good", "--expect", "not there"), run("good", "--theme"), run("bad", "--json")
+        r = good.result()
+        self.assertEqual((r.returncode, r.stdout.splitlines()[-1:]), (0, ["0 problem(s), 0 warning(s)"]), r.stdout + r.stderr)
+        r = bad.result()
+        self.assertEqual((r.returncode, r.stdout.splitlines()[-1:]), (1, ["2 problem(s), 0 warning(s)"]), r.stdout + r.stderr)
+        self.assertEqual(other.result().returncode, 2)
+        self.assertIn("no accent picker", theme.result().stdout)
+        self.assertEqual([x["kind"] for x in json.loads(as_json.result().stdout)], ["small", "small"])
+
+    def test_several_tabs_find_what_one_finds(self):
+        """Twelve slides that also open by their address, the last slide included."""
         many = """<meta charset=utf-8><body style="margin:0;font-size:40px"><script>
           const at = () => +(location.hash.match(/\\d+/) ?? [1])[0]
           const show = () => { document.body.innerHTML = at() === %d ? '' : `<div class="slidev-page-${at()}" style="width:1920px;height:1080px"><p>slide ${at()}</p>${at() %% 4 ? '' : '<p style="font-size:12px">tiny</p>'}</div>` }
           show(); addEventListener('hashchange', show)
           addEventListener('keydown', () => { if (at() < 12) { location.hash = '#/' + (at() + 1); show() } })
         </script>"""
-        for deck, gone in (("many", 0), ("gap", 7)):
-            (self.dir / deck).mkdir()
-            (self.dir / deck / "index.html").write_text(many % gone, encoding="utf-8")
-        small = [[x["slide"] for x in json.loads(run("many", "--json", "--jobs", str(n)).stdout) if x["kind"] == "small"] for n in (1, 3)]
+        run = self.decks(many=many % 0, gap=many % 7)
+        runs, gaps = [run("many", "--json", "--jobs", n) for n in "13"], [run("gap", "--jobs", n) for n in "13"]
+        small = [[x["slide"] for x in json.loads(r.result().stdout) if x["kind"] == "small"] for r in runs]
         self.assertEqual(small, [[4, 8, 12]] * 2)
-        for n in "13":
-            r = run("gap", "--jobs", n)
+        for r in (g.result() for g in gaps):
             self.assertEqual((r.returncode, r.stderr.strip()), (2, "slide 7: not found"))
 
-        # Slide 2 of "moves": a result that switches on at click 1 and a figure that grows at both clicks.
-        # "still" shows another end state to a viewer with reduced motion.
+    def test_motion_of_a_whole_deck(self):
+        """Slide 2 of "moves": a result that switches on at click 1 and a figure that grows at both clicks.
+        "still" shows another end state to a viewer with reduced motion."""
         moves = """<meta charset=utf-8><body style="margin:0;font-size:40px">
           <div class="slidev-page-1" style="width:1920px;height:1080px"><p>slide 1</p></div>
           <div class="slidev-page-2" style="width:1920px;height:1080px;display:none"><p id="r" style="opacity:0;transition:opacity %s">result</p><div id="f" style="height:100px"></div><p>caption</p></div>
@@ -612,13 +620,12 @@ class Files(unittest.TestCase):
             if (i === 2) $('#r').style.opacity = 1
             if (i > 1 && %s) $('#f').style.height = 100 + 20 * i * i + 'px' })
         </script>"""
-        (self.dir / "moves").mkdir(); (self.dir / "still").mkdir()
-        (self.dir / "moves" / "index.html").write_text(moves % ("0s", "true"), encoding="utf-8")
-        (self.dir / "still" / "index.html").write_text(moves % (".35s", "matchMedia('(prefers-reduced-motion: reduce)').matches"), encoding="utf-8")
-        self.assertEqual([(x["slide"], x["click"], x["kind"], x["detail"], x["text"]) for x in json.loads(run("moves", "--json").stdout)],
+        run = self.decks(moves=moves % ("0s", "true"), still=moves % (".35s", "matchMedia('(prefers-reduced-motion: reduce)').matches"))
+        moved, still, reduced = run("moves", "--json"), run("still"), run("still", "--reduced-motion", "--json")
+        self.assertEqual([(x["slide"], x["click"], x["kind"], x["detail"], x["text"]) for x in json.loads(moved.result().stdout)],
                          [(2, "1,2", "shift", "p moves 100 px", "caption"), (2, "1", "snap", "opacity of p", "result")])
-        self.assertEqual(run("still").returncode, 0)
-        self.assertEqual({x["kind"] for x in json.loads(run("still", "--reduced-motion", "--json").stdout)}, {"reduced"})
+        self.assertEqual(still.result().returncode, 0)
+        self.assertEqual({x["kind"] for x in json.loads(reduced.result().stdout)}, {"reduced"})
 
 
 if __name__ == "__main__":
