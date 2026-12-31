@@ -5,7 +5,7 @@
 
 # >>> bash-terminal-progress-ui ui.sh (keep this line and the last one: check_terminal.py compares what is between them)
 ESC=$'\033'; UI=0; HAS_TTY=0; COLS=80; UI_STTY=""; LOG=/dev/null
-J_NAMES=(); J_T0=(); J_BAD=0; J_DRAWN=0; UI_TMP=""; UI_INT=""; M_DONE=0; WIDE=1
+J_NAMES=(); J_T0=(); J_BAD=0; J_DRAWN=0; UI_TMP=""; UI_INT=""; M_DONE=0; M_HELD=""; WIDE=1
 
 # ---- start and end ----
 ui_start() { # ui_start NAME DESCRIPTION [FACTS]: header on the screen, everything that commands print in the log
@@ -81,7 +81,7 @@ foreground() { # a background program that changes the terminal is stopped by th
   procs | awk -v me="$$" '$1 == me { behind = ($3 != $4) } END { exit behind }'
 }
 keys_on() { # typed keys are not shown, and Ctrl+Z does nothing: a stopped menu would leave the shell without cursor and echo
-  foreground || return 0
+  M_HELD=""; foreground || return 0
   # -icanon too: Ghostty takes line mode without echo for a password question and draws a lock at the cursor
   stty -echo -icanon min 1 time 0 susp undef </dev/tty; stty dsusp undef </dev/tty 2>/dev/null || true   # dsusp: Ctrl+Y on macOS
 }
@@ -235,10 +235,16 @@ m_add() { # m_add NAME DESCRIPTION ON(1|0) [WHY IT CANNOT BE CHOSEN]
 }
 m_key() { # -> KEY; an arrow is ESC [ A or, in application mode, ESC O A
   local k="" rest=""
-  IFS= read -rsn1 k </dev/tty || k=EOF
+  if [ -n "$M_HELD" ]; then k="${M_HELD#.}"; M_HELD=""; else IFS= read -rsn1 k </dev/tty || k=EOF; fi
   if [ "$k" = "$ESC" ]; then
-    IFS= read -rsn2 -t 1 rest </dev/tty || true; k="ESC$rest"
-    case "$rest" in '['[0-9]) IFS= read -rsn1 -t 1 rest </dev/tty || true; k="$k$rest" ;; esac   # page up is ESC [ 5 ~
+    k=ESC   # one character at a time: bash 3.2 throws away what a read got before its time was over
+    if IFS= read -rsn1 -t 1 rest </dev/tty; then
+      case "$rest" in
+        '['|O) k="ESC$rest"; rest=""; IFS= read -rsn1 -t 1 rest </dev/tty || true; k="$k$rest"
+          case "$k" in 'ESC['[0-9]) rest=""; IFS= read -rsn1 -t 1 rest </dev/tty || true; k="$k$rest" ;; esac ;;   # page up is ESC [ 5 ~
+        *) M_HELD=".$rest" ;;   # typed soon after Esc: the next key ("." because Enter is empty)
+      esac
+    fi
   fi
   [ "$k" != $'\004' ] || k=EOF   # Ctrl+D
   KEY="$k"

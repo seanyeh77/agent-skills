@@ -458,6 +458,7 @@ echo "tmp $UI_TMP" >&3
         last = len(self.NAMES) - 1
         cases = [(False, ["/", "d", "e", "s", "\n"], 0), (False, ["/", "NO", "\n"], 1), (False, ["/", "05", "\n"], 2), (False, ["/", "中", "\n"], 4),
                  (False, ["/", "zzz", "\n", "\033", "\n"], 0), (False, ["/", "zzz", "\177\177\177", "cr", "\n"], 3), (False, ["/", "q", "\033", "q"], None),
+                 (False, ["/", "q", "\033q"], None), (False, ["/", "zzz", "\033\033[B", "\n"], 1), (True, ["/", "des", "\033 ", "\n"], [0]), (False, ["/", "des", "\033\n"], 0),   # at once after Esc
                  (True, ["/", "des", " ", "\033", "/", "create", " ", "\n"], [0, 3]), (False, ["/", "\004"], None),
                  (False, ["\033[A", "\n"], last), (False, ["\033[A", "\033[B", "\n"], 0), (False, ["\033[F", "\n"], last), (False, ["\033[F", "\033[H", "\n"], 0),
                  (False, ["\033[6~", "\033[5~", "\033[5~", "\n"], 0), (False, ["\033[B"] * 5 + ["\n"], 6)]   # over the one that cannot be chosen

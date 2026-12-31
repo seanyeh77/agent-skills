@@ -25,7 +25,7 @@ class UI:
     def __init__(self, name, about="", facts="", look_only=False):
         """LOOK_ONLY: no header, log or signal handlers, for a program that has its own; ui.log may be set to a Path"""
         env = os.environ
-        self.out = sys.stdout
+        self.out, self.held = sys.stdout, b""
         self.ui = bool(termios) and self.out.isatty() and env.get("TERM", "dumb") != "dumb" and not env.get("CI") and env.get("UI_PLAIN") != "1"
         self.color = self.ui and not env.get("NO_COLOR")
         utf = re.search("utf-?8", env.get("LC_ALL") or env.get("LC_CTYPE") or env.get("LANG") or "", re.IGNORECASE)
@@ -137,7 +137,7 @@ class UI:
         """Keys one by one and not shown; the terminal is put back however this ends, and before Ctrl+Z stops the program.
         Yields on(): call it in every round of the loop. True means that the program is back from Ctrl+Z: draw again.
         DROP: keys pressed meanwhile are thrown away; they would answer the next question, or go to the shell."""
-        before = None
+        before, self.held = None, b""
 
         def on():
             # looks at the terminal and does not wait for SIGCONT: bash sends none to a job that still runs
@@ -187,7 +187,7 @@ class UI:
         have names: enter esc tab backspace delete up down left right home end pgup pgdn ctrl+a..z, "" for an unknown one,
         eof (Ctrl+D or no terminal any more), again (back from Ctrl+Z: draw everything again)."""
         fd = sys.stdin.fileno()   # os.read: the buffer of sys.stdin hides the rest of an arrow key from select
-        while True:
+        while not self.held:
             if on():
                 return "again"
             if not self._foreground() and os.isatty(fd):   # what is typed now is for the shell; a read would stop the program (SIGTTIN)
@@ -195,7 +195,7 @@ class UI:
             elif select.select([fd], [], [], 0.2)[0] and (self._foreground() or not os.isatty(fd)):
                 break
         try:
-            key = os.read(fd, 1)
+            key, self.held = self.held or os.read(fd, 1), b""
         except OSError:   # the terminal is closed
             return "eof"
         if key in (b"", b"\x04"):   # Ctrl+D
@@ -211,7 +211,10 @@ class UI:
         rest = b""
         while select.select([fd], [], [], 0.05 if rest else 0.5)[0]:
             rest += os.read(fd, 1)
-            if rest[:1] not in (b"[", b"O") or (len(rest) > 1 and rest[-1] >= 0x40):
+            if rest[:1] not in (b"[", b"O"):
+                self.held, rest = rest, b""   # typed soon after Esc: the next key
+                break
+            if len(rest) > 1 and rest[-1] >= 0x40:
                 break
         if not rest:
             return "esc"
