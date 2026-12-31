@@ -43,7 +43,7 @@ class Usage(unittest.TestCase):
             ev(8, "user", "injected", isMeta=True),
         ], [ev(5, "assistant", use("Read", file_path="/s/lean-dev-flow/references/acceptance.md")),
             ev(5, "assistant", use("Agent", prompt="lean-dev-flow/references/docs.md"))])
-        self.assertIn("1 sessions, 1 wrote project files, 0 of those loaded none", out)
+        self.assertIn("1 sessions; outside this repository 1 wrote project files, 0 of those loaded none", out)
         refs = len(os.listdir(HERE + "/../plugins/lean-dev-flow/skills/lean-dev-flow/references"))
         self.assertRegex(out, r"context +50k +before first write +refs 1/%d +check - +replies 1  read acceptance\n" % refs)
         self.assertNotIn("SECRET", out)
@@ -64,6 +64,9 @@ class Usage(unittest.TestCase):
     def test_not_loaded_and_since(self):
         evs = [ev(1, "assistant", use("Write", file_path="/work/a.md"), 9000)]
         self.assertIn("1 of those loaded none", self.run_on(evs))
+        for cwd in (os.path.dirname(HERE), "/tmp/x", "/c/scratchpad"):      # own development and tests
+            self.assertIn("outside this repository 0 wrote", self.run_on([dict(e, cwd=cwd) for e in evs]))
+        self.assertIn("1 wrote", self.run_on([dict(e, cwd="/work/tmp") for e in evs]))
         self.assertIn("0 sessions", self.run_on(evs, (), "--since", "2026-01-03"))
 
     def test_scripts_outside_this_repo(self):

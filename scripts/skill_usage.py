@@ -13,7 +13,8 @@ Read-only, prints only names, dates and counts, never what was said. One row per
   replies      messages from the user after the load; many can mean corrections, read the session to know
 Work done by subagents counts for refs and check. Chats on claude.ai and other machines are not in here.
 Per skill it then lists its scripts (scripts/ and templates/scripts/) with the number of sessions that ran each, whether
-or not they loaded the skill; sessions started in this repository do not count, they are the skills' own development.
+or not they loaded the skill. Sessions started in this repository or in a scratch folder count neither there nor in the first line:
+they are the skills' own development and tests.
 Last, what the hooks of lean-dev-flow did, from the log they write on this machine (hooks/hook_log.py).
 The transcript is an internal format that may change: check odd figures by hand.
 """
@@ -101,7 +102,7 @@ def session(path, skills, since):
 
     events = [(d["timestamp"], 0, d) for d in lines(path)]
     cwd = next((d.get("cwd") for _, _, d in events if d.get("cwd")), "") or ""
-    here = cwd == REPO or cwd.startswith(REPO + os.sep)
+    here = cwd == REPO or cwd.startswith((REPO + os.sep, "/tmp/")) or "/scratchpad/" in cwd + "/"
     for p in glob.glob(path[:-len(".jsonl")] + "/subagents/**/*.jsonl", recursive=True):
         events += [(d["timestamp"], 1, d) for d in lines(p)]
     if not events or max(e[0] for e in events) < since:
@@ -157,8 +158,8 @@ def main():
             by[name].append(r)
         if not here:
             runs.update(ran)
-    wrote = [rows for rows, w, _, _ in found if w]
-    print("%d sessions, %d wrote project files, %d of those loaded none of these skills"
+    wrote = [rows for rows, w, _, here in found if w and not here]
+    print("%d sessions; outside this repository %d wrote project files, %d of those loaded none of these skills"
           % (len(found), len(wrote), sum(not r for r in wrote)))
     for name in skills:
         rs, (refs, check, scripts) = sorted(by[name], key=lambda r: r["when"]), skills[name]
