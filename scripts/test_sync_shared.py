@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: scripts/sync_shared.py
 import contextlib, io, pathlib, sys, tempfile, unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))

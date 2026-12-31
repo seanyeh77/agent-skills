@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: .githooks/commit-msg plugins/lean-dev-flow/skills/lean-dev-flow/references/commits.md
 """python3 test_commit_msg.py: .githooks/commit-msg, by itself and in a real repository."""
 import os, shutil, subprocess, tempfile, unittest
 

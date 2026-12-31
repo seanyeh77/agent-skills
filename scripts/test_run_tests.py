@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: scripts/run_tests.py
 """python3 test_run_tests.py: run_tests.py leaves no test out, and says when it did."""
 import json, os, subprocess, sys, tempfile, time, unittest
 
@@ -130,6 +131,42 @@ class Run(unittest.TestCase):
                 with open(kept, "w") as f:
                     f.write(text)
                 self.assertEqual(ran()[0], [1, 2, 3], text)
+
+    def test_a_file_sees_only_what_it_says_it_reads(self):
+        with tempfile.TemporaryDirectory() as d:
+            def put(path, text):
+                os.makedirs(os.path.dirname(d + "/" + path), exist_ok=True)
+                with open(d + "/" + path, "w") as f:
+                    f.write(text)
+            def ran(code=0):
+                r = subprocess.run([sys.executable, HERE + "/run_tests.py", d + "/plugins/a/tests/test_a.py"], capture_output=True, text=True)
+                self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+                return "not run again" not in r.stdout, r.stdout + r.stderr
+            subprocess.run(["git", "init", "-q", d], check=True)
+            for name in ("said/one", "said/sub/two", "saidnot", "other"):
+                put("plugins/a/" + name, "1")
+            put("other", "1")
+            os.chmod(d + "/plugins/a/said/one", 0o755)
+            os.symlink("one", d + "/plugins/a/said/link")
+            test = """import os, unittest
+class A(unittest.TestCase):
+    def test_1(self):
+        here = os.path.dirname(os.path.abspath(__file__)) + "/.."
+        found = sorted(os.path.relpath(os.path.join(at, f), here) for at, _, files in os.walk(here + "/../..") for f in files if not f.endswith(".pyc"))
+        self.assertEqual(found, ["said/link", "said/one", "said/sub/two", "tests/test_a.py"])
+        self.assertTrue(os.access(here + "/said/one", os.X_OK) and os.path.islink(here + "/said/link"))
+""" + MAIN
+            for waits in ("", "# waits\n"):
+                put("plugins/a/tests/test_a.py", "#!/usr/bin/env python3\n# reads: said\n" + waits + test)
+                self.assertEqual([ran()[0], ran()[0]], [True, False])
+                for name, again in (("plugins/a/other", False), ("plugins/a/saidnot", False), ("other", False), ("plugins/a/said/sub/two", True), ("plugins/a/said/one", True)):
+                    put(name, waits + name)
+                    self.assertEqual(ran()[0], again, name)
+            put("plugins/a/tests/test_a.py", "# reads: said nowhere\n" + test)
+            self.assertIn("nothing at plugins/a/nowhere", ran(1)[1])
+            put("plugins/a/tests/test_a.py", test)                  # without the line it runs where it is, and sees everything
+            self.assertIn(".git/HEAD", ran(1)[1])
+            self.assertIn("plugins/a/tests/test_a.py: exit code 1", ran(1)[1])
 
 
 if __name__ == "__main__":

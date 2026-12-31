@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
-"""Runs test files at the same time, at most 6 at once (they wait almost half of their time), and a file with many tests in groups: nobody waits for one long file alone.
+"""Runs test files at the same time and a file with many tests in groups: nobody waits for one long file alone. At most 6 at once, and beside them 6 of files that mostly wait.
 
     run_tests.py [--all] TEST_FILE...
 
 A file that passed within a day is not run again while nothing it can read changed: for a test in plugins/NAME the files of that
 plugin, for any other the whole repository, new files included; for both, Python and this script. So a test of a plugin reads nothing
-of the repository outside that plugin. --all runs every file. What passed is kept in the git folder (tests-passed.json).
+of the repository outside that plugin. Lines at the start of a test file say more:
+    # reads: PATH...   only these files and folders count, from the folder of the plugin (or of the repository). The file runs in a
+                       copy with nothing else in it, outside git, so a path that is missing here fails instead of hiding a change
+    # waits            it needs little processor time
+--all runs every file. What passed is kept in the git folder (tests-passed.json).
 
 unittest itself lists the tests of a file (run_tests.py --list TEST_FILE), as it does when the file runs by itself: an inherited,
 an async or a generated test counts too. When anything about the list is not sure, the file runs whole. Every group must report that it ran as many tests as it was
 given. Every test uses a temporary folder of its own. Prints the output of what failed: a test that fails only beside the
 others would pass when run again to see why. Exit code 1 when anything failed."""
-import concurrent.futures, hashlib, importlib.util, itertools, json, os, re, subprocess, sys, time, unittest
+import concurrent.futures, hashlib, importlib.util, itertools, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
 
 DAY = 24 * 3600
 WHOLE, SIZE = 20, 8          # a file with up to WHOLE tests is not split: starting Python again costs time too
@@ -42,8 +46,16 @@ def git(folder, *args):
     return r.stdout if r.returncode == 0 else None
 
 
-def state(path):
-    """A hash of everything the tests of this file can read, or None when that is not known: then the file runs."""
+def marks(path):
+    """([paths after "# reads:"] or None, has "# waits"), from the first 10 lines"""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        head = "".join(itertools.islice(f, 10))
+    reads = re.findall(r"(?m)^# reads: *(.*)$", head)
+    return " ".join(reads).split() if reads else None, bool(re.search(r"(?m)^# waits$", head))
+
+
+def inputs(path):
+    """(root of the repository, name of the file in it, every file its tests can read), or None when that is not known"""
     folder = os.path.dirname(os.path.abspath(path))
     root = (git(folder, "rev-parse", "--show-toplevel") or "").rstrip("\n")
     if not root:
@@ -54,6 +66,38 @@ def state(path):
     files = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", top)
     if not files or name not in files.split("\0"):
         return None
+    files = sorted(f for f in set(files.split("\0")) - {""} if os.path.isfile(os.path.join(root, f)) or os.path.islink(os.path.join(root, f)))      # listed too: a deleted one, the folder of another repository
+    reads = marks(path)[0]
+    if reads is not None:
+        reads = [os.path.normpath(os.path.join(top, r)) for r in reads]
+        for r in reads:
+            if not any(f == r or f.startswith(r + "/") for f in files):
+                sys.exit("%s: nothing at %s, named in its \"# reads:\"" % (path, r))
+        files = [f for f in files if f == name or any(f == r or f.startswith(r + "/") for r in reads)]
+    return root, name, files
+
+
+def copy(path, folder):
+    """Where to run the file: in a copy with what its "# reads:" names, without that line where it is"""
+    if marks(path)[0] is None:
+        return path
+    known = inputs(path)
+    if not known:
+        return path
+    root, name, files = known
+    for f in files:
+        to = os.path.join(folder, f)
+        os.makedirs(os.path.dirname(to), exist_ok=True)
+        shutil.copy2(os.path.join(root, f), to, follow_symlinks=False)
+    return os.path.join(folder, name)
+
+
+def state(path):
+    """A hash of everything the tests of this file can read, or None when that is not known: then the file runs."""
+    known = inputs(path)
+    if not known:
+        return None
+    root, name, files = known
     h = hashlib.sha256()
     def add(*parts):
         for part in parts:
@@ -64,11 +108,9 @@ def state(path):
             add(name, sys.executable, sys.version, f.read())
         with open(path, "rb") as f:
             if b"origin/main" in f.read():      # it compares with what is published
-                add(git(root, "rev-parse", "origin/main:" + ("" if top == "." else top)) or "")
-        for each in sorted(set(files.split("\0")) - {""}):
+                add(git(root, "rev-parse", "origin/main:" + "/".join(name.split("/")[:2] if name.startswith("plugins/") else [])) or "")
+        for each in files:
             full = os.path.join(root, each)
-            if not os.path.lexists(full):
-                continue                        # deleted, not committed
             add(each, os.lstat(full).st_mode & 0o100, os.readlink(full) if os.path.islink(full) else "")
             if os.path.isfile(full):
                 with open(full, "rb") as f:
@@ -112,11 +154,11 @@ def groups(path):
     return [(path, names[i::n]) for i in range(n)]          # neighbours are often slow together: spread them
 
 
-def run(group):
-    """(what failed or "", tests that ran, seconds, path)"""
-    path, names = group
+def run(group, path):
+    """(what failed or "", tests that ran, seconds, path); GROUP names the file to run, PATH the one it is a copy of"""
+    at, names = group
     start = time.monotonic()
-    r = subprocess.run([sys.executable, path, *names], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    r = subprocess.run([sys.executable, at, *names], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     ran = int((re.findall(r"(?m)^Ran (\d+) tests? in", r.stdout) or [0])[-1])
     bad = r.returncode or not ran or names and ran != len(names)
     said = "%s: exit code %d, %d%s tests ran\n%s" % (path, r.returncode, ran, " of %d" % len(names) if names else "", "\n".join(r.stdout.splitlines()[-40:]))
@@ -132,9 +174,10 @@ def main():
     known = {} if every else passed(os.path.dirname(os.path.abspath(files[0])))
     same = [f for f in files if before[f] in known]
     files = sorted(set(files) - set(same), key=os.path.getsize, reverse=True)      # the largest first: a slow one that starts last is waited for alone
-    with concurrent.futures.ThreadPoolExecutor(6) as pool:
-        turns = itertools.zip_longest(*pool.map(groups, files))           # so every file starts early, a slow group in it too
-        done = list(pool.map(run, [g for turn in turns for g in turn if g]))
+    with tempfile.TemporaryDirectory() as d, concurrent.futures.ThreadPoolExecutor(6) as busy, concurrent.futures.ThreadPoolExecutor(6) as waits:
+        at = {f: copy(f, os.path.join(d, str(i))) for i, f in enumerate(files)}
+        turns = itertools.zip_longest(*busy.map(lambda f: [(g, f) for g in groups(at[f])], files))       # so every file starts early, a slow group in it too
+        done = [r.result() for r in [(waits if marks(f)[1] else busy).submit(run, g, f) for turn in turns for g, f in filter(None, turn)]]
     bad = [d[0] for d in done if d[0]]
     failed = {d[3] for d in done if d[0]}
     new = [before[f] for f in files if f not in failed and before[f] and state(f) == before[f]]     # not when it was edited meanwhile

@@ -1,3 +1,4 @@
+# reads: scripts/codex_setup.py scripts/claude_rules.py
 import json, os, re, shutil, stat, subprocess, sys, tempfile, time, tomllib, unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "codex_setup.py")

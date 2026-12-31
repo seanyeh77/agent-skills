@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: scripts/push.sh .githooks/pre-push plugins/lean-dev-flow/skills/lean-dev-flow/templates/scripts/push.py
 """push.sh in a small repository: nothing is published that was not in the list shown before."""
 import json, os, re, shlex, shutil, subprocess, sys, tempfile, time, unittest
 

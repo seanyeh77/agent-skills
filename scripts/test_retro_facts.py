@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: scripts/retro_facts.py plugins/lean-dev-flow/skills/lean-dev-flow/scripts plugins/lean-dev-flow/hooks plugins/lean-dev-flow/.claude-plugin
 """python3 test_retro_facts.py: the facts file for a review, from a made-up hook log, lanes folder, transcript and dev-flow log."""
 import datetime as D, json, os, subprocess, sys, tempfile, time, unittest
 

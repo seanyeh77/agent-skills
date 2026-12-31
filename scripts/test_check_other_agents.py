@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# reads: scripts/check_other_agents.py
 """python3 test_check_other_agents.py: mistakes planted in a copy of what check_other_agents.py reads."""
 import json, os, pathlib, shutil, sys, tempfile, unittest
 
