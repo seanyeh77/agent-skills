@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """python3 test_run_tests.py: run_tests.py leaves no test out, and says when it did."""
-import os, subprocess, sys, tempfile, unittest
+import json, os, subprocess, sys, tempfile, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEAD = "import os, unittest\nclass A(%s):\n"
@@ -69,6 +69,67 @@ class Run(unittest.TestCase):
                      "import sys\nsys.argv[2:] = []\n" + many + MAIN):      # each group says OK, but ran one of its tests
             code, out, _ = self.run_on(text)
             self.assertEqual(code, 1, text[-80:] + out)
+
+    def test_what_did_not_change_is_not_run_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            def put(path, text):
+                os.makedirs(os.path.dirname(d + "/" + path), exist_ok=True)
+                with open(d + "/" + path, "w") as f:
+                    f.write(text)
+            files = {1: "plugins/a/tests/test_a.py", 2: "plugins/b/hooks/test_b.py", 3: "scripts/test_c.py"}
+            def ran(*args, code=0):
+                open(d + "-seen", "w").close()
+                r = subprocess.run([sys.executable, HERE + "/run_tests.py", *args, *files.values()], cwd=d, capture_output=True, text=True,
+                                   env={**os.environ, "SEEN": d + "-seen"})
+                self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+                with open(d + "-seen") as f:
+                    return sorted(map(int, f.read().split())), r.stdout
+            self.addCleanup(lambda: os.remove(d + "-seen"))
+            subprocess.run(["git", "init", "-q", d], check=True)
+            put(".gitignore", "*.pyc\nignored\n")
+            for n, path in files.items():
+                put(path, HEAD % "unittest.TestCase" + TEST % (n, n) + MAIN)
+            self.assertEqual(ran()[0], [1, 2, 3])
+            seen, out = ran()
+            self.assertEqual(seen, [])
+            self.assertIn("3 files passed within a day", out)
+            self.assertEqual(ran("--all")[0], [1, 2, 3])
+            put("plugins/a/skills/x.md", "new, not even added to git")
+            seen, out = ran()
+            self.assertEqual(seen, [1, 3])                          # not plugin b; a test outside the plugins may read everything
+            self.assertIn("2 tests in 2 files", out)
+            self.assertIn("1 files passed", out)
+            os.chmod(d + "/plugins/b/hooks/test_b.py", 0o755)
+            self.assertEqual(ran()[0], [2, 3])
+            put("plugins/a/ignored", "x")
+            self.assertEqual(ran()[0], [])
+            os.remove(d + "/plugins/a/skills/x.md")                 # as it was at first: that passed
+            os.chmod(d + "/plugins/b/hooks/test_b.py", 0o644)
+            self.assertEqual(ran()[0], [])
+
+            put("plugins/b/bad", "")                                # a failure is never kept
+            good = HEAD % "unittest.TestCase" + TEST % (2, 2)
+            put(files[2], good + "    def test_x(self): self.assertFalse(os.path.exists('plugins/b/bad'))\n" + MAIN)
+            self.assertEqual([ran(code=1)[0], ran(code=1)[0]], [[2, 3], [2]])
+            os.remove(d + "/plugins/b/bad")
+            self.assertEqual([ran()[0], ran()[0]], [[2, 3], []])
+            put(files[2], good + "    def test_y(self): open('plugins/b/made', 'a').write('x')\n" + MAIN)
+            self.assertIn(2, ran()[0])                              # what it read changed while it ran: not kept
+            self.assertIn(2, ran()[0])
+
+            put(files[2], good + MAIN)
+            ran()
+            kept = d + "/.git/tests-passed.json"
+            for age, runs in ((23 * 3600, []), (25 * 3600, [1, 2, 3]), (-60, [1, 2, 3])):
+                with open(kept) as f:
+                    old = dict.fromkeys(json.load(f), time.time() - age)
+                with open(kept, "w") as f:
+                    json.dump(old, f)
+                self.assertEqual(ran()[0], runs, age)
+            for text in ("", "[]", '{"a": "b"}'):
+                with open(kept, "w") as f:
+                    f.write(text)
+                self.assertEqual(ran()[0], [1, 2, 3], text)
 
 
 if __name__ == "__main__":
