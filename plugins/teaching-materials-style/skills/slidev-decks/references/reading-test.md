@@ -33,3 +33,20 @@ back and forth between them; what was missing, unclear or contradictory, with th
 ```
 
 A task counts as done when the answer is right, every step comes from a slide, and the reader did not have to go back and forth between slides for it.
+
+## The transcript test and the reviews
+
+Before the user gets the deck, and whenever a review is asked for. Three roles, in parallel, each a new agent:
+
+| Role | Gets | Does |
+|---|---|---|
+| Listener: an expert, but not in this subject | screenshots only | writes down what is unclear or not believable |
+| Evidence | screenshots, NOTES, raw records | recomputes the numbers, checks conditions and causes (`research-report.md`) |
+| Coach | screenshots only | writes what the presenter would say on every slide, with the time it takes |
+
+- The coach's text is a test, not a deliverable. A slide for which it cannot be written, or only by guessing, has a gap.
+- Write down first what counts as a big problem: a listener would draw a wrong conclusion, or could not follow the argument. Give this to every reviewer, and the structure the user chose, so that nobody advises to undo it.
+- Check each finding yourself. List the confirmed ones by severity, the rejected ones with the reason.
+- After the corrections: a new round with new agents, who hear nothing of the last one. Stop when a round finds no big problem.
+- Only when the user asked for a talk script: once the slides are final, bring it in line again, comparing titles and click counts with a script.
+- For a deck with much interaction or a wide public, add a role for accessibility or for controls.

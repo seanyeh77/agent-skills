@@ -10,6 +10,8 @@ animation, no [data-busy], no change for 250 ms; at least --settle, at most 6 s 
                the footer. Not checked: inside an iframe, shapes inside an SVG (its text is)
   wrap         heading, quiz question, table header, row label (tables and rows layouts), focus item,
                tile label or short table cell (8 characters or fewer) on more than one line
+  amount       (warning) a number and its unit (27 / %) or the ends of a range (9– / 42) on two lines. Not checked:
+               parts in elements of their own, inside an SVG
   dim          visible text with opacity below 0.95
   small        visible text under 22 px (footer and chapter label excepted)
   table        table header smaller than its body, colored or thick-ruled table header
@@ -230,6 +232,19 @@ CHECK_JS = r"""
     let lines = bottoms.length ? 1 : 0;
     for (let i = 1; i < bottoms.length; i++) if (bottoms[i] - bottoms[i - 1] > fsPx * 0.8) lines++;
     if (lines > 1) out.push(['wrap', cls(el), short(el)]);
+  }
+  // a number and its unit, or the two ends of a range, on two lines
+  const amount = /\d[\d.,]*\s?[\u2013~\uFF5E]\s?\d[\d.,]*(?:\s?(?:%|[a-zA-Z\u00B5\u03BC]{1,3}(?![a-zA-Z])))?|\d[\d.,]*\s?(?:%|(?:[num\u00B5\u03BC]?s|min|[kKMGT]i?B|[kMG]?Hz|px)(?![a-zA-Z]))/g;
+  for (const texts = document.createTreeWalker(page, NodeFilter.SHOW_TEXT); texts.nextNode();) {
+    const t = texts.currentNode, el = t.parentElement;
+    if (!/\d/.test(t.data) || el.closest('svg, style, script, ' + codeLike) || !visible(el)) continue;
+    for (const m of t.data.matchAll(amount)) {
+      const range = document.createRange();
+      range.setStart(t, m.index);
+      range.setEnd(t, m.index + m[0].length);
+      const tops = [...range.getClientRects()].filter(r => r.width > 1).map(r => r.top);
+      if (Math.max(...tops) - Math.min(...tops) > parseFloat(getComputedStyle(el).fontSize) * sc * 0.8) out.push(['amount', 'broken over two lines: &nbsp; before the unit, or white-space: nowrap', m[0].replace(/\s+/g, ' ')]);
+    }
   }
 
   for (const t of page.querySelectorAll('table, .cmp')) {
@@ -1124,7 +1139,7 @@ def outline_problems(path, maxclick):
 
 
 REFERENCES_URL = 'https://github.com/seanyeh77/agent-skills/blob/main/plugins/teaching-materials-style/skills/slidev-decks/references/'
-WARNINGS = {'formula', 'contrast-bg', 'reference', 'dense', 'frame', 'note'}
+WARNINGS = {'formula', 'contrast-bg', 'reference', 'dense', 'frame', 'note', 'amount'}
 
 
 def next_steps(problems, warnings, theme, shots):

@@ -456,6 +456,22 @@ class Browser(unittest.TestCase):
                   # beside a short title, below it, just above the footer, hidden
                   good=[slide(90, 1500), slide(200, 80), slide(960, 80), slide(600, 80, "pre", "height:400px"), slide(90, 100, "p", "opacity:0")])
         self.assertNotIn("covers", cs.WARNINGS)
+        # a figure pushed up by the line under it: its words are on the title, the line is on the footer
+        def figure(up, line):
+            return ('<div class="slidev-layout tb-figure"><h1 style="position:absolute;margin:0;left:80px;top:70px;font-size:54px">A long title here</h1>'
+                    f'<div class="fig-body"><svg style="position:absolute;left:80px;top:{up}px" width="1760" height="800"><text x="20" y="40" font-size="24">rank 0</text></svg>'
+                    f'<p class="after" style="position:absolute;margin:0;left:80px;top:{line}px;font-size:34px">after</p></div></div>'
+                    '<div class="tb-foot" style="position:absolute;left:80px;right:80px;top:1010px;font-size:18px">Deck 1 / 2</div>')
+        self.each("covers", bad=[figure(85, 900), figure(150, 990)], good=[figure(150, 950)])
+
+    def test_number_broken_in_two(self):
+        def note(text, width, css=""):
+            return f'<p style="font-size:30px;width:{width}px;{css}">{text}</p>'
+        self.each("amount", bad=[note("27 %", 50), note("9\u201342 %", 60), note("9\u201342 %", 75), note("20.5 ms", 70), note("1,024 KiB", 80)],
+                  good=[note("27 %", 300), note("27 %", 50, "white-space:nowrap"), note("27 %", 50, "visibility:hidden"),
+                        # other words may go to the next line, and code breaks where it likes
+                        note("27 programs", 60), note("ranks 27", 60), note("in 2026 some", 100), '<pre class="term-body" style="font-size:29px;width:50px;white-space:pre-wrap">27 %</pre>'])
+        self.assertIn("amount", cs.WARNINGS)
 
     def test_terminal_sizes(self):
         def term(cls, px):

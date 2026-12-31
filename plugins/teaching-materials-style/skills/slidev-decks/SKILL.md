@@ -18,7 +18,8 @@ For any deck: lectures and workshops, talks, project and competition reports, pr
 | drawing measured results | `data-animation.md` |
 | building a deck with terminal commands the audience will type | `command-page.md` |
 | working in a repo with several decks (shared styles included), or publishing (web, PDF, artifact) | `publish.md` |
-| planning topics; testing the finished deck on a reader | `reading-test.md` |
+| planning topics; having a deck tested or reviewed | `reading-test.md` |
+| reporting experiments or an evaluation | `research-report.md` |
 | making a deck in the ui-design-system look | `ui-variant.md`, `wiring.md` |
 
 - Late in a long conversation only the first part of this file is still in view. When you cannot see its last section, Diagrams, read this file again before building or publishing.
@@ -39,8 +40,8 @@ For every slide, first ask whether its content can be broken down step by step.
 Throughout, "audience" means whoever reads or watches: students, reviewers, teammates, judges.
 
 - Load the `writing-style` skill before writing. For Chinese, do its last step too: zh-tw-writing at the commit named there, and its `check_zh.py` on the finished text.
-- Every figure (accuracy, counts, sizes) has a recorded source: where it came from, when, and under what conditions (test set version, sample count, per-class or overall). Do not state a condition the source does not show (for example "all measured on unseen data"); ask instead.
-- Fill tables of results from the data files with a script (print every number from the JSON or CSV, then copy), not by retyping from memory or from another report.
+- Every figure has a recorded source: where it came from, when, under what conditions (test set version, sample count, per-class or overall). Do not state a condition the source does not show; ask instead. A chosen number (threshold, tolerance, pass range) needs its reason on record too: without one, leave it out and say the rule in words.
+- Fill tables of results from the data files with a script, never by retyping.
 - When results on one slide or table come from different versions of a method, program or rule set, say which version each comes from on that slide (title or note), for example "P and S2 under rules /4, S1 under /5".
 - Commands, output and measured numbers shown in a document or slide come from an actual run, never invented: run the commands when possible, keep example output faithful to current versions, and keep the same object's IDs, sizes and names consistent everywhere it appears.
 - Numbers made up for an example carry no label (no 「示意」, 「數字為舉例」), and no figure is titled 「示意圖」. Never present them as measured.
@@ -66,9 +67,10 @@ Throughout, "audience" means whoever reads or watches: students, reviewers, team
 
 ## Content first
 Design the argument before the look.
-- First write down the audience's question when the slide appears and the one or two things they must leave with. Setup conditions go in one small muted line at the bottom, secondary evidence in `NOTES-<deck>.md`.
+- First write down the audience's question when the slide appears and the one or two things they must leave with. A result says of which program and at what scale (ranks, nodes); the setup has its own slide before the results. Secondary evidence goes in `NOTES-<deck>.md`.
 - Pair each piece of evidence with the conclusion it supports, in the order evidence, meaning, conclusion. The meaning is the step usually missing: one short sentence on what the number means. Test: with the conclusion covered, a reader can guess it from the lines above.
 - A diagram shows how its parts relate: where each comes from, what happens to it, where the result is used. A schedule or list alone does not. Every box and check is explained before the result: the good case never comes first.
+- A step order that looks wrong, or 「不影響結論」, gets its reason on the slide.
 - Behaviour with several cases (kept, added, removed, renamed) gets one example per case.
 - No pictures of document pages, and no codes or section numbers the audience does not know: show who reads what and what it lets them do.
 - Show the items, not only a range: 「快 3.4–60.0 %」 hides which programs gained. With per-item values, draw one row per item on a shared baseline.
@@ -79,7 +81,7 @@ Design the argument before the look.
 - When the user calls a slide bad, show two to four versions that differ in structure or reasoning, not decoration, as stills on one page, and push nothing until the user picks.
 
 ## Slides
-- Light backgrounds only, canvas 1920 x 1080. One concept per slide: title plus one component. Per-click explanations go in the right-side note column (330 px, accent left border, NOTE label), its key point in 36 characters at most, usually "command or option: what it does"; leave a step empty when the screen already says it, which hides the column. Anything the audience must do appears on the slide itself.
+- Light backgrounds only, canvas 1920 x 1080. One concept per slide: title plus one component. Experiments: one change and its number per slide, the table of all changes last. Per-click explanations go in the right-side note column (330 px, accent left border, NOTE label), its key point in 36 characters at most, usually "command or option: what it does"; leave a step empty when the screen already says it, which hides the column. Anything the audience must do appears on the slide itself.
 - Never write a talk script (講稿), nor Slidev speaker notes (`<!-- -->`), unless the user asks. Sources and details left off the slides go in `NOTES-<deck>.md`, one section per slide; when slides move, renumber its headings and every 「第 N 張」.
 - Every slide stands on its own, quizzes, statements and takeaways included: the data, numbers, symbols and names needed to read it are on it, never 「上例」 or 「前面的表」. A worked example keeps data and working on one slide; a follow-up variant repeats the full table with the changed value. Only a term's definition may stay on the slide that first used it.
 - Layouts: cover, section, objectives, focus, statement, definition (term left, meaning and example right), compare table, quiz, figure with a one-line takeaway in the accent color, reference table, Bento grid (summaries), end slide naming the next topic.
@@ -118,12 +120,11 @@ Design the argument before the look.
 ## Checks before publishing
 - Run the checker once more with `--theme`, then switch two swatches by hand and look at the diagrams.
 - With a preview server of your own, restart it after every rebuild and pass `--expect '<changed text>'`: a stale build then fails.
-- Look at the screenshots (`--shots`) of changed slides at every click, then give them to a reader who has not seen the deck (`reading-test.md`).
+- Look at the screenshots (`--shots`) of changed slides at every click, then do the tests in `reading-test.md` (also when asked for a review).
 - Check every SVG diagram at every click with a geometry script (reference: scripts/check-diagrams.py in seanyeh77/cluster-slurm-slides): a line running inside a box or across a label, overlapping labels, a label sticking out of its box, anything outside the viewBox.
 - `check_zh.py` gives two false alarms on a Slidev file: the half-width colon in `::note::`, and missing spaces inside a later slide's frontmatter. Every other report counts.
 - In Vue template attribute props, write `&amp;lt;` to show a literal `<`.
 - Test interactive features in a real browser; arrow keys and space must still change slides.
-- When asked for a review, run cheap reviewers in parallel, one role each: a learner without background, design system, accessibility, a presenter on a projector, interaction. Verify every finding; list the confirmed ones by severity, the rejected ones with the reason.
 
 <!-- shared:deck-look -->
 ## Look shared by every deck

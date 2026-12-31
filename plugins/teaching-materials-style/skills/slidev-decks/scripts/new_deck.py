@@ -390,6 +390,7 @@ def add_site(root: Path, title):
     for n in notices:
         print('注意：' + n)
     print(f'先讀 {REFERENCES / "publish.md"}：建置、檢查與部署')
+    print(f'報告實驗或評估結果時，寫 OUTLINE 前先讀 {REFERENCES / "research-report.md"}：實驗條件、數字與標題')
     print('\n下一步：在 site/slides.json 填每份簡報的 description，執行 bash scripts/check-all.sh 與 node scripts/build-all.mjs；'
           '在 GitHub 的 Settings > Pages 把 Source 設為 GitHub Actions。')
 
