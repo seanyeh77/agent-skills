@@ -23,7 +23,7 @@ $L rm 名稱
 | 派 `lean-dev-flow:implementer`、`:reviewer` | `spawn_agent`，`fork_turns: "none"`；派工訊息第一行寫「先讀 <外掛資料夾>/agents/implementer.md（或 reviewer.md），照它做；和區塊不同時照區塊」，後面貼 `lane.sh` 的區塊和簡報 | 自己照 `agents/implementer.md` 做完一段並提交；審查開一個新的對話，只給它 `agents/reviewer.md` 和 `lane.sh review` 的區塊 |
 | 用 SendMessage 交回意見 | `followup_task` | 在原來的對話接著修 |
 | 等背景工作的通知 | `wait_agent` 等代理；長指令不放背景，直接跑，等同一個指令結束（見「背景工作」） | 指令結束後背景程序還在就用 `scripts/bg.sh`，不在就直接跑 |
-| 用選項視窗問 | 直接在回覆裡問，附建議 | 同左 |
+| 用選項視窗問 | 直接在回覆裡問，附建議 | 直接在回覆裡問，附建議 |
 
 `agents/` 在外掛資料夾裡，從這個檔算是 `../../../agents/`。只複製了 skill 資料夾時沒有它：到 <https://github.com/seanyeh77/agent-skills/tree/main/plugins/lean-dev-flow/agents> 讀。代理檔開頭 `---` 之間的 `tools`、`model` 是 Claude Code 的設定，略過；審查者唯讀的規則照守。
 
