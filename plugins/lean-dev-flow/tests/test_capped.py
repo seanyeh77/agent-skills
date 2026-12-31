@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 # reads: skills/lean-dev-flow/templates/scripts/capped.sh
 """python3 test_capped.py: templates/scripts/capped.sh with the real systemd, in a slice of its own that is removed at the end.
-Without a systemd of the user only the way without a limit is tested."""
+Without a systemd of the user that can limit memory (it needs cgroup v2) only the way without a limit is tested."""
 import os, shutil, signal, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CAPPED = os.path.join(HERE, "..", "skills", "lean-dev-flow", "templates", "scripts", "capped.sh")
 SLICE = "devcappedsh%d.slice" % os.getpid()
 NOTICE = "no limit on memory"
-HAS_SYSTEMD = shutil.which("systemd-run") is not None and subprocess.run(
+HAS_SYSTEMD = os.path.exists("/sys/fs/cgroup/cgroup.controllers") and shutil.which("systemd-run") is not None and subprocess.run(
     ["systemd-run", "--user", "--scope", "-q", "--", "true"], capture_output=True).returncode == 0
-needs_systemd = unittest.skipUnless(HAS_SYSTEMD, "no systemd of the user")
+needs_systemd = unittest.skipUnless(HAS_SYSTEMD, "no systemd of the user that can limit memory")
 EAT = [sys.executable, "-c", "b = bytearray(b'x') * (200 << 20); print('ate', len(b) >> 20)"]   # written, not only reserved
 
 

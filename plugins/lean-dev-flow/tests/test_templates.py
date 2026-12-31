@@ -59,7 +59,7 @@ class Project(unittest.TestCase):
     def test_passes_and_stays_short(self):
         out = self.suites("seq 1 500; echo 3 passed in 0.1s", "echo 4 passed in 0.1s")
         self.assertIn("passed: 7 checks", out)
-        self.assertLess(len(out.splitlines()), 5)
+        self.assertLess(len([x for x in out.splitlines() if "no limit on memory" not in x]), 5)   # said where no limit can be set
 
     def test_failures_are_never_a_pass(self):
         for run, why in (("echo 3 passed in 0.1s; exit 1", "exit code 1"), ("true", 'checked nothing that can be counted: if it did, give it "checks"'), ("echo 0 passed in 0.1s", "checked nothing"),
