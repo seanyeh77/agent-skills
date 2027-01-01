@@ -10,6 +10,8 @@ Create the deck with `new_deck.py --report`: its OUTLINE has three columns, chec
 2. One slide per change that was tried: the state before and after, the measured value, the prediction if there is one. One change, one number.
 3. The table of all changes, last.
 
+A slide about the method says only how it works. Measured numbers go on the result slides or in an appendix.
+
 No slide uses the result of an experiment that a later slide introduces: move it, or introduce the experiment first.
 
 ## Conditions
@@ -22,6 +24,7 @@ No slide uses the result of an experiment that a later slide introduces: move it
 ## What a number shows
 
 - Compare every hit rate with the simplest answer: 8 of 10 correct says little when always giving the same answer gets 7.
+- 「10 種中有 9 種」 names the one that is left, on the same slide, and whether its cause is known.
 - A count says how it was reached and what was left out: 「10 次，不含執行失敗的 2 次」. Two counts that happen to be equal but count different things (cases, runs) get different words.
 - A grouping, baseline or threshold chosen after the results were seen is called that on the slide.
 - A difference whose interval contains 0 (a ratio: contains 1) is 「看不出差別」, never 「不變」, 「相同」 or 「接近 0」.
@@ -40,5 +43,4 @@ No slide uses the result of an experiment that a later slide introduces: move it
 - Have the evidence reviewed when the OUTLINE is written, not only at the end: a reviewer with the raw records and run scripts recomputes the numbers and checks the conditions above.
 - Read the whole deck once for contradictions: the table of what was verified against the limits, the next steps against the open problems.
 - A correction replaces, it does not add: before a condition goes into a note, take out or move the least important sentence of that note. After every round compare the speaking time and the number of `note` warnings with the round before: neither keeps growing.
-- A corrected sentence is checked against its source again: a correction brings its own mistakes.
 - Then the reviews in `reading-test.md`.

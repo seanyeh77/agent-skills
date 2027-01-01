@@ -6,7 +6,7 @@ animation, no [data-busy], no change for 250 ms; at least --settle, at most 6 s 
   outside      element runs past the slide edge
   clipped      content cut off inside a box with hidden overflow, or a code line past the edge of its box
                (outside, clipped, covers: the screenshot of a Camera counts as large as its window)
-  covers       text, table, code or picture over the words of the title or the chapter label, or past the rule of
+  covers       text, table, code or picture over the words of the title, the chapter label or the note, or past the rule of
                the footer. Not checked: inside an iframe, shapes inside an SVG (its text is)
   wrap         heading, quiz question, table header, row label (tables and rows layouts), focus item,
                tile label or short table cell (8 characters or fewer) on more than one line
@@ -336,7 +336,7 @@ CHECK_JS = r"""
     if (past > 0) out.push(['clipped', 'code line ' + Math.ceil(past) + ' px past its box', short(line)]);
   }
   // the words of the title, not its block: a small label may stand on the right of a short title
-  const heads = [...page.querySelectorAll('.tb-chap, .tb-head > h1, .tb-title > h1, .slidev-layout > h1')].filter(visible);
+  const heads = [...page.querySelectorAll('.tb-chap, .tb-head > h1, .tb-title > h1, .slidev-layout > h1, .tb-note-label, .tb-note-text')].filter(visible);
   const foot = [...document.querySelectorAll('.tb-foot')].find(visible);
   const footTop = foot ? foot.getBoundingClientRect().top : Infinity;
   for (const el of page.querySelectorAll('*')) {

@@ -463,6 +463,11 @@ class Browser(unittest.TestCase):
                     f'<p class="after" style="position:absolute;margin:0;left:80px;top:{line}px;font-size:34px">after</p></div></div>'
                     '<div class="tb-foot" style="position:absolute;left:80px;right:80px;top:1010px;font-size:18px">Deck 1 / 2</div>')
         self.each("covers", bad=[figure(85, 900), figure(150, 990)], good=[figure(150, 950)])
+        # a table that grew into the note column
+        def table(width, note="tb-note-text"):
+            return (f'<div class="slidev-layout textbook"><table style="position:absolute;left:80px;top:200px;width:{width}px;font-size:34px"><tr><td>A cell with words</td></tr></table>'
+                    f'<aside class="tb-note" style="position:absolute;left:1500px;top:200px;width:330px;font-size:30px"><p class="{note}" style="margin:0">a note</p></aside></div>')
+        self.each("covers", bad=[table(1500)], good=[table(1400), table(1500, 'tb-note-off" hidden="')])
 
     def test_number_broken_in_two(self):
         def note(text, width, css=""):
